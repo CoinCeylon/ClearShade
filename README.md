@@ -2,7 +2,7 @@
 
 **One title per shipment. One loan per title.**
 
-ClearShade turns a shipment's bill of lading into a single digital title that a bank can check, pledge and settle against, so the same cargo cannot be financed twice. The title and its settlement are public on **Cardano**. Who lent what stays private on **Midnight**, while every member bank can still see that a shipment is already financed.
+ClearShade turns a shipment's bill of lading into a digital title that a bank can check, pledge and settle against, so no two member banks can finance the same cargo. The title and its settlement live on **Cardano**, which shows publicly that a title is pledged but not to whom. **Midnight** lets member banks see that a shipment is already financed without seeing each other's loans.
 
 Built for **UniHack 2026**, Sri Lanka's Cardano and Midnight hackathon.
 
@@ -14,9 +14,11 @@ Built for **UniHack 2026**, Sri Lanka's Cardano and Midnight hackathon.
 - [What ClearShade does](#what-clearshade-does)
 - [How it works: one shipment](#how-it-works-one-shipment)
 - [Why blockchain, and why Cardano and Midnight](#why-blockchain-and-why-cardano-and-midnight)
+- [What each chain reveals](#what-each-chain-reveals)
 - [Architecture](#architecture)
 - [How it fits real trade](#how-it-fits-real-trade)
 - [How ClearShade compares](#how-clearshade-compares)
+- [Demo limits](#demo-limits)
 - [Tech stack](#tech-stack)
 - [Project status](#project-status)
 - [Try it](#try-it)
@@ -33,12 +35,12 @@ Banks respond by checking slowly, charging more, or refusing small exporters alt
 
 | Feature | What it means |
 | --- | --- |
-| **One title per bill of lading** | The shipping line issues one token per bill. A second token for the same bill cannot be created. |
-| **Title held by a smart contract** | The token sits in a contract that records the current holder. Only the contract's rules can move it. |
-| **Pledge lock** | When a bank lends, the title is locked to that bank. It cannot be transferred, sold or surrendered without the bank's signature. |
-| **Private financing registry** | Before lending, a bank checks and registers its claim in one step. Other banks learn only that the shipment is already financed, never who lent, to whom, or how much. |
-| **AI document check** | AI reads the invoice, packing list, bill of lading and letter-of-credit terms. Fixed rules then decide pass or fail, and a fingerprint (hash) of the report is stored on-chain. |
-| **Two ways to settle** | **Bank-confirmed release:** the importer pays through normal banking, then both banks sign the title over. **Atomic swap:** payment and title move in one transaction, with the lending bank repaid first. |
+| **Digital title from an approved carrier** | Only an approved shipping line can issue a title, and each title is a unique token. If the same bill were issued twice, the financing check would still stop a second loan. |
+| **Title held by a smart contract** | The token never sits in an ordinary wallet. A contract holds it and records the current holder, and every action is checked against the contract's rules. |
+| **Pledge lock** | When a bank lends, the title is locked to a one-time key that only that bank holds. It cannot be transferred, sold or surrendered without that key. |
+| **Private financing registry** | Before lending, a bank checks and registers its claim in one step. Other banks learn only that the shipment is already financed, never who lent, to whom, or how much. Claims expire unless renewed. |
+| **AI document check** | AI reads the invoice, packing list, bill of lading and letter-of-credit terms, and each value it extracts is checked against the document text. Fixed rules then decide pass or fail. The checker signs its report, and the report's fingerprint (hash) is stored on-chain when the bank pledges. |
+| **Two ways to settle** | **Bank-confirmed release:** the exporter first approves the sale terms, the importer pays through normal banking, and both banks then sign the title over. **Atomic swap:** payment and title move in one transaction, with the lending bank repaid first. |
 
 Nobody needs to hold cryptocurrency. Exporters and shipping lines use a normal login, banks sign from their own systems, and only the importer uses a wallet.
 
@@ -46,9 +48,9 @@ Nobody needs to hold cryptocurrency. Exporters and shipping lines use a normal l
 
 A tea exporter in Colombo sells one container to an importer in Hamburg. Bank A lends against it, and then Bank B is asked to lend again on the same cargo.
 
-1. **Issue.** The shipping line issues one title token, and the exporter is recorded as its holder.
-2. **Document check.** The exporter uploads the trade documents. The AI check passes them, or lists what to fix.
-3. **Financing and pledge.** Bank A registers its claim privately on Midnight, then locks the title to itself on Cardano and pays the loan.
+1. **Issue.** The shipping line issues one title token straight into the title contract, with the exporter recorded as holder.
+2. **Document check.** The exporter uploads the trade documents. The AI check returns a signed report: pass, or a list of what to fix.
+3. **Financing and pledge.** Bank A registers its claim privately on Midnight. It then pledges the title on Cardano to a one-time key, recording the AI report hash, and pays the loan.
 4. **Second financing is blocked.** Bank B is told the shipment is already financed, without learning by whom. The exporter's attempt to move the title to Bank B is rejected by the contract.
 5. **Settlement.** The importer pays. Bank A is repaid first, the exporter receives the rest, and the title moves to the importer. Bank A then releases its claim.
 6. **Close-out.** The importer surrenders the title to the shipping line, which co-signs, and the token is retired. Delivery, customs and port release continue as today.
@@ -63,12 +65,29 @@ Banks, shipping lines and traders compete with each other. None of them will let
 
 | Need | Why a shared database is not enough | How ClearShade solves it |
 | --- | --- | --- |
-| One title that cannot be copied, and whose owner anyone can check | Whoever runs the database can edit it | **Cardano:** a minting policy that allows exactly one token, and a public verify page |
+| A title only an approved carrier can issue, whose owner anyone can check | Whoever runs the database can edit it | **Cardano:** a minting policy that only approved carriers can use, and a public verify page |
 | A pledged title must not move without the lender | An operator can change or skip its own rules | **Cardano:** the smart contract rejects the transaction itself |
 | Payment and title must change hands together | Needs a trusted escrow agent | **Cardano:** one transaction pays every party and moves the title, or nothing happens |
 | Banks must see that a shipment is financed without seeing each other's loans | Banks cannot share client data with rivals | **Midnight:** zero-knowledge proofs; each bank's data stays in its own node |
 
 Remove either chain and a core feature stops working.
+
+## What each chain reveals
+
+ClearShade is private about who lent what, but not about everything. Mode A is bank-confirmed release and Mode B is the atomic swap.
+
+| Information | Who can see it |
+| --- | --- |
+| That a title exists, its current holder and its status (issued, pledged, surrendered) | Anyone, on Cardano |
+| That a title is pledged | Anyone, on Cardano |
+| Which bank the title is pledged to | Only the lending bank: the pledge uses a one-time key |
+| That a shipment has an active financing claim | Only member banks, because only they can compute the shipment's key on Midnight |
+| Which bank lent, to which client, the amount and the terms | Only the lending bank, in its own node |
+| Payment amounts in Mode A | Only the banks involved, in their own systems |
+| Payment amounts in Mode B | **Anyone, on Cardano:** the atomic swap shows the repayment and the remainder |
+| Document contents | Only the parties to the trade; on-chain there are only hashes |
+
+Banks that want the amounts kept private use Mode A.
 
 ## Architecture
 
@@ -77,18 +96,26 @@ Remove either chain and a core feature stops working.
 | Layer | Parts |
 | --- | --- |
 | Users | Shipping line, exporter, importer, bank officer, plus existing bank and carrier systems |
-| Web app | Role screens and a public verify page, a public API, wallet connection for the importer, a bank console |
+| Web app | Role screens and a public verify page, a public API with one API key per caller, wallet connection for the importer, a bank console |
 | Services | Cardano transaction service, AI document check, and one bank node per bank |
-| Test networks | **Cardano Preprod:** five Aiken contracts (member registry, title policy, title holder, settlement, test deposit token). **Midnight testnet:** a Compact financing registry. |
+| Test networks | **Cardano Preprod:** four Aiken contracts (title policy, title holder, settlement, test deposit token), with the approved carrier and bank keys built in. **Midnight testnet:** a Compact financing registry. |
+
+**Contract rules that keep the pledge lock tight.**
+
+- New titles can only be minted straight into the title contract, never into an ordinary wallet.
+- Every action checks that the title returns to the contract with only the fields that action may change, so a transfer cannot quietly clear a pledge.
+- A pledged title put up for sale keeps its pledge on the listing, and cancelling the sale restores it.
+- Each payment is tagged with the listing it pays for, so one payment cannot settle two titles.
+- The title contract holds only the title token and ADA, so nobody can block it by sending it unwanted tokens.
 
 **Linking the two chains.** There is no trustless bridge between Cardano and Midnight yet, so four rules tie them together:
 
-1. Both chains identify the shipment by the same fingerprint.
-2. A bank locks a title on Cardano only after its claim is registered on Midnight.
-3. The Midnight claim ID is stored in the Cardano title record.
-4. The same bank key signs on both chains.
+1. Each chain uses a different hash. Midnight identifies the shipment by a key only member banks can compute. Cardano stores only a claim commitment, which only the lending bank can match to its Midnight claim.
+2. A bank pledges a title on Cardano only after its claim is registered on Midnight.
+3. Pledges go to a one-time key for each loan, not to the bank's known key.
+4. Each bank node holds separate keys for each chain, and checks every transaction against the bank's own records before signing.
 
-The shipment fingerprint is built from the carrier, bill number, voyage and containers, together with a secret shared only by member banks. Outsiders therefore cannot test whether a shipment is financed.
+The Midnight key is a hash of a secret shared only by member banks, the carrier code and the normalised bill number. Its inputs come from the title the carrier issued, not from what the exporter types, so a slightly altered copy of the bill cannot pass as a new shipment.
 
 ## How it fits real trade
 
@@ -105,6 +132,22 @@ The shipment fingerprint is built from the carrier, bill number, voyage and cont
 | CargoX | Transfers electronic bills of lading on a public blockchain | Bank-side financing checks and pledge enforcement |
 | ABS Trade Finance Registry (Singapore) | Warns banks about possible duplicate financing | Blocks the second deal on-chain, and keeps each bank's data private |
 
+## Demo limits
+
+This is a hackathon build. The production design would change these points:
+
+| In the demo | In production |
+| --- | --- |
+| The service holds the exporter's and carrier's keys (**demo custody**), so whoever controls the service can move their titles | Each party holds its own keys, in its own wallet or hardware security module |
+| Approved carrier and bank keys are fixed in the contracts | A governed member registry, identified by its own token |
+| Cardano does not check that a pledge's one-time key belongs to a member bank; the Midnight claim and the bank's own checks cover this | The same, plus a member-only proof on Cardano |
+| A carrier could issue two titles for one bill. The Midnight check still stops a second loan, and carriers are known, accountable members | A carrier-side uniqueness registry |
+| A member bank could register a claim without lending to block a rival's client. Claims expire, which limits the damage | An audit path that lets the network identify the claimant |
+| The atomic swap shows payment amounts publicly | Mode A for private amounts, or confidential payment tokens |
+| The AI check advises the bank; it never approves a loan | The same |
+
+Everything runs on test networks. The deposit token (tUSD-D) is a test token with no value.
+
 ## Tech stack
 
 | Part | Technology |
@@ -115,8 +158,6 @@ The shipment fingerprint is built from the carrier, bill number, voyage and cont
 | Midnight smart contract | Compact, Midnight.js and a local proof server |
 | Web app and API | Next.js and TypeScript |
 | AI document check | A large language model for reading documents; rules in TypeScript |
-
-Everything runs on test networks. The deposit token (tUSD-D) is a test token with no value.
 
 ## Project status
 
@@ -131,4 +172,4 @@ Everything runs on test networks. The deposit token (tUSD-D) is a test token wit
 
 ## Try it
 
-The demo video, a live link and setup steps will be added here before submission on 14 December 2026.
+The demo video, a live link and setup steps will be added here before submission.

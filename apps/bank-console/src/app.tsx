@@ -6,9 +6,14 @@ import { ApiError, explainError, NetworkError } from "./api/problem";
 import { useConfigQuery } from "./config";
 import { homeFor, navFor } from "./nav";
 import { ConfigProvider } from "./providers";
+import { Alerts } from "./routes/alerts";
+import { CheckShipment } from "./routes/check";
+import { Claims } from "./routes/claims";
 import { Inbox } from "./routes/inbox";
+import { LoanPage } from "./routes/loan";
 import { NotFound } from "./routes/not-found";
 import { Placeholder } from "./routes/placeholder";
+import { Portfolio } from "./routes/portfolio";
 import { RequestPage } from "./routes/request";
 import { Shell } from "./routes/shell";
 import { SignIn } from "./routes/sign-in";
@@ -58,7 +63,13 @@ export function App() {
   const { roles } = config.data;
   const menu = navFor(roles);
   // The screens that exist. A menu item without one shows what it will hold (TODO(#46): the rest).
-  const screens: Record<string, ReactNode> = { "/inbox": <Inbox /> };
+  const screens: Record<string, ReactNode> = {
+    "/inbox": <Inbox />,
+    "/check": <CheckShipment />,
+    "/portfolio": <Portfolio />,
+    "/claims": <Claims />,
+    "/alerts": <Alerts />,
+  };
   const has = (href: string) => menu.some((item) => item.href === href);
   return (
     <ConfigProvider config={config.data}>
@@ -74,6 +85,7 @@ export function App() {
             />
           ))}
           {has("/inbox") ? <Route path="/inbox/:id" element={<RequestPage />} /> : null}
+          {has("/portfolio") ? <Route path="/portfolio/:loanId" element={<LoanPage />} /> : null}
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>

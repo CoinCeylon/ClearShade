@@ -22,6 +22,12 @@ export const NAV: readonly NavItem[] = [
     holds: "Financing requests that exporters have sent to your bank, with the due-diligence results.",
   },
   {
+    label: "Check a shipment",
+    href: "/check",
+    roles: ["lender"],
+    holds: "Ask whether a shipment is already financed, by carrier and bill number.",
+  },
+  {
     label: "Portfolio",
     href: "/portfolio",
     roles: ["lender"],

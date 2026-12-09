@@ -21,3 +21,12 @@ export function formatDate(time: string | number): string {
 export function shortId(id: string): string {
   return id.length <= 16 ? id : `${id.slice(0, 8)}…${id.slice(-6)}`;
 }
+
+/**
+ * A loan amount with its currency: "35,000.00 USD". The amount is a decimal as text and is grouped
+ * as text, so it is never rounded by a floating-point number.
+ */
+export function formatAmount(value: string, currency: string): string {
+  const [whole = "0", cents = "00"] = value.split(".");
+  return `${whole.replace(/\B(?=(\d{3})+$)/g, ",")}.${cents} ${currency}`;
+}

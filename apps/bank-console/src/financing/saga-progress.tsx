@@ -9,14 +9,19 @@ import {
   type Step,
 } from "@clearshade/ui";
 
+import { Link } from "react-router";
+
 import { useSaga, type Saga } from "../api/financing";
 import { explainError } from "../api/problem";
 import { useConfig } from "../providers";
 import { ExplorerLink } from "./explorer-link";
 import { sagaSummary, sagaToSteps } from "./saga-steps";
 
-/** The loan's steps across both chains, as the node reports them. Keeps up by itself. */
-export function SagaProgress({ sagaId }: { sagaId: string }) {
+/**
+ * The loan's steps across both chains, as the node reports them. Keeps up by itself.
+ * `linkToLoan` adds a link to the loan the saga made; the loan's own page leaves it out.
+ */
+export function SagaProgress({ sagaId, linkToLoan = true }: { sagaId: string; linkToLoan?: boolean }) {
   const saga = useSaga(sagaId);
 
   if (saga.isError && !saga.data) {
@@ -31,10 +36,18 @@ export function SagaProgress({ sagaId }: { sagaId: string }) {
     );
   }
   if (!saga.data) return <LoadingState label="Loading the loan’s progress" />;
-  return <SagaSteps saga={saga.data} stale={saga.isError} />;
+  return <SagaSteps saga={saga.data} stale={saga.isError} linkToLoan={linkToLoan} />;
 }
 
-export function SagaSteps({ saga, stale = false }: { saga: Saga; stale?: boolean }) {
+export function SagaSteps({
+  saga,
+  stale = false,
+  linkToLoan = true,
+}: {
+  saga: Saga;
+  stale?: boolean;
+  linkToLoan?: boolean;
+}) {
   const { explorers } = useConfig();
   const summary = sagaSummary(saga);
   const pledge = saga.pledge;
@@ -75,6 +88,17 @@ export function SagaSteps({ saga, stale = false }: { saga: Saga; stale?: boolean
       ) : null}
 
       <Stepper label="Steps of this loan" steps={steps} />
+
+      {linkToLoan && saga.state === "completed" && saga.loanId ? (
+        <p>
+          <Link
+            to={`/portfolio/${saga.loanId}`}
+            className="rounded-sm font-medium underline underline-offset-4"
+          >
+            Open the loan in the portfolio
+          </Link>
+        </p>
+      ) : null}
 
       {pledge && pledge.status !== "confirmed" && saga.state !== "compensated" ? (
         <section aria-labelledby="pledge-tx-heading" className="grid gap-3 border-t border-line pt-5">

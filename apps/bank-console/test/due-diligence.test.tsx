@@ -293,6 +293,27 @@ describe("a financing request", () => {
     expect(screen.queryByRole("button", { name: "Decline this request" })).toBeNull();
   });
 
+  it("links a finished loan to its page in the portfolio, and an unfinished one to nothing", async () => {
+    // A node may name the loan before the saga is over. There is no loan to open until it is.
+    let saga: object = { ...SAGA, step: 9, loanId: "ln-2612-0017" };
+    stubNode({
+      ...base(),
+      [PATH]: json(200, { ...ALL_CLEAR, request: { ...REQUEST, status: "financed", sagaId: "saga-1" } }),
+      "GET /api/sagas/saga-1": () => json(200, saga),
+    });
+    const first = renderConsole("/inbox/fr-2612-0017");
+    await screen.findByRole("list", { name: "Steps of this loan" });
+    expect(screen.queryByRole("link", { name: "Open the loan in the portfolio" })).toBeNull();
+    first.unmount();
+
+    saga = { ...SAGA, state: "completed", step: 11, loanId: "ln-2612-0017", claimTxHash: HASH("1") };
+    renderConsole("/inbox/fr-2612-0017");
+    expect(await screen.findByRole("link", { name: "Open the loan in the portfolio" })).toHaveAttribute(
+      "href",
+      "/portfolio/ln-2612-0017",
+    );
+  });
+
   it("says a node restart was survived, and that an undone loan released its claim", async () => {
     stubNode({
       ...base(),

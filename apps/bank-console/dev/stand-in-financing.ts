@@ -15,26 +15,59 @@ import { z } from "zod";
 
 const DAY_MS = 86_400_000;
 
-/** One claim on a shipment: who made it, when, and from when the title is also pledged (if at all). */
-type Claim = { bank: string; at: number; pledgedFrom?: number };
+/**
+ * One claim on a shipment: who made it, when, from when the title is also pledged (if at all), and
+ * when the bank released it (if it has).
+ */
+export type RegistryClaim = { bank: string; at: number; pledgedFrom?: number; releasedAt?: number };
+type Claim = RegistryClaim;
 
 /** The stand-in for the financing registry on Midnight, and for what Cardano shows of a pledge. */
 export type SharedRegistry = { claims: Map<string, Claim[]> };
 
 /**
- * A registry with one claim already in it: Bank A booked a traditional loan on the second shipment
- * from its own loan system, claim only. Its title stays Active on Cardano (demo script, 2:00).
+ * A registry with two claims already in it, both Bank A's and both claim only: a traditional loan
+ * on the second shipment, whose title stays Active on Cardano (demo script, 2:00), and an old loan
+ * on a paper bill whose claim is near its one-year limit. They match the loans in stand-in-loans.ts.
  */
 export function createRegistry(now: number): SharedRegistry {
-  return { claims: new Map([["shipment-2", [{ bank: "bank-a", at: now - 3 * DAY_MS }]]]) };
+  return {
+    claims: new Map([
+      ["shipment-2", [{ bank: "bank-a", at: now - 3 * DAY_MS }]],
+      ["shipment-5", [{ bank: "bank-a", at: now - 340 * DAY_MS }]],
+    ]),
+  };
 }
 
-/** The live claim on a shipment at a moment: the first one registered. */
-function liveClaim(registry: SharedRegistry, shipment: string, at: number): Claim | undefined {
+/** The live claim on a shipment at a moment: the first one registered that is not released. */
+export function liveClaim(registry: SharedRegistry, shipment: string, at: number): Claim | undefined {
   return (registry.claims.get(shipment) ?? [])
-    .filter((claim) => claim.at <= at)
+    .filter((claim) => claim.at <= at && (claim.releasedAt === undefined || claim.releasedAt > at))
     .sort((a, b) => a.at - b.at)[0];
 }
+
+/** A loan the stand-in booked when an officer approved a request. Kept in memory, like everything here. */
+export type BookedLoan = {
+  id: string;
+  sagaId: string;
+  exporter: string;
+  clientRef: string;
+  collateral: "claim_and_pledge" | "claim_only";
+  titleId: string | null;
+  shipment: string;
+  amount: string;
+  currency: "USD" | "EUR" | "LKR";
+  tenorDays: number;
+  approvedAt: number;
+  claimAt: number;
+  claimTx: string;
+  pledgedAt: number | null;
+  pledgeTx: string | null;
+  /** From when the saga is over and the loan is in the book. */
+  bookedAt: number;
+  enforceableAfter: number | null;
+  claimExpiresAt: number;
+};
 
 type CheckId =
   | "title_active"
@@ -71,8 +104,8 @@ type RequestRecord = {
 const fakeHash = (label: string) => createHash("sha256").update(`stand-in:${label}`).digest("hex");
 const randomHash = () => randomBytes(32).toString("hex");
 
-const TITLE_1 = fakeHash("title-1");
-const TITLE_2 = fakeHash("title-2");
+export const TITLE_1 = fakeHash("title-1");
+export const TITLE_2 = fakeHash("title-2");
 const TITLE_3 = fakeHash("title-3");
 
 function seed(bankId: string, now: number): RequestRecord[] {
@@ -150,10 +183,12 @@ export type FinancingContext = {
   registry: SharedRegistry;
   /** Answers 401 or 403 itself and returns false when the caller may not go on. */
   officer: (request: FastifyRequest, reply: FastifyReply, write: boolean) => boolean;
+  /** Called once for each approval whose claim will stand, with the loan to put in the book. */
+  onLoan?: (loan: BookedLoan) => void;
 };
 
 export function registerFinancing(app: FastifyInstance, context: FinancingContext): void {
-  const { bankId, now, registry, officer } = context;
+  const { bankId, now, registry, officer, onLoan } = context;
   const requests = seed(bankId, now());
   const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -294,10 +329,11 @@ export function registerFinancing(app: FastifyInstance, context: FinancingContex
     const at = now();
     const pledged = body.data.collateral === "claim_and_pledge";
     const id = `saga-${randomBytes(6).toString("hex")}`;
-    // The amount, the client and the notes are read and then dropped: the stand-in keeps no loan book.
+    // The notes are read and then dropped. The loan itself goes into the book in memory (onLoan).
+    const loanId = `ln-${randomBytes(4).toString("hex")}`;
     found.saga = {
       id,
-      loanId: `loan-${randomBytes(6).toString("hex")}`,
+      loanId,
       collateral: body.data.collateral,
       approvedAt: at,
       idempotencyKey: key,
@@ -316,6 +352,30 @@ export function registerFinancing(app: FastifyInstance, context: FinancingContex
       ...(pledged ? { pledgedFrom: at + PLEDGE_CONFIRMED_AT } : {}),
     });
     registry.claims.set(found.shipment, claims);
+
+    // A claim that another bank registered a moment earlier wins; then there is no loan to book.
+    if (liveClaim(registry, found.shipment, at + CLAIM_AT)?.bank === bankId) {
+      onLoan?.({
+        id: loanId,
+        sagaId: id,
+        exporter: found.exporter,
+        clientRef: body.data.clientRef,
+        collateral: body.data.collateral,
+        titleId: found.titleId,
+        shipment: found.shipment,
+        amount: body.data.amount.includes(".") ? body.data.amount : `${body.data.amount}.00`,
+        currency: body.data.currency,
+        tenorDays: body.data.tenorDays,
+        approvedAt: at,
+        claimAt: at + CLAIM_AT,
+        claimTx: found.saga.claimTx,
+        pledgedAt: pledged ? at + PLEDGE_CONFIRMED_AT : null,
+        pledgeTx: pledged ? found.saga.pledgeTx : null,
+        bookedAt: at + (pledged ? STAND_IN_SAGA_MS.done : STAND_IN_SAGA_MS.doneClaimOnly),
+        enforceableAfter: pledged ? roundUpToWeek(at + body.data.tenorDays * DAY_MS) : null,
+        claimExpiresAt: roundUpToWeek(at + (body.data.tenorDays + 30) * DAY_MS),
+      });
+    }
     return reply.send(found.saga.result);
   });
 

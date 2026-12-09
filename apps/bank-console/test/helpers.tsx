@@ -179,3 +179,43 @@ export function bodyOf(call: Call | undefined): Record<string, unknown> {
   if (typeof body !== "string") throw new Error("The call carried no JSON body");
   return JSON.parse(body) as Record<string, unknown>;
 }
+
+/* Fictional loans, claims and alerts, in the shapes of src/api/loans.ts. */
+
+export const LOAN = {
+  id: "ln-2612-0017",
+  exporter: "Ceylon Spice Exports (Pvt) Ltd",
+  clientRef: "CSE-2026-014",
+  collateral: "claim_and_pledge",
+  titleId: HASH("a"),
+  titleState: "pledged",
+  amount: "35000.00",
+  currency: "USD",
+  tenorDays: 60,
+  enforceableAfter: "2027-02-11T00:00:00.000Z",
+  claimExpiresAt: "2027-03-11T00:00:00.000Z",
+  state: "active",
+  claimState: "live",
+};
+
+export const CLAIM = {
+  id: "cl-2612-0017",
+  loanId: LOAN.id,
+  exporter: LOAN.exporter,
+  titleId: HASH("a"),
+  state: "live",
+  registeredAt: "2026-12-09T08:30:00.000Z",
+  expiresAt: "2027-03-11T00:00:00.000Z",
+  lifetimeCapAt: "2027-12-09T08:30:00.000Z",
+  pledgeHeld: false,
+  lastRenewedAt: null,
+};
+
+export const ALERT = {
+  id: "al-2612-0001",
+  kind: "claim_near_cap",
+  raisedAt: "2026-12-04T08:30:00.000Z",
+  loanId: LOAN.id,
+  claimId: CLAIM.id,
+  acknowledgedAt: null,
+};

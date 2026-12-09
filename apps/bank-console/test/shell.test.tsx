@@ -19,6 +19,9 @@ const signedIn = (config = BANK_A) => ({
   "GET /api/config": json(200, config),
   "GET /api/me": json(200, SESSION),
   "GET /api/inbox": json(200, { items: [], feedReachable: true }),
+  "GET /api/portfolio": json(200, { items: [] }),
+  "GET /api/claims": json(200, { items: [] }),
+  "GET /api/alerts": json(200, { items: [], lastRunAt: null }),
 });
 
 const menu = () =>
@@ -35,7 +38,15 @@ describe("the shell", () => {
     expect(screen.getByRole("link", { name: "Bank A (Colombo), home" })).toHaveAttribute("href", "/inbox");
     expect(document.documentElement.dataset.theme).toBe("bank-a");
     expect(screen.getByRole("navigation", { name: "Bank A (Colombo) menu" })).toBeVisible();
-    expect(menu()).toEqual(["Inbox", "Portfolio", "Listings", "Mode A releases", "Claims", "Alerts"]);
+    expect(menu()).toEqual([
+      "Inbox",
+      "Check a shipment",
+      "Portfolio",
+      "Listings",
+      "Mode A releases",
+      "Claims",
+      "Alerts",
+    ]);
     expect(screen.getByRole("link", { name: "Inbox" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Claims" })).not.toHaveAttribute("aria-current");
     expect(screen.getByText("Nimali Perera")).toBeVisible();
@@ -44,7 +55,7 @@ describe("the shell", () => {
   });
 
   it.each([
-    [BANK_B, "bank-b", "Bank B (Colombo)", 6],
+    [BANK_B, "bank-b", "Bank B (Colombo)", 7],
     [BANK_C, "bank-c", "Bank C (Hamburg)", 1],
   ] as const)("looks different for each bank: %#", async (config, theme, name, pages) => {
     stubNode(signedIn(config));
@@ -66,9 +77,9 @@ describe("the shell", () => {
 
   it("says on every page that the console is private to the bank and where it was served from", async () => {
     stubNode(signedIn());
-    renderConsole("/claims");
+    renderConsole("/listings");
 
-    await screen.findByRole("heading", { name: "Claims" });
+    await screen.findByRole("heading", { name: "Listings" });
     expect(screen.getByText("Private to your bank")).toBeVisible();
     expect(screen.getByText("This console talks only to your bank’s own node.")).toBeVisible();
     const footer = screen.getByRole("contentinfo");
@@ -76,27 +87,37 @@ describe("the shell", () => {
     expect(footer).toHaveTextContent("Test networks only: Cardano Preprod, Midnight Preview.");
   });
 
-  it("walks the menu, and each page says what it will hold", async () => {
+  it("walks the menu: each page names itself, and a page still to be built says what it will hold", async () => {
     const user = userEvent.setup();
     const { calls } = stubNode(signedIn());
     renderConsole("/inbox");
     await screen.findByRole("heading", { name: "Inbox" });
 
-    for (const [label, path] of [
-      ["Portfolio", "/portfolio"],
-      ["Listings", "/listings"],
-      ["Mode A releases", "/releases"],
-      ["Claims", "/claims"],
-      ["Alerts", "/alerts"],
+    for (const [label, path, built] of [
+      ["Check a shipment", "/check", true],
+      ["Portfolio", "/portfolio", true],
+      ["Listings", "/listings", false],
+      ["Mode A releases", "/releases", false],
+      ["Claims", "/claims", true],
+      ["Alerts", "/alerts", true],
     ] as const) {
       await user.click(screen.getByRole("link", { name: label }));
-      expect(await screen.findByRole("heading", { name: label })).toBeVisible();
+      expect(await screen.findByRole("heading", { name: label, level: built ? 1 : 2 })).toBeVisible();
       expect(whereAmI()).toBe(path);
       expect(screen.getByRole("link", { name: label })).toHaveAttribute("aria-current", "page");
-      expect(screen.getByText(/This screen is built in issue #46/)).toBeVisible();
+      expect(document.title).toBe(`${label} · Bank A (Colombo)`);
+      expect(screen.queryByText(/This screen is built in issue #46/) === null).toBe(built);
     }
-    // The inbox reads its list; the pages still to be built ask the node nothing. All of it under /api/.
-    expect(calls.map((call) => call.url)).toEqual(["/api/config", "/api/me", "/api/inbox"]);
+    // Each built page reads its own list; the shipment check and the pages still to be built ask the
+    // node nothing. All of it under /api/.
+    expect(calls.map((call) => call.url)).toEqual([
+      "/api/config",
+      "/api/me",
+      "/api/inbox",
+      "/api/portfolio",
+      "/api/claims",
+      "/api/alerts",
+    ]);
   });
 
   it("can be walked with the keyboard, starting at the skip link", async () => {
@@ -113,6 +134,8 @@ describe("the shell", () => {
     expect(screen.getByRole("button", { name: "Sign out" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("link", { name: "Inbox" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("link", { name: "Check a shipment" })).toHaveFocus();
     await user.tab();
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("heading", { name: "Portfolio" })).toBeVisible();
@@ -206,7 +229,7 @@ describe("the shell", () => {
     expect(await screen.findByRole("heading", { name: "There is no page at this address" })).toBeVisible();
     expect(screen.getByRole("link", { name: "Go to Inbox" })).toHaveAttribute("href", "/inbox");
     // The menu stays, so the officer is not stranded.
-    expect(menu()).toHaveLength(6);
+    expect(menu()).toHaveLength(7);
   });
 
   it("says when a page belongs to another kind of bank", async () => {

@@ -12,9 +12,9 @@ import { api, post } from "./client";
  */
 
 /** An ID the console puts into a path. Letters, digits, `_` and `-` only, so it cannot leave `/api/`. */
-const Id = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/);
-const Time = z.iso.datetime({ offset: true });
-const Hash = z.string().regex(/^[0-9a-f]{64}$/);
+export const Id = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/);
+export const Time = z.iso.datetime({ offset: true });
+export const Hash = z.string().regex(/^[0-9a-f]{64}$/);
 
 export const REQUEST_KINDS = ["pledge", "invoice_finance"] as const;
 export type RequestKind = (typeof REQUEST_KINDS)[number];

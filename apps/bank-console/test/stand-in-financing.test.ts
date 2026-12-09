@@ -175,7 +175,7 @@ describe("the stand-in's financing data", () => {
     clock = START + STAND_IN_SAGA_MS.done;
     const done = await saga();
     expect(done).toMatchObject({ state: "completed", step: 11 });
-    expect(done.loanId).toMatch(/^loan-/);
+    expect(done.loanId).toMatch(/^ln-/);
 
     const inbox = InboxSchema.parse((await a.call("GET", "/api/inbox?status=financed")).json());
     expect(inbox.items.map((item) => item.id)).toEqual(["fr-2612-0017"]);

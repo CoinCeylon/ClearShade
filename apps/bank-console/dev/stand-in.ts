@@ -17,7 +17,8 @@ import { consoleConfigFromEnv, registerConsoleHost } from "@clearshade/bank-node
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
 
-import { registerFinancing, type SharedRegistry } from "./stand-in-financing.ts";
+import { registerFinancing, type FinancingContext, type SharedRegistry } from "./stand-in-financing.ts";
+import { createLoanBook, registerLoans } from "./stand-in-loans.ts";
 
 /** The three banks of the demo. Fictional names, on addresses that exist only on this machine. */
 export const STAND_IN_BANKS = {
@@ -199,28 +200,24 @@ export async function buildStandIn(options: StandInOptions): Promise<FastifyInst
   });
 
   if (options.registry) {
-    registerFinancing(app, {
-      bankId: options.bankId,
-      now,
-      registry: options.registry,
-      // True when an officer is signed in and, for a write, sent the CSRF token. Otherwise it answers.
-      officer(request, reply, write) {
-        const session = sessionOf(request);
-        if (!session) {
-          void problem(reply, 401, "Not signed in");
-          return false;
-        }
-        const sent = request.headers["x-csrf-token"];
-        if (
-          write &&
-          !(typeof sent === "string" && timingSafeEqual(digest(sent), digest(session.csrfToken)))
-        ) {
-          void problem(reply, 403, "This page is out of date. Reload it and try again.");
-          return false;
-        }
-        return true;
-      },
-    });
+    const book = createLoanBook(options.bankId, now());
+    // True when an officer is signed in and, for a write, sent the CSRF token. Otherwise it answers.
+    const officer: FinancingContext["officer"] = (request, reply, write) => {
+      const session = sessionOf(request);
+      if (!session) {
+        void problem(reply, 401, "Not signed in");
+        return false;
+      }
+      const sent = request.headers["x-csrf-token"];
+      if (write && !(typeof sent === "string" && timingSafeEqual(digest(sent), digest(session.csrfToken)))) {
+        void problem(reply, 403, "This page is out of date. Reload it and try again.");
+        return false;
+      }
+      return true;
+    };
+    const shared = { bankId: options.bankId, now, registry: options.registry, officer };
+    registerFinancing(app, { ...shared, onLoan: book.add });
+    registerLoans(app, { ...shared, book });
   }
 
   return app;

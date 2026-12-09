@@ -57,9 +57,10 @@ describe("the console's configuration", () => {
 });
 
 describe("the menu", () => {
-  it("gives a lender the six pages named in issue #36", () => {
+  it("gives a lender the six pages named in issue #36, and the shipment check", () => {
     expect(navFor(["lender"]).map((item) => item.label)).toEqual([
       "Inbox",
+      "Check a shipment",
       "Portfolio",
       "Listings",
       "Mode A releases",
@@ -75,7 +76,7 @@ describe("the menu", () => {
   });
 
   it("gives a bank with both roles each page once", () => {
-    expect(navFor(["importer-bank", "lender"])).toHaveLength(6);
+    expect(navFor(["importer-bank", "lender"])).toHaveLength(7);
   });
 
   it("marks the page that an address is under", () => {

@@ -6,13 +6,17 @@ import type { NextConfig } from "next";
 
 /*
  * The repository keeps one `.env` at its root. Next.js only reads env files beside the app, so the
- * public values are copied in from the root file here. Only `NEXT_PUBLIC_*` names are copied: the
- * web server has no use for the secrets in that file and must not hold them.
+ * values the web app needs are copied in from the root file here. Only `NEXT_PUBLIC_*` names and
+ * the names listed below are copied: the web server has no use for the secrets in that file and
+ * must not hold them.
  */
+/** Server-side settings that are not secrets. KOIOS_URL: where the read-only chain relay reads from. */
+const SERVER_NAMES = new Set(["KOIOS_URL"]);
 try {
   const rootEnv = parseEnv(readFileSync(fileURLToPath(new URL("../../.env", import.meta.url)), "utf8"));
   for (const [name, value] of Object.entries(rootEnv)) {
-    if (name.startsWith("NEXT_PUBLIC_") && value !== undefined && process.env[name] === undefined) {
+    const wanted = name.startsWith("NEXT_PUBLIC_") || SERVER_NAMES.has(name);
+    if (wanted && value !== undefined && process.env[name] === undefined) {
       process.env[name] = value;
     }
   }

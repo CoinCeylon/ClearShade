@@ -1,13 +1,15 @@
 import { ErrorState, LoadingState } from "@clearshade/ui";
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router";
 
 import { ApiError, explainError, NetworkError } from "./api/problem";
 import { useConfigQuery } from "./config";
 import { homeFor, navFor } from "./nav";
 import { ConfigProvider } from "./providers";
+import { Inbox } from "./routes/inbox";
 import { NotFound } from "./routes/not-found";
 import { Placeholder } from "./routes/placeholder";
+import { RequestPage } from "./routes/request";
 import { Shell } from "./routes/shell";
 import { SignIn } from "./routes/sign-in";
 
@@ -54,15 +56,24 @@ export function App() {
   }
 
   const { roles } = config.data;
+  const menu = navFor(roles);
+  // The screens that exist. A menu item without one shows what it will hold (TODO(#46): the rest).
+  const screens: Record<string, ReactNode> = { "/inbox": <Inbox /> };
+  const has = (href: string) => menu.some((item) => item.href === href);
   return (
     <ConfigProvider config={config.data}>
       <Routes>
         <Route path="/sign-in" element={<SignIn />} />
         <Route element={<Shell />}>
           <Route index element={<Navigate to={homeFor(roles)} replace />} />
-          {navFor(roles).map((item) => (
-            <Route key={item.href} path={item.href} element={<Placeholder item={item} />} />
+          {menu.map((item) => (
+            <Route
+              key={item.href}
+              path={item.href}
+              element={screens[item.href] ?? <Placeholder item={item} />}
+            />
           ))}
+          {has("/inbox") ? <Route path="/inbox/:id" element={<RequestPage />} /> : null}
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>

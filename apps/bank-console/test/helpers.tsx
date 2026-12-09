@@ -1,11 +1,12 @@
 import { render } from "@testing-library/react";
+import type { ReactElement } from "react";
 import axe from "axe-core";
 import { MemoryRouter, useLocation } from "react-router";
 import { vi } from "vitest";
 
 import { App } from "../src/app";
 import type { ConsoleConfig } from "../src/config";
-import { makeQueryClient, Providers } from "../src/providers";
+import { ConfigProvider, makeQueryClient, Providers } from "../src/providers";
 
 const NETWORKS = { cardano: "preprod", midnight: "preview" } as const;
 const EXPLORERS = {
@@ -118,4 +119,63 @@ export async function seriousViolations(container: Element): Promise<string[]> {
       (violation) =>
         `${violation.id}: ${violation.help} (${violation.nodes.map((node) => node.target.join(" ")).join(", ")})`,
     );
+}
+
+/** Draws one part of the console on its own, as Bank A, with a fresh cache. */
+export function renderPart(part: ReactElement, config: ConsoleConfig = BANK_A) {
+  const client = makeQueryClient();
+  client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retryDelay: 0 } });
+  return render(
+    <Providers client={client}>
+      <ConfigProvider config={config}>
+        <MemoryRouter>{part}</MemoryRouter>
+      </ConfigProvider>
+    </Providers>,
+  );
+}
+
+/* Fictional financing data, in the shapes of src/api/financing.ts. */
+
+export const HASH = (digit: string) => digit.repeat(64);
+export const AT = "2026-12-09T08:30:00.000Z";
+
+export const REQUEST = {
+  id: "fr-2612-0017",
+  receivedAt: "2026-12-09T06:30:00.000Z",
+  exporter: "Ceylon Spice Exports (Pvt) Ltd",
+  titleId: HASH("a"),
+  kind: "pledge",
+  status: "awaiting_decision",
+  sagaId: null,
+};
+
+export const CHECKS = [
+  { id: "title_active", result: "pass", checkedAt: AT, blockHeight: 3402118 },
+  { id: "carrier_registered", result: "pass", checkedAt: AT, carrierCode: "SOLU" },
+  { id: "holder_matches", result: "pass", checkedAt: AT },
+  { id: "bill_number_matches", result: "pass", checkedAt: AT },
+  { id: "report_signature", result: "pass", checkedAt: AT, reportHash: HASH("b"), checkerKey: HASH("c") },
+];
+
+export const ALL_CLEAR = { request: REQUEST, checks: CHECKS, registry: { result: "free", checkedAt: AT } };
+
+export const SAGA = {
+  id: "saga-1",
+  requestId: REQUEST.id,
+  loanId: null,
+  collateral: "claim_and_pledge",
+  state: "running",
+  step: 5,
+  recovered: false,
+  claimTxHash: null,
+  pledge: null,
+  releaseTxHash: null,
+  updatedAt: AT,
+};
+
+/** The JSON body the console sent with a call. */
+export function bodyOf(call: Call | undefined): Record<string, unknown> {
+  const body = call?.init?.body;
+  if (typeof body !== "string") throw new Error("The call carried no JSON body");
+  return JSON.parse(body) as Record<string, unknown>;
 }

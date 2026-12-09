@@ -17,6 +17,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { buildStandIn, STAND_IN_BANKS, type StandInBankId } from "./stand-in.ts";
+import { createRegistry } from "./stand-in-financing.ts";
 
 const consoleDist = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 if (!existsSync(join(consoleDist, "index.html"))) {
@@ -32,12 +33,15 @@ if (chosen !== undefined && chosen.length < 12) {
   process.exit(1);
 }
 
+// One registry for the three banks, as there is one financing registry on Midnight.
+const registry = createRegistry(Date.now());
+
 const lines = ["", "Stand-in bank nodes (fictional officers, held in memory, test networks only):", ""];
 for (const bankId of Object.keys(STAND_IN_BANKS) as StandInBankId[]) {
   const bank = STAND_IN_BANKS[bankId];
   const password = chosen ?? randomBytes(12).toString("base64url");
   const host = `${bankId}.localhost:${bank.port}`;
-  const app = await buildStandIn({ bankId, password, consoleDist, canonicalHost: host });
+  const app = await buildStandIn({ bankId, password, consoleDist, canonicalHost: host, registry });
   await app.listen({ host: "127.0.0.1", port: bank.port });
   lines.push(
     `  ${bank.displayName}`,

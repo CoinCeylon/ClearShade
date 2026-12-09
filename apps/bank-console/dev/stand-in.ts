@@ -17,6 +17,8 @@ import { consoleConfigFromEnv, registerConsoleHost } from "@clearshade/bank-node
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
 
+import { registerFinancing, type SharedRegistry } from "./stand-in-financing.ts";
+
 /** The three banks of the demo. Fictional names, on addresses that exist only on this machine. */
 export const STAND_IN_BANKS = {
   "bank-a": {
@@ -69,6 +71,11 @@ export type StandInOptions = {
   canonicalHost?: string;
   /** For tests: the clock. */
   now?: () => number;
+  /**
+   * The stand-in for the registry on Midnight, shared by the banks of one run, so that one bank's
+   * claim is what refuses the next bank. Without it the node has no financing screens' data.
+   */
+  registry?: SharedRegistry;
 };
 
 const SESSION_LIFE_MS = 8 * 60 * 60 * 1000;
@@ -190,6 +197,31 @@ export async function buildStandIn(options: StandInOptions): Promise<FastifyInst
     reply.header("set-cookie", `${cookie}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
     return reply.code(204).send();
   });
+
+  if (options.registry) {
+    registerFinancing(app, {
+      bankId: options.bankId,
+      now,
+      registry: options.registry,
+      // True when an officer is signed in and, for a write, sent the CSRF token. Otherwise it answers.
+      officer(request, reply, write) {
+        const session = sessionOf(request);
+        if (!session) {
+          void problem(reply, 401, "Not signed in");
+          return false;
+        }
+        const sent = request.headers["x-csrf-token"];
+        if (
+          write &&
+          !(typeof sent === "string" && timingSafeEqual(digest(sent), digest(session.csrfToken)))
+        ) {
+          void problem(reply, 403, "This page is out of date. Reload it and try again.");
+          return false;
+        }
+        return true;
+      },
+    });
+  }
 
   return app;
 }

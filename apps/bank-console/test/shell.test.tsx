@@ -18,6 +18,7 @@ import {
 const signedIn = (config = BANK_A) => ({
   "GET /api/config": json(200, config),
   "GET /api/me": json(200, SESSION),
+  "GET /api/inbox": json(200, { items: [], feedReachable: true }),
 });
 
 const menu = () =>
@@ -94,8 +95,8 @@ describe("the shell", () => {
       expect(screen.getByRole("link", { name: label })).toHaveAttribute("aria-current", "page");
       expect(screen.getByText(/This screen is built in issue #46/)).toBeVisible();
     }
-    // Moving between pages asks the node nothing new, and nothing at all outside /api/.
-    expect(calls.map((call) => call.url)).toEqual(["/api/config", "/api/me"]);
+    // The inbox reads its list; the pages still to be built ask the node nothing. All of it under /api/.
+    expect(calls.map((call) => call.url)).toEqual(["/api/config", "/api/me", "/api/inbox"]);
   });
 
   it("can be walked with the keyboard, starting at the skip link", async () => {

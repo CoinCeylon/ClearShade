@@ -145,15 +145,15 @@
     border-radius: var(--radius-control);
   }
 
-  /* What the 3D sea shows before its first frame, and instead of it when WebGL is unavailable. */
+  /* What shows behind a photograph of the sea until it has loaded: night sky over dark water. */
   .sea-still {
-    background:
-      radial-gradient(
-        ellipse 60% 22% at 30% 50%,
-        color-mix(in srgb, var(--color-swell) 45%, transparent),
-        transparent
-      ),
-      linear-gradient(180deg, var(--color-abyss) 0%, #0d3148 50%, #06202f 50.2%, var(--color-abyss) 100%);
+    background: linear-gradient(
+      180deg,
+      var(--color-abyss) 0%,
+      #0b2a3f 50%,
+      #051a28 50.2%,
+      var(--color-abyss) 100%
+    );
   }
 
   /* CSS-only ship for loading states where no 3D scene is mounted. */

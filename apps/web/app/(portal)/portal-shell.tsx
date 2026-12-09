@@ -141,7 +141,7 @@ function Frame({ session, children }: { session: Session; children: ReactNode })
               shell, so the ship keeps sailing while the user moves between pages. Each page's
               PageMasthead sits on top of it. */}
           <div className="sea-band absolute inset-x-0 top-0 -z-10 overflow-hidden rounded-t-panel md:top-8">
-            <Sea mode="passage" focusX={0.2} className="absolute inset-0" />
+            <Sea view="band" className="absolute inset-0" />
             <div aria-hidden className="scrim-left absolute inset-0" />
           </div>
           {children}

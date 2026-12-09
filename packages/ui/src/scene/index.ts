@@ -1,6 +1,6 @@
 /*
- * The 3D sea, kept in its own entry (`@clearshade/ui/scene`) so three.js is downloaded only by the
- * pages that draw it. Load it with a dynamic import and no server rendering.
+ * The moving sea, kept in its own entry (`@clearshade/ui/scene`) so its shader is downloaded only
+ * by the pages that draw it. Load it with a dynamic import and no server rendering.
  */
-export { SeaScene, type SeaSceneProps } from "./SeaScene.js";
-export type { SeaMode } from "./sea.js";
+export { LivingPhoto, type LivingPhotoProps } from "./LivingPhoto.js";
+export type { PhotoFraming, PhotoScene } from "./living-photo.js";

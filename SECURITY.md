@@ -22,8 +22,8 @@ We aim to acknowledge a report within 48 hours during the event. Please do not t
 
 - Findings that need real funds or mainnet: nothing here runs on mainnet.
 - The demo custody module's lack of hardware-backed key storage (a stated demo limit).
-- Third-party services (Blockfrost, Koios, Midnight Preview infrastructure, the Anthropic API).
+- Third-party services (Koios, Midnight Preview infrastructure, the Anthropic API).
 
 ## Secrets
 
-Never commit seed phrases, private keys or API keys (UniHack rule). Keys live in `.keys/`, local configuration in `.env`, and runtime state in `.data/`; all three are git-ignored. A gitleaks pre-commit hook blocks known secret formats. If a secret is ever committed, **rotate it first** (new key, new faucet funds, new Blockfrost or Anthropic key), then purge it from history. Deleting the file in a new commit is not enough.
+Never commit seed phrases, private keys or API keys (UniHack rule). Keys live in `.keys/`, local configuration in `.env`, and runtime state in `.data/`; all three are git-ignored. A gitleaks pre-commit hook blocks known secret formats. If a secret is ever committed, **rotate it first** (new key, new faucet funds, new Koios token or Anthropic key), then purge it from history. Deleting the file in a new commit is not enough.

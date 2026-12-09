@@ -1,0 +1,40 @@
+{
+  "network": "preprod",
+  "networkId": 0,
+  "aiken": "1.1.24",
+  "traceLevel": "silent",
+  "alwaysFail": {
+    "scriptHash": "288fea77a0f674c6080aadd8ed3ca42cd5a920bf1f00c0d3e63306e4",
+    "address": "addr_test1wq5gl6nh5rm8f3sgp2ka3mfu5skdt2fqhu0spsxnucesdeqxrttf6"
+  },
+  "registry": {
+    "seed": {
+      "txHash": "4dc7c666758c13c9af07e572f90699192a133f1497ffb1fa78f217714cb5f74c",
+      "outputIndex": 0
+    },
+    "scriptHash": "baaff0969c36be6e1f4820be7bd0a17b810e75069a3cd50508caf2fd",
+    "policyId": "baaff0969c36be6e1f4820be7bd0a17b810e75069a3cd50508caf2fd",
+    "address": "addr_test1wza2luyknsmtumslfqstu77s59aczrn4q6dre4g9pr909lgpaqd6g",
+    "assetName": "7265676973747279",
+    "blueprintHash": "b503ecb9227c1296f1281fb97961944ab792eb26e44ad9d48ba6716c",
+    "bootstrapTx": "622fb3611c4e0bc11f34ec897984508ebae1646bce23af10ddd07a62e3637bc1",
+    "referenceScript": {
+      "txHash": "c75e3e4400a1e7d2638723791f68ff70bafc8d0dec661d2c2aec4427dbf3cdcb",
+      "outputIndex": 0
+    }
+  },
+  "deposit": {
+    "params": [
+      "baaff0969c36be6e1f4820be7bd0a17b810e75069a3cd50508caf2fd"
+    ],
+    "scriptHash": "16820ae274e55ff75ec47c12e49d29c5310ba9a8b459ef59bc14141c",
+    "policyId": "16820ae274e55ff75ec47c12e49d29c5310ba9a8b459ef59bc14141c",
+    "assetName": "745553442d44",
+    "blueprintHash": "9e9abbdfd60b5e983b90d33abac3de731eaa829a4c7c374e8a476326",
+    "referenceScript": {
+      "txHash": "4d384983d7e4c2d785ce3aee0146afd4e92f14b362f4b76523f37ba35506d997",
+      "outputIndex": 0
+    }
+  },
+  "title": null
+}

@@ -131,7 +131,7 @@ The platform operator is trusted only for liveness and for custodial users in th
 | `postgres` | Docker | Platform database (one schema) and bank node databases (one database per bank) |
 | `object-store` | Local encrypted volume (S3-compatible interface) | Uploaded trade documents, encrypted at rest |
 | `simulators` | Scripts | Carrier and bank back-office systems calling the API with API keys |
-| Cardano Preprod | External, via Blockfrost (Koios or Demeter as fallback) | Titles, registry, settlement, tUSD-D |
+| Cardano Preprod | External, via Koios (no account needed; Blockfrost closes Preprod on 30 Dec 2026) | Titles, registry, settlement, tUSD-D |
 | Midnight Preview | External, via the public node RPC and the indexer's GraphQL API (v4) | Financing registry |
 
 ### 4.2 Deployment view
@@ -144,7 +144,7 @@ The platform operator is trusted only for liveness and for custodial users in th
    │                     │                       │  └─ object store (encrypted documents)              │
    │                     │  worker ──────────────┤  (AI check, indexer, confirmations)                 │
    │                     └───────────────────────┼─────────────────────────────────────────────────────┘
-   │                                             │ Blockfrost (Preprod)          │ Anthropic API
+   │                                             │ Koios (Preprod)               │ Anthropic API
    │                                             ▼                                ▼
    │                                       Cardano Preprod                    Claude Opus 5.5
    │
@@ -367,7 +367,7 @@ A new title can only be minted **straight into the title contract**, at its ente
 
 | Concern | Approach |
 | --- | --- |
-| Library | Mesh SDK 1.9.2 (`MeshTxBuilder`), the API taught in the Cardano workshop; Blockfrost provider with Koios as a fallback |
+| Library | Mesh SDK 1.9.2 (`MeshTxBuilder`), the API taught in the Cardano workshop; its Koios provider for reads, evaluation and submission |
 | Script data | `plutus.json` blueprint from `aiken build`; parameters applied with Mesh's blueprint helpers; hashes checked against `deployments/preprod.json` at start-up |
 | Datum codecs | Hand-written TypeScript codecs in `packages/cardano`, with **golden tests**: Aiken tests print the CBOR of fixed datums, and the TypeScript tests must produce identical bytes |
 | Multi-party signing | The API builds the unsigned transaction; the bank node checks it and adds its witness; custody adds holder or carrier witnesses only for an approved intent ([§8.4](#84-custody-demo)); the fee sponsor signs last; the worker submits. Each step uses partial signing |
@@ -654,7 +654,7 @@ Every rule is enforced in the API by organisation and role, and checked again on
 | Job | Trigger | Notes |
 | --- | --- | --- |
 | `ai-check` | New check | Retries twice on transient API errors |
-| `tx-submit` | Transaction fully witnessed | Submits to Blockfrost after local evaluation; idempotent by tx hash |
+| `tx-submit` | Transaction fully witnessed | Submits through Koios after evaluation; idempotent by tx hash |
 | `cardano-indexer` | Every 20 s | Finds titles by the title policy token (never by address alone) and the registry by its auth NFT; stores the block hash of each title's latest transaction and re-syncs the title if that block is rolled back |
 | `tx-confirmations` | Every 20 s | Moves transactions from submitted to confirmed, expired (validity window passed) or failed |
 | `webhook-delivery` | Outbox rows (stretch) | Exponential backoff, signed payloads, dead-letter after 10 attempts |
@@ -823,7 +823,7 @@ The design system uses Tailwind CSS with shadcn/ui components, an accessible pal
 | --- | --- |
 | Configuration | Every service validates its environment with zod at start-up and refuses to start if anything is missing; `.env.example` documents each variable |
 | Logging | pino JSON logs, request IDs propagated to bank nodes, redaction of keys, tokens and document content |
-| Health | `/healthz` (process) and `/readyz` (database, Blockfrost, proof server, Midnight indexer reachable) |
+| Health | `/healthz` (process) and `/readyz` (database, Koios, proof server, Midnight indexer reachable) |
 | Audit | Append-only `audit_log` in the platform and each bank node: who did what, when, with which transaction |
 | Reliability | Idempotency keys on transaction endpoints; job retries with backoff; saga compensation and crash recovery from the chain; graceful shutdown that finishes in-flight jobs |
 | Data | Migrations with Drizzle; seed script; daily backup command documented |
@@ -883,7 +883,7 @@ clearshade/
 | Layer | Technology |
 | --- | --- |
 | Smart contracts | Aiken (Plutus V3); Compact |
-| Off-chain chain access | Mesh SDK, Blockfrost (Koios fallback); Midnight.js, Midnight wallet SDK, proof server, indexer |
+| Off-chain chain access | Mesh SDK with Koios; Midnight.js, Midnight wallet SDK, proof server, indexer |
 | Backend | Node.js LTS, TypeScript (strict), Fastify, zod, Drizzle ORM, PostgreSQL, pg-boss, pino |
 | AI | Anthropic TypeScript SDK, Claude Opus 5.5, structured outputs; pdf.js for the text layer |
 | Frontend | Next.js (App Router) for the platform, Vite for the bank console; React, Tailwind CSS, shadcn/ui, TanStack Query, react-hook-form; importer wallet through Mesh's `BrowserWallet` (CIP-30) in a small hook of our own |
@@ -900,7 +900,7 @@ Checked against the npm registry, GitHub releases and Docker Hub on 9 December 2
 | Node.js | 22 LTS (22.12 or later) | Node 23 fails with the Midnight toolchain |
 | Aiken | 1.1.24; stdlib 4.0.0; fuzz 3.0.0 | stdlib 4 renamed `Value` to `Assets` (`cardano/assets`) |
 | Mesh SDK | 1.9.2 for `@meshsdk/core` and its packages | The workshop's API (`MeshTxBuilder`). Mesh 2.0 shipped on 2 December with breaking changes and has no stable React package; upgrading is a roadmap item |
-| Blockfrost | `@blockfrost/blockfrost-js` 6.2.0 | Cardano Preprod |
+| Koios | Public API `https://preprod.koios.rest/api/v1` through Mesh `KoiosProvider`; optional free token | Cardano Preprod. Replaces Blockfrost, which took no new accounts after 1 Dec 2026 and closes Preprod on 30 Dec 2026 |
 | Yaci DevKit | 0.12.0 | Local Cardano network for integration tests |
 | Compact | Toolchain 0.37.0, language 0.29 (`pragma language_version 0.29;`), CLI 0.5.3 | Install with `compact update 0.37.0`; Midnight.js 6 rejects 0.36 output |
 | Compact runtime | `@midnight-ntwrk/compact-runtime` 0.22.0 | Keeps the old npm scope |
@@ -930,6 +930,7 @@ Checked against the npm registry, GitHub releases and Docker Hub on 9 December 2
 | 9 Dec 2026 | Loan data held only in bank nodes; bank console calls its node directly | Bank data passing through the platform API |
 | 9 Dec 2026 | Demo shows the second-financing attempt as an invoice-finance request to Bank B | Bank B asked against the same title only |
 | 9 Dec 2026 | Midnight Preview for the live demo, local network for development | Midnight Preprod (now Blockfrost-only, slow first sync) |
+| 9 Dec 2026 | Koios for Cardano Preprod reads, evaluation and submission (#10) | Blockfrost: in maintenance since 1 Dec 2026, no new accounts, Preprod closes 30 Dec 2026; Demeter needs an account |
 | 9 Dec 2026 | Claim expiry checked in the circuit against block time, with a sealed one-year lifetime cap (`max_claim_life`) | Expiry enforced by bank nodes and a consortium `pruneExpired` circuit; uncapped renewal |
 | 9 Dec 2026 | Member set as a plain `MerkleTree` with hashed member secrets, as in the official `voting` example | Member public keys as leaves |
 | 9 Dec 2026 | Mesh pinned to 1.9.2; importer wallet through `BrowserWallet` | Mesh 2.0 and the Mesh React package |

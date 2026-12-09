@@ -9,3 +9,6 @@ contracts/cardano/plutus.json
 docs/**/*.md
 README.md
 infra/yaci
+
+# written by pnpm deploy:cardano (#10) in its own layout
+deployments/*.json

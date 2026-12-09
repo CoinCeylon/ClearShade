@@ -7,17 +7,14 @@ import { PageMasthead } from "@/components/page-masthead";
 import { navFor, type Role } from "@/lib/nav";
 
 /*
- * Stands in for each portal screen until its own issue builds it (#47 importer, #57 admin).
+ * Stands in for each portal screen until its own issue builds it (#47 importer's offers and titles,
+ * #57 admin).
  * Replace a route's page with the real screen; delete this file when the last one is gone.
  */
 
 type Outline = { summary: string; privacy: PrivacyKind[] };
 
 const OUTLINES: Record<string, Outline> = {
-  "/importer": {
-    summary: "Connect Lace or Eternl to receive titles and pay for them.",
-    privacy: ["public-cardano"],
-  },
   "/importer/offers": {
     summary: "Titles that sellers have offered to you, with their price and expiry.",
     privacy: ["public-cardano", "off-chain"],

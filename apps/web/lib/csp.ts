@@ -12,7 +12,18 @@ export type CspInput = {
   development: boolean;
   /** Origins the browser may call: the platform API and Koios. Undefined entries are skipped. */
   connect: (string | undefined)[];
+  /**
+   * Whether the page may compile WebAssembly. Only the importer's wallet pages: the wallet library
+   * (Mesh) compiles WebAssembly when it loads. This allows WebAssembly and nothing else: `eval`
+   * and `new Function` stay refused.
+   */
+  wasm?: boolean;
 };
+
+/** The pages that load the wallet library: the importer portal (issue #47). */
+export function isWalletPage(pathname: string): boolean {
+  return pathname === "/importer" || pathname.startsWith("/importer/");
+}
 
 export function originOf(url: string | undefined): string | undefined {
   if (!url) return undefined;
@@ -24,11 +35,13 @@ export function originOf(url: string | undefined): string | undefined {
   }
 }
 
-export function buildCsp({ nonce, development, connect }: CspInput): string {
+export function buildCsp({ nonce, development, connect, wasm = false }: CspInput): string {
   const origins = [...new Set(connect.filter((origin): origin is string => Boolean(origin)))];
   const directives = [
     `default-src 'self'`,
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${development ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${development ? " 'unsafe-eval'" : ""}${
+      wasm ? " 'wasm-unsafe-eval'" : ""
+    }`,
     `style-src 'self' 'nonce-${nonce}'`,
     `img-src 'self' data: blob:`,
     `connect-src ${["'self'", ...origins].join(" ")}`,

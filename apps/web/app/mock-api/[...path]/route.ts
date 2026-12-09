@@ -41,6 +41,7 @@ import {
   startCheck,
   uploadDocument,
 } from "../trade";
+import { linkedWallet, linkWallet, requestTusd, walletChallenge } from "../wallet";
 
 /*
  * STAND-IN for the platform API: sessions (#15), the title, transaction and API-key endpoints the
@@ -214,6 +215,7 @@ export function GET(request: NextRequest): NextResponse {
   if (path === "/v1/financing-requests") return NextResponse.json(listFinancingRequests(viewer));
   if (path === "/v1/listings") return NextResponse.json(listOwnListings(viewer, query.get("titleId")));
   if (path === "/v1/banks") return NextResponse.json(listBanks(query.get("purpose")));
+  if (path === "/v1/me/wallet") return NextResponse.json(linkedWallet(viewer));
   if (path === "/v1/events") {
     const limit = Number.parseInt(query.get("limit") ?? "10", 10) || 10;
     return NextResponse.json(listEvents(viewer, limit, query.get("titleId")));
@@ -503,6 +505,31 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return outcome.ok
       ? NextResponse.json(outcome.answer)
       : refused("The confirmation could not be recorded", outcome);
+  }
+
+  // The importer's wallet (issue #47). The challenge and the link are not transactions: no key.
+  const walletRefused = (what: string, outcome: { reason: string; detail: string }): NextResponse =>
+    outcome.reason === "forbidden"
+      ? problem(403, "forbidden", what, request, outcome.detail)
+      : refused(what, outcome);
+  if (path === "/v1/me/wallet/challenge") {
+    const outcome = walletChallenge(viewer, record.address);
+    return outcome.ok
+      ? NextResponse.json(outcome.answer, { status: 201 })
+      : walletRefused("The wallet could not be linked", outcome);
+  }
+  if (path === "/v1/me/wallet") {
+    const outcome = linkWallet(viewer, record);
+    return outcome.ok
+      ? NextResponse.json(outcome.answer)
+      : walletRefused("The wallet could not be linked", outcome);
+  }
+  if (path === "/v1/demo/tusd-requests") {
+    const outcome = idempotent(() => requestTusd(viewer, record.address));
+    if (outcome instanceof NextResponse) return outcome;
+    return outcome.ok
+      ? NextResponse.json(outcome.answer, { status: 202 })
+      : walletRefused("The request for test tUSD-D could not be sent", outcome);
   }
 
   if (path === "/v1/api-keys") {

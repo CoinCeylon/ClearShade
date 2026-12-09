@@ -4,6 +4,7 @@ import { containerCheckDigit, type TitleIssueRequest } from "@clearshade/shared"
 
 import { extract, runCheck, type DocumentType, type Extraction, type SignedCheck } from "./check-engine";
 import { sampleDocument, type SampleName, type SampleTitle } from "./sample-documents";
+import type { StoredChallenge, StoredTusdRequest, StoredWallet } from "./wallet";
 
 /*
  * STAND-IN data for the platform API's title, transaction and API-key endpoints: the records, the
@@ -221,6 +222,10 @@ export type Store = {
   apiKeys: ApiKey[];
   /** Answers already given, by organisation and idempotency key. */
   idempotent: Map<string, unknown>;
+  /** The importer's wallet (see `wallet.ts`): the linked key by organisation, open nonces, demo requests. */
+  wallets: Map<string, StoredWallet>;
+  walletChallenges: Map<string, StoredChallenge>;
+  tusdRequests: StoredTusdRequest[];
 };
 
 export const fakeHash = (tag: string) =>
@@ -634,6 +639,9 @@ function seedStore(): Store {
       },
     ],
     idempotent: new Map(),
+    wallets: new Map(),
+    walletChallenges: new Map(),
+    tusdRequests: [],
   };
 }
 

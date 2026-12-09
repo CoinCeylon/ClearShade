@@ -1,4 +1,6 @@
-/* How the portals write times and long identifiers. */
+import { TUSD_D_DECIMALS } from "./api/listings";
+
+/* How the portals write times, amounts and long identifiers. */
 
 const dateTime = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
@@ -28,4 +30,21 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+const grouped = (digits: string) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+
+/** An amount of tUSD-D base units as people read it: "48,500 tUSD-D". */
+export function formatTusd(baseUnits: string): string {
+  const padded = baseUnits.padStart(TUSD_D_DECIMALS + 1, "0");
+  const whole = grouped(padded.slice(0, padded.length - TUSD_D_DECIMALS));
+  const fraction = TUSD_D_DECIMALS ? `.${padded.slice(-TUSD_D_DECIMALS)}` : "";
+  return `${whole}${fraction} tUSD-D`;
+}
+
+/** Lovelace as ADA, to the last lovelace that is not zero and never fewer than two decimals: "1,204.50 ADA". */
+export function formatAda(lovelace: string): string {
+  const padded = lovelace.padStart(7, "0");
+  const fraction = padded.slice(-6).replace(/0{1,4}$/, "");
+  return `${grouped(padded.slice(0, -6))}.${fraction} ADA`;
 }

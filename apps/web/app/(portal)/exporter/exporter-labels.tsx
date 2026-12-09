@@ -3,7 +3,7 @@ import { Badge, type BadgeTone } from "@clearshade/ui";
 import type { CheckSummary } from "@/lib/api/checks";
 import type { DocumentType } from "@/lib/api/documents";
 import type { FinancingRequest, Instrument } from "@/lib/api/financing";
-import { TUSD_D_DECIMALS, type Listing, type Settlement } from "@/lib/api/listings";
+import type { Listing, Settlement } from "@/lib/api/listings";
 
 /* The exporter's documents, checks, financing requests and sales in words. Colour only repeats the word. */
 
@@ -84,10 +84,4 @@ export const SETTLEMENT_LABEL: Record<Settlement, string> = {
   atomic_swap: "Mode B: paid on Cardano",
 };
 
-/** A Mode B price as people read it: "48,500 tUSD-D". */
-export function formatTusd(baseUnits: string): string {
-  const padded = baseUnits.padStart(TUSD_D_DECIMALS + 1, "0");
-  const whole = padded.slice(0, padded.length - TUSD_D_DECIMALS).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  const fraction = TUSD_D_DECIMALS ? `.${padded.slice(-TUSD_D_DECIMALS)}` : "";
-  return `${whole}${fraction} tUSD-D`;
-}
+export { formatTusd } from "@/lib/format";

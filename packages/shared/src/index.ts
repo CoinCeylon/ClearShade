@@ -1,2 +1,17 @@
-/** @clearshade/shared: zod schemas, types, normalisation, hashing and constants shared by every app. Placeholder until its issue lands. */
+/** @clearshade/shared: schemas, hashing, normalisation and constants used by every app. Browser-safe. */
 export const packageName = "@clearshade/shared";
+
+export * from "./bytes.js";
+export * from "./canonical-json.js";
+export * from "./commitments.js";
+export * from "./hash.js";
+export * from "./normalise.js";
+export * from "./shipment-key.js";
+export * from "./time.js";
+
+export * from "./schemas/check-report.js";
+export * from "./schemas/financing.js";
+export * from "./schemas/listing.js";
+export * from "./schemas/primitives.js";
+export * from "./schemas/problem.js";
+export * from "./schemas/title.js";

@@ -28,3 +28,11 @@ id = "blockfrost-project-id"
 description = "Blockfrost project ID"
 regex = '''\b(?:mainnet|preprod|preview)[A-Za-z0-9]{32}\b'''
 keywords = ["mainnet", "preprod", "preview"]
+
+# Frozen public test vectors (packages/*/test-vectors/*.json): fixed fixture bytes and the hashes derived
+# from them, never real secrets. Only the generic rule is relaxed there; every ClearShade and Cardano rule
+# still applies to these files.
+[[allowlists]]
+description = "Public test vectors"
+targetRules = ["generic-api-key"]
+paths = ['''packages.[a-z0-9-]+.test-vectors.v[0-9]+[.]json$''']

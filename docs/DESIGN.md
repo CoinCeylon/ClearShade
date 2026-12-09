@@ -271,7 +271,15 @@ type Settlement {
 
 The two salts are different on purpose. The document salt travels in the QR code on the bill so that anyone holding the PDF can verify it. The bill-number salt is shared only with banks the exporter approaches, so the public cannot test bill numbers against `bl_commitment`.
 
-In Mode A, `terms_hash = blake2b_256(terms_salt || canonical JSON of price, lender_amount, currency and remittance account)`. The exporter, the lender and the importer's bank hold the preimage, so any of them can prove the agreed terms later, while the chain shows no amounts.
+In Mode A, `terms_hash = blake2b_256(terms_salt || canonical_json(terms))`, where `terms_salt` is 32 random bytes and `terms` is exactly this object (`ModeATerms` in `packages/shared`), serialised with RFC 8785 canonical JSON (keys sorted, no whitespace):
+
+```json
+{ "currency": "USD", "lender_amount": 3000000, "price": 4850000, "remittance_account": "DEMO-EXPORTER-ACC-001" }
+```
+
+`price` and `lender_amount` are integers in the currency's minor units with `0 <= lender_amount <= price`; `currency` is an ISO 4217 code; `remittance_account` is 1 to 64 characters. No other keys are allowed. The lender's node, the importer's bank node and the exporter portal all hash this same object. The exporter, the lender and the importer's bank hold the preimage, so any of them can prove the agreed terms later, while the chain shows no amounts.
+
+The other commitments use the same byte rules (`‖` is concatenation, strings are UTF-8, every salt, nonce and key is exactly 32 bytes): `bl_commitment = blake2b_256("clearshade:bl" ‖ bl_salt ‖ normalise(bl_number))` and `doc_commitment = blake2b_256(doc_salt ‖ sha256(pdf))`.
 
 #### State machine
 
@@ -396,8 +404,18 @@ key = HMAC-SHA-256(pepper, "clearshade:shipment:v1" || carrier_code || 0x00 || n
 | --- | --- |
 | `pepper` | 32-byte secret shared only by member banks; distributed off-chain by the consortium |
 | `carrier_code` | The code recorded for the title's carrier in the Cardano registry (SCAC or the registry's own code), upper case |
-| `normalise(bl_number)` | Upper case; remove spaces, dashes, dots and slashes; replace the letter O with zero and I or L with one; strip leading zeros of the numeric part |
+| `normalise(bl_number)` | See the exact rule below |
 | Where the inputs come from | The carrier code from the registry. The bill number from the financing request, **checked against the title's `bl_commitment` on Cardano** before use |
+
+**Bill-number normalisation** (`normaliseBlNumber` in `packages/shared`, frozen by `test-vectors/v1.json`), in this order:
+
+1. Unicode NFKC, then upper case.
+2. Remove all whitespace, `-`, Unicode dashes (U+2010 to U+2015, U+2212), `.` and `/`.
+3. Replace the letter `O` with `0`, and `I` or `L` with `1`.
+4. Reject the bill number if any character is not `A-Z` or `0-9` (this rejects look-alike letters such as Cyrillic `О`) or the result is empty.
+5. The numeric part is the trailing run of digits. Strip its leading zeros, keeping a single `0` if it is all zeros.
+
+So `DEMO 000123`, `dem-123` and `DEM.0123` all become `DEM123`. The rule deliberately merges look-alike variants: a wrong merge can only cause a refused second loan and a manual check, never a missed double financing. The function is idempotent and is applied inside `shipmentKey` and `blCommitment`, so callers cannot skip it. The carrier code is upper-cased and must match `^[A-Z0-9]{2,10}$`.
 
 Using only the carrier and bill number keeps the key stable. Every extra field (voyage, containers) is one more place where a fraudster could change a character to get a "new" shipment. The circuit receives only the 32-byte key, so the pepper never enters a proof.
 
@@ -889,6 +907,7 @@ Checked against the npm registry, GitHub releases and Docker Hub on 9 December 2
 | 9 Dec 2026 | Bank nodes poll an event feed; webhooks are a stretch goal | Webhooks as the main channel |
 | 9 Dec 2026 | Shipment key computed with HMAC-SHA-256 in the bank node; the circuit sees only the key | Key hashed inside the circuit |
 | 9 Dec 2026 | Licence: Apache 2.0, as in the workshop slides (team decision) | MIT, mentioned in a Project Catalyst proposal |
+| 9 Dec 2026 | Bill-number normalisation fixed as NFKC, separator removal, O/I/L folding, A-Z0-9 only and leading-zero stripping of the trailing digits; Mode A terms are exactly `price`, `lender_amount`, `currency`, `remittance_account` in RFC 8785 canonical JSON. Both frozen by `packages/shared/test-vectors/v1.json` | Informal normalisation rule; terms format left open |
 | 9 Dec 2026 | Build in the private repository `JaninduRSD/BlockChainHack`; push the full history to the submission repository `CoinCeylon/ClearShade` before the deadline | Building in the public team repository or a public fork from day one |
 
 ---

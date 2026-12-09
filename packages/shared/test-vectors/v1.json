@@ -1,0 +1,141 @@
+{
+  "version": 1,
+  "note": "Frozen. Computed independently of @clearshade/shared (blakejs 1.2.1 for BLAKE2b, Node/OpenSSL for SHA-256 and HMAC). Fixture bytes are public test values, never real secrets. Never edit: add v2 instead.",
+  "fixtures": {
+    "pepper": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "blSalt": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "docSalt": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+    "nonce": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "termsSalt": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+    "carrierCode": "DEMO",
+    "blNumber": "DEMO 000123",
+    "pdfUtf8": "%PDF-1.7\nClearShade test vector document\n%%EOF\n",
+    "modeATerms": {
+      "price": 4850000,
+      "lender_amount": 3000000,
+      "currency": "USD",
+      "remittance_account": "DEMO-EXPORTER-ACC-001"
+    }
+  },
+  "hashes": {
+    "sha256Empty": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "blake2b256Empty": "0e5751c026e543b2e8ab2eb06099daa1d1e5df47778f7787faab45cdf12fe3a8",
+    "hmacRfc4231Case1": {
+      "keyHex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+      "dataUtf8": "Hi There",
+      "mac": "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+    }
+  },
+  "expected": {
+    "normalisedBlNumber": "DEM123",
+    "shipmentKey": "75833475ced7b7bfdf7944cac3d9c2a4b23b792c352c12bb4362b7f776fbc8b1",
+    "blCommitment": "87ef876347517ea4149082fa3c063b0d0a5c175b89fb5ec15b7fa3ef19ab903e",
+    "pdfSha256": "e61e5c3f8bafcc7a6702040933ba58430311deb6e320d650c5c8726ee3dd54ca",
+    "docCommitment": "f170544464252fbc791b97b222acfaac665d3ab19ee636f1da01f800d1bc5ce2",
+    "claimCommitment": "3786b7a4058b3efb1fc0b2c109374eb67374506d1daea5a312adfbd2be793f77",
+    "termsCanonicalJson": "{\"currency\":\"USD\",\"lender_amount\":3000000,\"price\":4850000,\"remittance_account\":\"DEMO-EXPORTER-ACC-001\"}",
+    "termsHash": "d41848c517410fb620cbac90f22af82eadc67afa9dad325d31413389a3ae64e1"
+  },
+  "normalisation": [
+    {
+      "input": "DEMO 000123",
+      "output": "DEM123"
+    },
+    {
+      "input": "dem-123",
+      "output": "DEM123"
+    },
+    {
+      "input": "DEM.0123",
+      "output": "DEM123"
+    },
+    {
+      "input": "dem/000123",
+      "output": "DEM123"
+    },
+    {
+      "input": "DEM0123",
+      "output": "DEM123"
+    },
+    {
+      "input": "xyz 1o45",
+      "output": "XYZ1045"
+    },
+    {
+      "input": "XYZ I045",
+      "output": "XYZ1045"
+    },
+    {
+      "input": "xyz l045",
+      "output": "XYZ1045"
+    },
+    {
+      "input": "\uff38\uff39\uff3a\uff11\uff10\uff14\uff15",
+      "output": "XYZ1045"
+    },
+    {
+      "input": "XYZ\u20131045",
+      "output": "XYZ1045"
+    },
+    {
+      "input": "MAEU\u22120042",
+      "output": "MAEU42"
+    },
+    {
+      "input": "maeu\u2010007",
+      "output": "MAEU7"
+    },
+    {
+      "input": "  maeu 123\t456 ",
+      "output": "MAEU123456"
+    },
+    {
+      "input": "BL\u00a0123",
+      "output": "B1123"
+    },
+    {
+      "input": "000123",
+      "output": "123"
+    },
+    {
+      "input": "ABC000",
+      "output": "ABC0"
+    },
+    {
+      "input": "ABC-00",
+      "output": "ABC0"
+    },
+    {
+      "input": "OOO",
+      "output": "0"
+    },
+    {
+      "input": "ABCD",
+      "output": "ABCD"
+    },
+    {
+      "input": "ABC123X045",
+      "output": "ABC123X45"
+    },
+    {
+      "input": "ABC#123",
+      "error": true
+    },
+    {
+      "input": "dem_123",
+      "error": true
+    },
+    {
+      "input": "   ",
+      "error": true
+    },
+    {
+      "input": "",
+      "error": true
+    },
+    {
+      "input": "XYZ\u041e45",
+      "error": true
+    }
+  ]
+}

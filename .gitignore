@@ -29,3 +29,6 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# local tool settings (Claude desktop preview config and similar)
+.claude/

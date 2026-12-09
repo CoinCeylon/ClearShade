@@ -6,6 +6,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { config } from "@/lib/config";
 import type { Role } from "@/lib/nav";
 
+import { addWitness, buildBuy, chainTitle, findOffer, listOffers } from "../importer";
 import { isSampleName, sampleDocument } from "../sample-documents";
 import {
   approveSurrender,
@@ -154,6 +155,9 @@ const TITLE_LISTINGS = /^\/v1\/titles\/([0-9a-f]{64})\/listings$/;
 const CHECK = /^\/v1\/checks\/([\w-]{1,64})$/;
 const LISTING = /^\/v1\/listings\/([\w-]{1,64})$/;
 const LISTING_ACTION = /^\/v1\/listings\/([\w-]{1,64})\/(cancel|confirm-funds)$/;
+const LISTING_BUY = /^\/v1\/listings\/([\w-]{1,64})\/buy-transaction$/;
+const WITNESSES = /^\/v1\/transactions\/([\w-]{1,64})\/witnesses$/;
+const CHAIN_TITLE = /^\/v1\/demo\/chain\/titles\/([0-9a-f]{64})$/;
 const SAMPLE_DOCUMENT = /^\/v1\/demo\/sample-documents\/([0-9a-f]{64})\/([a-z-]{1,40})\.pdf$/;
 const KEY_HASH = /^[0-9a-f]{56}$/;
 const TRANSACTION = /^\/v1\/transactions\/([\w-]{1,64})$/;
@@ -213,7 +217,21 @@ export function GET(request: NextRequest): NextResponse {
   const notFound = () => problem(404, "not-found", "Not found", request);
   if (path === "/v1/checks") return NextResponse.json(listChecks(viewer, query.get("titleId")));
   if (path === "/v1/financing-requests") return NextResponse.json(listFinancingRequests(viewer));
-  if (path === "/v1/listings") return NextResponse.json(listOwnListings(viewer, query.get("titleId")));
+  if (path === "/v1/listings") {
+    // With a buyer: the offers addressed to that key (#47). Without: the caller's own sales.
+    if (!query.has("buyer")) return NextResponse.json(listOwnListings(viewer, query.get("titleId")));
+    const outcome = listOffers(viewer, query.get("buyer"));
+    if (outcome.ok) return NextResponse.json(outcome.answer);
+    return outcome.reason === "forbidden"
+      ? problem(403, "forbidden", "Only an importer reads offers", request, outcome.detail)
+      : problem(400, "validation-error", "The offers could not be listed", request, outcome.detail);
+  }
+  // What Cardano would hold of a stand-in title. Stand-in only: the real titles are read from Cardano.
+  const chain = CHAIN_TITLE.exec(path);
+  if (chain) {
+    const found = chainTitle(chain[1]!);
+    return found ? NextResponse.json(found) : notFound();
+  }
   if (path === "/v1/banks") return NextResponse.json(listBanks(query.get("purpose")));
   if (path === "/v1/me/wallet") return NextResponse.json(linkedWallet(viewer));
   if (path === "/v1/events") {
@@ -232,7 +250,9 @@ export function GET(request: NextRequest): NextResponse {
   }
   const listing = LISTING.exec(path);
   if (listing) {
-    const found = findListing(viewer, listing[1]!);
+    // An importer reads a listing as its buyer; everyone else as its seller.
+    const found =
+      user.role === "importer" ? findOffer(viewer, listing[1]!) : findListing(viewer, listing[1]!);
     return found ? NextResponse.json(found) : notFound();
   }
 
@@ -505,6 +525,27 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return outcome.ok
       ? NextResponse.json(outcome.answer)
       : refused("The confirmation could not be recorded", outcome);
+  }
+
+  // The importer's Buy (issue #47): built here, checked and signed in the importer's own wallet.
+  const buy = LISTING_BUY.exec(path);
+  if (buy) {
+    const outcome = idempotent(() => buildBuy(viewer, buy[1]!, record));
+    if (outcome instanceof NextResponse) return outcome;
+    if (outcome.ok) return NextResponse.json(outcome.answer, { status: 201 });
+    return outcome.reason === "forbidden"
+      ? problem(403, "forbidden", "Only an importer pays for a title", request, outcome.detail)
+      : outcome.reason === "busy"
+        ? problem(409, "conflict", "The payment could not be prepared", request, outcome.detail)
+        : refused("The payment could not be prepared", outcome);
+  }
+  const witnesses = WITNESSES.exec(path);
+  if (witnesses) {
+    const outcome = idempotent(() => addWitness(viewer, witnesses[1]!, record));
+    if (outcome instanceof NextResponse) return outcome;
+    return outcome.ok
+      ? NextResponse.json(outcome.answer, { status: 202 })
+      : refused("The signature was not accepted", outcome);
   }
 
   // The importer's wallet (issue #47). The challenge and the link are not transactions: no key.

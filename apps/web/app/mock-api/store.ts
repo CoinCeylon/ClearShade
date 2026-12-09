@@ -49,7 +49,7 @@ export const BANKS = {
 
 /* Transactions */
 
-type TxPurpose = "issue" | "surrender" | "transfer" | "list" | "cancel_listing" | "confirm_release";
+type TxPurpose = "issue" | "surrender" | "transfer" | "list" | "cancel_listing" | "confirm_release" | "buy";
 type Refusal = { title: string; detail: string; nodeMessage: string };
 export type StoredTx = {
   id: string;
@@ -60,6 +60,11 @@ export type StoredTx = {
   signers?: string[];
   /** Set for a transaction the node will refuse: it is built and signed, then fails when sent. */
   refusal?: Refusal;
+  /**
+   * Set for a transaction the importer's own wallet signs (#47). Its clock does not start until the
+   * wallet's witness arrives; if none arrives before `validTo`, it expires.
+   */
+  wallet?: { unsignedTx: string; validTo: number; organisationId: string; witnessedAt?: number };
 };
 
 const SIGNERS: Record<TxPurpose, string[]> = {
@@ -69,6 +74,8 @@ const SIGNERS: Record<TxPurpose, string[]> = {
   list: ["holder", "fee sponsor"],
   cancel_listing: ["holder", "fee sponsor"],
   confirm_release: ["importer's bank", "holder", "fee sponsor"],
+  // The importer's wallet pays the fee of a Buy itself (DESIGN §5.5).
+  buy: ["buyer"],
 };
 
 const SIGNED_AFTER = 1500;
@@ -77,7 +84,22 @@ const BLOCK_EVERY = 2500;
 const BLOCKS_NEEDED = 3;
 const CONFIRMED_AFTER = SUBMITTED_AFTER + BLOCK_EVERY * BLOCKS_NEEDED;
 
+/** Whether a transaction for the importer's wallet still waits for the wallet's witness. */
+export const awaitsWallet = (tx: StoredTx) => tx.wallet !== undefined && tx.wallet.witnessedAt === undefined;
+
 function txView(tx: StoredTx, now: number) {
+  const signers = tx.signers ?? SIGNERS[tx.purpose];
+  if (tx.wallet && awaitsWallet(tx))
+    return {
+      id: tx.id,
+      purpose: tx.purpose,
+      status: now >= tx.wallet.validTo ? "expired" : "built",
+      txHash: tx.txHash,
+      // The wallet signs last here: the others' part is done when the transaction is offered to it.
+      requiredSigners: signers.map((role, index) => ({ role, signed: index < signers.length - 1 })),
+      validTo: new Date(tx.wallet.validTo).toISOString(),
+    };
+
   const age = now - tx.builtAt;
   const status =
     age < SIGNED_AFTER
@@ -90,7 +112,6 @@ function txView(tx: StoredTx, now: number) {
             ? "submitted"
             : "confirmed";
   // The fee sponsor signs last.
-  const signers = tx.signers ?? SIGNERS[tx.purpose];
   return {
     id: tx.id,
     purpose: tx.purpose,
@@ -100,7 +121,7 @@ function txView(tx: StoredTx, now: number) {
       role,
       signed: status !== "built" || (index < signers.length - 1 && age > SIGNED_AFTER / 2),
     })),
-    validTo: new Date(tx.builtAt + 10 * 60_000).toISOString(),
+    validTo: new Date(tx.wallet?.validTo ?? tx.builtAt + 10 * 60_000).toISOString(),
     ...(status === "failed" && tx.refusal ? { error: tx.refusal } : {}),
     ...(status === "submitted"
       ? {
@@ -114,10 +135,22 @@ function txView(tx: StoredTx, now: number) {
 }
 
 export const confirmedAt = (tx: StoredTx) => tx.builtAt + CONFIRMED_AFTER;
-export const isConfirmed = (tx: StoredTx, now: number) => !tx.refusal && now >= confirmedAt(tx);
-/** Confirmed or refused: nothing more will happen to it. */
+export const isConfirmed = (tx: StoredTx, now: number) =>
+  !tx.refusal && !awaitsWallet(tx) && now >= confirmedAt(tx);
+/** Confirmed, refused or expired: nothing more will happen to it. */
 export const isFinal = (tx: StoredTx, now: number) =>
-  tx.refusal ? now >= tx.builtAt + SUBMITTED_AFTER : now >= confirmedAt(tx);
+  tx.wallet && awaitsWallet(tx)
+    ? now >= tx.wallet.validTo
+    : tx.refusal
+      ? now >= tx.builtAt + SUBMITTED_AFTER
+      : now >= confirmedAt(tx);
+
+/** The wallet's witness has arrived: from here the transaction moves by the clock like any other. */
+export function witnessed(tx: StoredTx, now: number): void {
+  if (!tx.wallet) return;
+  tx.wallet.witnessedAt = now;
+  tx.builtAt = now - SIGNED_AFTER;
+}
 
 /* Titles */
 
@@ -161,6 +194,10 @@ export type StoredListing = {
   buyerBank?: Bank;
   /** Mode B: whole tUSD-D, public on Cardano. */
   price?: string;
+  /** Mode B: the part of the price that goes to the lender of a pledged title. Public on Cardano. */
+  lenderAmount?: string;
+  /** Mode B: the buyer's Buy, once its wallet has asked for one. */
+  buyTx?: StoredTx;
   /** Mode A: all that Cardano gets of the terms. */
   termsHash?: string;
   createdAt: number;
@@ -257,10 +294,32 @@ type Seed = {
   /** Banks asked for finance, in the order they were asked. */
   financing?: { bank: "a" | "b"; status: StoredFinancing["status"] }[];
   listing?: StoredListing["settlement"];
+  /** Mode B: the price, when it is not the usual one. */
+  price?: string;
 };
+
+/** What the stand-in lender of a pledged title is owed out of a Mode B price: seven tenths. */
+export const lenderShare = (price: string) => String((BigInt(price) * 7n) / 10n);
 
 const SEEDS: Seed[] = [
   // The newest first, as the list shows them.
+  {
+    // The demonstration's atomic swap: pledged, and offered to the importer for tUSD-D.
+    bl: "SOLU2612050023",
+    vessel: "Lanka Meridian",
+    voyage: "113E",
+    from: "LKCMB",
+    to: "DEHAM",
+    consignee: "Hanse Tea Import GmbH",
+    container: "HLXU500500",
+    holder: ORGANISATIONS.exporter,
+    issuedDaysAgo: 0.6,
+    state: "listed-pledged",
+    check: "pass",
+    financing: [{ bank: "a", status: "pledged" }],
+    listing: "atomic_swap",
+    price: "50000",
+  },
   {
     bl: "SOLU2612040017",
     vessel: "Serendib Pearl",
@@ -496,7 +555,10 @@ function seedTitle(seed: Seed, now: number): StoredTitle {
             settlement: seed.listing,
             buyer: ORGANISATIONS.importer,
             ...(seed.listing === "atomic_swap"
-              ? { price: "48500" }
+              ? {
+                  price: seed.price ?? "48500",
+                  lenderAmount: pledged ? lenderShare(seed.price ?? "48500") : "0",
+                }
               : { buyerBank: BANKS.c, termsHash: fakeHash(`${tag}:terms`) }),
             createdAt: issuedAt + 4.5 * HOUR,
             expiresAt: now + 5 * DAY,
@@ -657,11 +719,15 @@ export function store(): Store {
 /** A holder outside the platform is kept as an organisation whose ID is its key. */
 const KEY_PREFIX = "key:";
 
-/** The key that holds a title for an organisation. Made up, like every hash here. */
+/**
+ * The key that holds a title for an organisation: the key of the wallet it has linked (the
+ * importer, #47), or else a made-up one, like every hash here.
+ */
 export const holderKey = (organisation: Organisation) =>
   organisation.id.startsWith(KEY_PREFIX)
     ? organisation.id.slice(KEY_PREFIX.length)
-    : fakeHash(`holder-key:${organisation.id}`).slice(0, 56);
+    : (slot.clearShadeStandIn?.wallets.get(organisation.id)?.keyHash ??
+      fakeHash(`holder-key:${organisation.id}`).slice(0, 56));
 
 /** A holder or buyer named by key hash: one of the organisations here, or a key outside the platform. */
 export const holderByKey = (keyHash: string): Organisation =>
@@ -727,6 +793,14 @@ function settle(data: Store, now: number): void {
         at: listing.cancelledAt,
         txHash: listing.cancelTx.txHash,
       });
+      continue;
+    }
+    // Mode B: the buyer's wallet signed the Buy, and it is confirmed.
+    if (listing.buyTx && isConfirmed(listing.buyTx, now)) {
+      listing.soldAt = confirmedAt(listing.buyTx);
+      title.listed = false;
+      title.pledged = false;
+      moveTo(title, listing.buyer, "sold", listing.buyTx);
       continue;
     }
     // Mode A: once the exporter has confirmed the money, the importer's bank asks for the release.
@@ -804,6 +878,7 @@ function detail(title: StoredTitle, now: number) {
   const listing = title.listings.at(-1);
   const pending = [
     title.transfer?.tx,
+    listing?.buyTx,
     listing?.releaseTx,
     listing?.cancelTx,
     listing?.listTx,

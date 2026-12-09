@@ -48,3 +48,22 @@ export function formatAda(lovelace: string): string {
   const fraction = padded.slice(-6).replace(/0{1,4}$/, "");
   return `${grouped(padded.slice(0, -6))}.${fraction} ADA`;
 }
+
+const plural = (count: number, unit: string) => `${count} ${unit}${count === 1 ? "" : "s"}`;
+
+/**
+ * How long is left, in its two largest units: "4 days 3 hours", "12 minutes 5 seconds". Null once
+ * nothing is left.
+ */
+export function timeLeft(milliseconds: number): string | null {
+  if (!(milliseconds > 0)) return null;
+  const seconds = Math.floor(milliseconds / 1000);
+  const days = Math.floor(seconds / 86_400);
+  const hours = Math.floor((seconds % 86_400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  if (days > 0) return hours > 0 ? `${plural(days, "day")} ${plural(hours, "hour")}` : plural(days, "day");
+  if (hours > 0)
+    return minutes > 0 ? `${plural(hours, "hour")} ${plural(minutes, "minute")}` : plural(hours, "hour");
+  if (minutes > 0) return `${plural(minutes, "minute")} ${plural(seconds % 60, "second")}`;
+  return seconds > 0 ? plural(seconds, "second") : "less than a second";
+}

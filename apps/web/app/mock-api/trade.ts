@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { isDocumentType, DOCUMENT_TYPES, type DocumentType } from "./check-engine";
 import {
+  awaitsWallet,
   BANKS,
   canSee,
   checkFrom,
@@ -17,6 +18,7 @@ import {
   isConfirmed,
   isFinal,
   iso,
+  lenderShare,
   listingInProgress,
   startTx,
   statusOf,
@@ -292,9 +294,13 @@ function listingStatus(listing: StoredListing, now: number): ListingStatus {
 }
 
 function listingView(title: StoredTitle, listing: StoredListing, now: number) {
-  const pending = [listing.releaseTx, listing.cancelTx, listing.listTx].find((tx) => tx && !isFinal(tx, now));
+  // A Buy counts once the buyer's wallet has signed it: before that it is only an offer to the wallet.
+  const buyTx = listing.buyTx && !awaitsWallet(listing.buyTx) ? listing.buyTx : undefined;
+  const pending = [buyTx, listing.releaseTx, listing.cancelTx, listing.listTx].find(
+    (tx) => tx && !isFinal(tx, now),
+  );
   // The transaction to show: the one under way, or the last one that finished.
-  const latest = pending ?? listing.releaseTx ?? listing.cancelTx ?? listing.listTx;
+  const latest = pending ?? buyTx ?? listing.releaseTx ?? listing.cancelTx ?? listing.listTx;
   return {
     id: listing.id,
     titleId: title.id,
@@ -312,6 +318,7 @@ function listingView(title: StoredTitle, listing: StoredListing, now: number) {
         }
       : {}),
     ...(listing.price ? { price: listing.price } : {}),
+    ...(listing.lenderAmount ? { lenderAmount: listing.lenderAmount } : {}),
     ...(listing.termsHash ? { termsHash: listing.termsHash } : {}),
     createdAt: iso(listing.createdAt),
     expiresAt: iso(listing.expiresAt),
@@ -402,6 +409,8 @@ export function createListing(
     if (typeof body.price !== "string" || !/^[1-9]\d*$/.test(body.price))
       return refuse("invalid", "The price is a whole number above 0.");
     listing.price = body.price;
+    // What the lender of a pledged title is owed comes out of the price first (DESIGN §7.2).
+    listing.lenderAmount = title.pledged ? lenderShare(body.price) : "0";
   } else if (body.settlement === "bank_confirmed") {
     listing.settlement = "bank_confirmed";
     const bank = listBanks("settlement").find((candidate) => candidate.id === body.buyerBankOrganisationId);
@@ -452,7 +461,8 @@ export function cancelListing(
 
   const status = listingStatus(listing, now);
   if (status === "sold" || status === "cancelled") return refuse("state", "This listing is already closed.");
-  if (listing.cancelTx || listing.releaseTx || status === "pending") return refuse("busy");
+  const buying = listing.buyTx !== undefined && !awaitsWallet(listing.buyTx) && !isFinal(listing.buyTx, now);
+  if (listing.cancelTx || listing.releaseTx || buying || status === "pending") return refuse("busy");
   if (status === "awaiting_lender") {
     // Nothing is on Cardano yet, so there is nothing to undo there.
     listing.cancelledAt = now;
@@ -542,4 +552,4 @@ export function listEvents(viewer: Viewer, limit: number, titleId: string | null
   return { items, nextCursor: null };
 }
 
-export { isDocumentType };
+export { isDocumentType, listingStatus, listingView };

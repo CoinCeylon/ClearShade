@@ -1,3 +1,4 @@
+import type { TxRefusal } from "./check-buy-tx";
 import type { WalletErrorCode } from "./types";
 
 /* What the importer reads when the wallet could not be used, and what to do about it. */
@@ -67,5 +68,43 @@ export function explainWalletError(code: WalletErrorCode, wallet: string): Walle
         message: `Open ${wallet}, unlock it, and try again.`,
         retry: true,
       };
+  }
+}
+
+/** Why a transaction the platform built was not handed to the wallet, in a sentence. */
+export function explainTxRefusal(code: TxRefusal): string {
+  switch (code) {
+    case "unreadable":
+      return "The transaction could not be read in full, so it could not be checked.";
+    case "not-for-sale":
+      return "On Cardano, this title is not offered for a payment in tUSD-D.";
+    case "not-for-you":
+      return "On Cardano, this title is offered to another key than this wallet’s.";
+    case "listing-expired":
+      return "On Cardano, the offer has run out.";
+    case "title-not-spent":
+      return "The transaction does not spend the title this offer is for.";
+    case "mints":
+      return "The transaction makes or destroys tokens. A purchase does neither.";
+    case "unexpected-part":
+      return "The transaction does more than pay and move the title: it holds a certificate, a withdrawal, a vote or another part a purchase does not have.";
+    case "wrong-network":
+      return "The transaction is for another network than Cardano’s test network.";
+    case "validity":
+      return "The transaction has no end to its validity, or one after the offer runs out.";
+    case "tx-expired":
+      return "The transaction’s validity has already ended. Ask for a fresh transaction.";
+    case "title-output":
+      return "The transaction would not leave the title in the title contract with this wallet’s key as its holder.";
+    case "lender-payment":
+      return "The payment to the lender (one-time key) is not the amount in the listing on Cardano.";
+    case "seller-payment":
+      return "The payment to the seller is not the price less the lender’s amount.";
+    case "stray-output":
+      return "The transaction pays an address that is neither the lender’s, the seller’s nor one of this wallet’s.";
+    case "fee-too-high":
+      return "The fee is above 5 ADA.";
+    case "collateral":
+      return "The collateral is not stated, is above 10 ADA, or its change would not come back to this wallet.";
   }
 }

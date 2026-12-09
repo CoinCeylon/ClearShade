@@ -1,0 +1,16 @@
+# Code owners. Enforced only once branch protection with code-owner review is on (#4).
+# Replace or extend with each workstream's GitHub usernames as the team agrees.
+
+*                     @JaninduRSD
+
+# W1 Cardano contracts and transaction builders
+/contracts/cardano/   @JaninduRSD
+/packages/cardano/    @JaninduRSD
+
+# W2 Midnight contract and bank node
+/contracts/midnight/  @JaninduRSD
+/packages/midnight/   @JaninduRSD
+
+# Leads: CI, deployment records
+/.github/             @JaninduRSD
+/deployments/         @JaninduRSD

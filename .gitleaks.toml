@@ -1,0 +1,30 @@
+# Secret scanning rules. The UniHack rule: never commit seed phrases, private keys or API keys.
+# Used by the pre-commit hook (.husky/pre-commit), CI (#4) and the release scan (#56).
+title = "ClearShade gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "clearshade-api-key"
+description = "ClearShade platform API key"
+regex = '''cs_(?:test|live)_[A-Za-z0-9_-]{20,}'''
+keywords = ["cs_test_", "cs_live_"]
+
+[[rules]]
+id = "cardano-bech32-secret-key"
+description = "Cardano bech32-encoded secret or extended private key"
+regex = '''(?:ed25519e?_sk|xprv|root_xsk|acct_xsk|addr_xsk)1[02-9ac-hj-np-z]{50,}'''
+keywords = ["_sk1", "xprv1", "_xsk1"]
+
+[[rules]]
+id = "cardano-cli-signing-key"
+description = "cardano-cli text envelope holding a signing key"
+regex = '''"type"\s*:\s*"[A-Za-z0-9_]*SigningKey[A-Za-z0-9_]*"'''
+keywords = ["signingkey"]
+
+[[rules]]
+id = "blockfrost-project-id"
+description = "Blockfrost project ID"
+regex = '''\b(?:mainnet|preprod|preview)[A-Za-z0-9]{32}\b'''
+keywords = ["mainnet", "preprod", "preview"]

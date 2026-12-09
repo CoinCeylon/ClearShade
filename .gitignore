@@ -1,9 +1,31 @@
-# Minimal ignore rules until issue #3 replaces this file.
-node_modules/
-.turbo/
-dist/
-coverage/
-*.tsbuildinfo
+# secrets: never commit (UniHack rule)
 .env
 .env.*
 !.env.example
+.keys/
+secrets/
+*.skey
+*.seed
+*.mnemonic
+*.pem
+infra/env/*.env
+
+# runtime data: private state, documents, audit tags
+.data/
+
+# build output and caches
+node_modules/
+.turbo/
+dist/
+.next/
+coverage/
+*.tsbuildinfo
+contracts/cardano/build/
+*.log
+
+# editors and OS
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/

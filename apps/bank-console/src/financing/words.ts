@@ -1,5 +1,7 @@
 import type { CollateralMethod, RequestKind, RequestStatus } from "../api/financing";
 import type { AlertKind, ClaimState, LoanEventKind, LoanState, TitleState } from "../api/loans";
+import type { ListingMode, ListingState, ModeAState } from "../api/sales";
+import type { Signer } from "../api/tx";
 
 export const KIND_WORDS: Record<RequestKind, string> = {
   pledge: "Loan against the title",
@@ -44,11 +46,13 @@ export const LOAN_EVENT_WORDS: Record<LoanEventKind, string> = {
   approved: "Loan approved by an officer",
   claim_registered: "Claim registered on Midnight",
   pledged: "Title pledged on Cardano to a one-time key of your bank",
-  listed: "Title listed for sale with your bank’s share",
+  listed: "Title listed for sale with your bank’s approval",
+  listing_cancelled: "Listing cancelled: the title is pledged as before",
   payment_received: "Buyer’s payment received at your bank’s one-time address",
   deposit_burned: "Deposit tokens (tUSD-D) burned",
   repaid: "Loan marked repaid",
   pledge_released: "Pledge released on Cardano",
+  title_released: "Title released to the buyer after a bank-confirmed sale",
   claim_renewed: "Claim renewed on Midnight",
   claim_released: "Claim released on Midnight",
   enforced: "Pledge enforced: the title moved to a key your bank controls",
@@ -79,4 +83,33 @@ export const ALERT_WORDS: Record<AlertKind, { title: string; meaning: string }> 
     title: "A claim is near its one-year limit",
     meaning: "The claim reaches its lifetime limit within 30 days and cannot be renewed past it.",
   },
+};
+
+export const LISTING_MODE_WORDS: Record<ListingMode, string> = {
+  atomic_swap: "Atomic swap (Mode B)",
+  bank_confirmed: "Bank-confirmed (Mode A)",
+};
+
+export const LISTING_STATE_WORDS: Record<ListingState, string> = {
+  awaiting_approval: "Awaiting your approval",
+  listing: "Being listed",
+  listed: "Listed",
+  cancelling: "Being cancelled",
+  cancelled: "Cancelled",
+};
+
+export const MODE_A_STATE_WORDS: Record<ModeAState, string> = {
+  awaiting_payment: "Awaiting the payment",
+  awaiting_signatures: "Collecting signatures",
+  releasing: "Being released",
+  released: "Released",
+  cancelled: "Cancelled",
+  expired: "Expired",
+};
+
+/** Who signs a title transaction, as the lender’s officer reads it. */
+export const SIGNER_WORDS: Record<Signer, string> = {
+  importer_bank: "Importer’s bank",
+  holder: "Exporter (holder of the title)",
+  lender: "Lender (a one-time key)",
 };

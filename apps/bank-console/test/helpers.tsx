@@ -219,3 +219,64 @@ export const ALERT = {
   claimId: CLAIM.id,
   acknowledgedAt: null,
 };
+
+/* Fictional listings and bank-confirmed sales, in the shapes of src/api/sales.ts. */
+
+export const KEY_HASH = (digit: string) => digit.repeat(56);
+
+/** A Mode B proposal on the pledged title of `LOAN`. */
+export const LISTING = {
+  id: "ls-2612-0004",
+  loanId: LOAN.id,
+  exporter: LOAN.exporter,
+  titleId: HASH("a"),
+  mode: "atomic_swap",
+  state: "awaiting_approval",
+  buyer: KEY_HASH("d"),
+  expiresAt: "2026-12-14T08:30:00.000Z",
+  price: "48500.00",
+  outstanding: "35000.00",
+  loanCurrency: "USD",
+  buyerBank: null,
+  lenderAmount: null,
+  termsHash: null,
+  listTx: null,
+  cancelTx: null,
+};
+
+/** The same title proposed as a bank-confirmed sale through Bank C. */
+export const MODE_A_LISTING = {
+  ...LISTING,
+  id: "ls-2612-0005",
+  mode: "bank_confirmed",
+  price: null,
+  buyerBank: "Bank C (Hamburg)",
+};
+
+export const TERMS = {
+  price: "48500.00",
+  lenderAmount: "35000.00",
+  currency: "USD",
+  remittanceAccount: "DEMO-EXPORTER-ACC-001",
+};
+
+/** A Mode A sale as the lender sees it, before anyone has signed. */
+export const SALE = {
+  id: "ma-2612-0005",
+  role: "lender",
+  titleId: HASH("a"),
+  state: "awaiting_payment",
+  expiresAt: "2026-12-16T08:30:00.000Z",
+  termsHash: HASH("e"),
+  terms: TERMS,
+  termsVerified: true,
+  loanId: LOAN.id,
+  exporter: LOAN.exporter,
+  signatures: { importerBank: false, holder: false, lender: false },
+  tx: null,
+};
+
+/** The idempotency key a call carried. */
+export const keyOf = (call: Call | undefined) => new Headers(call?.init?.headers).get("idempotency-key");
+/** The calls that changed something. */
+export const writes = (calls: Call[]) => calls.filter((call) => call.key.startsWith("POST"));

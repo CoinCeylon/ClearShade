@@ -4,16 +4,17 @@ import { Navigate, Route, Routes } from "react-router";
 
 import { ApiError, explainError, NetworkError } from "./api/problem";
 import { useConfigQuery } from "./config";
-import { homeFor, navFor } from "./nav";
+import { homeFor, navFor, type NavHref } from "./nav";
 import { ConfigProvider } from "./providers";
 import { Alerts } from "./routes/alerts";
 import { CheckShipment } from "./routes/check";
 import { Claims } from "./routes/claims";
 import { Inbox } from "./routes/inbox";
+import { Listings } from "./routes/listings";
 import { LoanPage } from "./routes/loan";
 import { NotFound } from "./routes/not-found";
-import { Placeholder } from "./routes/placeholder";
 import { Portfolio } from "./routes/portfolio";
+import { Releases } from "./routes/releases";
 import { RequestPage } from "./routes/request";
 import { Shell } from "./routes/shell";
 import { SignIn } from "./routes/sign-in";
@@ -62,11 +63,13 @@ export function App() {
 
   const { roles } = config.data;
   const menu = navFor(roles);
-  // The screens that exist. A menu item without one shows what it will hold (TODO(#46): the rest).
-  const screens: Record<string, ReactNode> = {
+  // One screen for each page of the menu. The type refuses a page without one.
+  const screens: Record<NavHref, ReactNode> = {
     "/inbox": <Inbox />,
     "/check": <CheckShipment />,
     "/portfolio": <Portfolio />,
+    "/listings": <Listings />,
+    "/releases": <Releases />,
     "/claims": <Claims />,
     "/alerts": <Alerts />,
   };
@@ -78,11 +81,7 @@ export function App() {
         <Route element={<Shell />}>
           <Route index element={<Navigate to={homeFor(roles)} replace />} />
           {menu.map((item) => (
-            <Route
-              key={item.href}
-              path={item.href}
-              element={screens[item.href] ?? <Placeholder item={item} />}
-            />
+            <Route key={item.href} path={item.href} element={screens[item.href]} />
           ))}
           {has("/inbox") ? <Route path="/inbox/:id" element={<RequestPage />} /> : null}
           {has("/portfolio") ? <Route path="/portfolio/:loanId" element={<LoanPage />} /> : null}

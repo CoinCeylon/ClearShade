@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 
 import { useLoan, type LoanDetail, type LoanEvent } from "../api/loans";
 import { ApiError, explainError } from "../api/problem";
+import { Enforce } from "../financing/enforce";
 import { ExplorerLink } from "../financing/explorer-link";
 import { SagaProgress } from "../financing/saga-progress";
 import {
@@ -66,7 +67,8 @@ function txOf(timeline: LoanEvent[], ...kinds: LoanEvent["kind"][]) {
 function Detail({ detail }: { detail: LoanDetail }) {
   const { loan, timeline, sagaId } = detail;
   // What settled the loan, and what freed the shipment: the two links an auditor asks for.
-  const settled = loan.state === "repaid" ? txOf(timeline, "payment_received", "pledge_released") : null;
+  const settled =
+    loan.state === "repaid" ? txOf(timeline, "payment_received", "pledge_released", "title_released") : null;
   const enforced = loan.state === "enforced" ? txOf(timeline, "enforced") : null;
   const released = loan.claimState === "released" ? txOf(timeline, "claim_released") : null;
 
@@ -107,7 +109,7 @@ function Detail({ detail }: { detail: LoanDetail }) {
           {released ? <ExplorerLink chain={released.chain} hash={released.hash} /> : null}
           <p className="text-sm text-muted">
             {loan.claimState === "live"
-              ? `No other member bank can lend on this shipment. The claim expires on ${formatDate(loan.claimExpiresAt)}.`
+              ? `No other member bank can lend on this shipment. The claim expires on ${formatDate(loan.claimExpiresAt)}.${loan.state === "enforced" ? " Release it on the Claims page once the goods are realised." : ""}`
               : loan.claimState === "released"
                 ? "The shipment is free: any member bank can lend on it again."
                 : "The claim ran out, so the registry counts the shipment as free."}
@@ -148,6 +150,8 @@ function Detail({ detail }: { detail: LoanDetail }) {
           </dd>
         </dl>
       </Card>
+
+      <Enforce detail={detail} />
 
       <Card aria-labelledby="loan-timeline-heading" className="grid gap-4">
         <CardTitle id="loan-timeline-heading">What happened</CardTitle>

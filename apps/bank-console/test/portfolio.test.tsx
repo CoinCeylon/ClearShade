@@ -123,7 +123,7 @@ describe("a loan", () => {
       expect.stringContaining("Loan approved by an officer"),
       expect.stringContaining("Claim registered on Midnight"),
       expect.stringContaining("Title pledged on Cardano to a one-time key of your bank"),
-      expect.stringContaining("Title listed for sale with your bank’s share"),
+      expect.stringContaining("Title listed for sale with your bank’s approval"),
       expect.stringContaining("Buyer’s payment received at your bank’s one-time address"),
       expect.stringContaining("Deposit tokens (tUSD-D) burned"),
       expect.stringContaining("Loan marked repaid"),

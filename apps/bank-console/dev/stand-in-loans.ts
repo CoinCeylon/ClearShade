@@ -1,11 +1,12 @@
 /*
- * The stand-in node's loan book: the portfolio, one loan with its history, the bank's claims, the
- * reconciliation alerts, and the check of one shipment by carrier and bill number.
+ * The stand-in node's loan book: the portfolio, one loan with its history, enforcement on default,
+ * the bank's claims, the reconciliation alerts, and the check of one shipment by carrier and bill
+ * number.
  *
  * Fictional companies, amounts and bill numbers, held in memory. Transaction hashes exist on no
- * chain. `GET /api/portfolio`, `/api/claims` and `/api/alerts` are the paths in issues #39 and
- * #40; `GET /api/loans/:id` and `POST /api/shipments/check` are proposals for #39.
- * TODO(#39): delete with the rest of this folder.
+ * chain. `GET /api/portfolio`, `/api/claims`, `/api/alerts` and `POST /api/loans/:id/enforce` are
+ * the paths in issues #39 and #40; `GET /api/loans/:id` and `POST /api/shipments/check` are
+ * proposals for #39. TODO(#39): delete with the rest of this folder.
  */
 import { createHash, randomBytes } from "node:crypto";
 
@@ -21,6 +22,7 @@ import {
   type FinancingContext,
   type SharedRegistry,
 } from "./stand-in-financing.ts";
+import { confirmedAt, txAt, type StandInTx } from "./stand-in-tx.ts";
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -32,16 +34,56 @@ const randomHash = () => randomBytes(32).toString("hex");
 type Tx = { chain: "cardano" | "midnight"; hash: string };
 type Event = { kind: string; at: number; tx: Tx | null };
 
-type LoanRecord = BookedLoan & {
-  /** Events after the saga: a sale, a repayment, a renewal, a release. */
+/** A sale of a pledged title that its exporter proposed, and what the bank did about it. */
+export type SaleRecord = {
+  id: string;
+  mode: "atomic_swap" | "bank_confirmed";
+  /** The buyer's key hash. */
+  buyer: string;
+  expiresAt: number;
+  /** Mode B: the price the exporter proposed, in tUSD-D. */
+  price: string | null;
+  /** Mode A: the importer's bank, by its bank ID. */
+  buyerBank: string | null;
+  lenderAmount?: string;
+  termsHash?: string;
+  /** The List transaction, from the moment an officer approved. */
+  listTx?: StandInTx;
+  cancelTx?: StandInTx;
+  /** Actions already answered, by idempotency key. */
+  answers: Set<string>;
+};
+
+export type LoanRecord = BookedLoan & {
+  /**
+   * Events after the saga: a sale, a repayment, a renewal, a release. An event may lie in the
+   * future, as the outcome of a transaction that is still on its way; it shows once its time comes.
+   */
   later: Event[];
+  /** From when the loan is repaid. May lie in the future, like the events. */
   repaidAt?: number;
-  listedAt?: number;
   released?: { at: number; tx: string };
   lastRenewedAt?: number;
+  sale?: SaleRecord;
+  enforcement?: { cancelTx: StandInTx | null; enforceTx: StandInTx };
   /** Answers already given, by idempotency key. */
   answers: Map<string, unknown>;
 };
+
+export const isRepaid = (loan: LoanRecord, at: number): boolean =>
+  loan.repaidAt !== undefined && loan.repaidAt <= at;
+export const isEnforced = (loan: LoanRecord, at: number): boolean =>
+  loan.enforcement !== undefined && confirmedAt(loan.enforcement.enforceTx) <= at;
+/** Whether the bank's one-time key holds the pledge of the loan's title at a moment. */
+export const holdsPledge = (loan: LoanRecord, at: number): boolean =>
+  loan.pledgedAt !== null && loan.pledgedAt <= at && !isRepaid(loan, at) && !isEnforced(loan, at);
+/** Whether the loan's title is listed on Cardano at a moment. */
+export function isListed(loan: LoanRecord, at: number): boolean {
+  const sale = loan.sale;
+  if (!sale?.listTx || confirmedAt(sale.listTx) > at) return false;
+  if (sale.cancelTx && confirmedAt(sale.cancelTx) <= at) return false;
+  return holdsPledge(loan, at);
+}
 
 type AlertRecord = {
   id: string;
@@ -54,6 +96,9 @@ type AlertRecord = {
 
 export type LoanBook = { loans: LoanRecord[]; alerts: AlertRecord[]; add: (loan: BookedLoan) => void };
 
+/** A buyer's key hash: 28 bytes. Fictional, like every key and hash here. */
+const fakeKeyHash = (label: string) => fakeHash(label).slice(0, 56);
+
 /** The bills the stand-in knows, by carrier code and normalised bill number. Fictional. */
 const BILLS: Record<string, { shipment: string; titleId: string | null }> = {
   [`SOLU ${normaliseBlNumber("SOLU-CMB-2612-0017")}`]: { shipment: "shipment-1", titleId: TITLE_1 },
@@ -65,8 +110,10 @@ const CARRIERS = ["SOLU", "INDO"];
 
 /**
  * Bank A's book at the start: a claim-only loan whose title stays Active (demo script, 2:00), a
- * loan repaid through a sale with its claim released (2:40), and an old claim-only loan on a paper
- * bill whose claim is near its one-year limit. The other banks start with none.
+ * loan repaid through a sale with its claim released (2:40), an old claim-only loan on a paper
+ * bill whose claim is near its one-year limit, two pledged titles whose exporters propose a sale
+ * (one atomic swap, one bank-confirmed through Bank C), and a pledged loan in default. The other
+ * banks start with none.
  */
 export function createLoanBook(bankId: string, now: number): LoanBook {
   const loans: LoanRecord[] = [];
@@ -136,11 +183,10 @@ export function createLoanBook(bankId: string, now: number): LoanBook {
     approvedAt: now - 20 * DAY_MS,
   });
   const paidAt = now - 5 * DAY_MS;
-  repaid.listedAt = now - 6 * DAY_MS;
   repaid.repaidAt = paidAt + 60_000;
   repaid.released = { at: paidAt + 120_000, tx: fakeHash("release:ln-2611-0042") };
   repaid.later = [
-    { kind: "listed", at: repaid.listedAt, tx: { chain: "cardano", hash: fakeHash("list:ln-2611-0042") } },
+    { kind: "listed", at: now - 6 * DAY_MS, tx: { chain: "cardano", hash: fakeHash("list:ln-2611-0042") } },
     { kind: "payment_received", at: paidAt, tx: { chain: "cardano", hash: fakeHash("buy:ln-2611-0042") } },
     {
       kind: "deposit_burned",
@@ -176,6 +222,68 @@ export function createLoanBook(bankId: string, now: number): LoanBook {
   ];
   loans.push(old);
 
+  const swap = booked({
+    id: "ln-2612-0001",
+    exporter: "Galle Fort Tea Estates (Pvt) Ltd",
+    clientRef: "GFT-2026-019",
+    collateral: "claim_and_pledge",
+    titleId: fakeHash("title-6"),
+    shipment: "shipment-6",
+    amount: "52000.00",
+    currency: "USD",
+    tenorDays: 60,
+    approvedAt: now - 10 * DAY_MS,
+  });
+  swap.sale = {
+    id: "ls-2612-0004",
+    mode: "atomic_swap",
+    buyer: fakeKeyHash("buyer-6"),
+    expiresAt: now + 5 * DAY_MS,
+    price: "61500.00",
+    buyerBank: null,
+    answers: new Set(),
+  };
+  loans.push(swap);
+
+  const confirmed = booked({
+    id: "ln-2611-0036",
+    exporter: "Kandy Spice Garden (Pvt) Ltd",
+    clientRef: "KSG-2026-011",
+    collateral: "claim_and_pledge",
+    titleId: fakeHash("title-7"),
+    shipment: "shipment-7",
+    amount: "30000.00",
+    currency: "USD",
+    tenorDays: 90,
+    approvedAt: now - 25 * DAY_MS,
+  });
+  confirmed.sale = {
+    id: "ls-2612-0005",
+    mode: "bank_confirmed",
+    buyer: fakeKeyHash("buyer-7"),
+    expiresAt: now + 7 * DAY_MS,
+    price: null,
+    buyerBank: "bank-c",
+    answers: new Set(),
+  };
+  loans.push(confirmed);
+
+  // Thirty days' tenor, approved forty-five days ago: the enforcement date has passed.
+  loans.push(
+    booked({
+      id: "ln-2610-0019",
+      exporter: "Negombo Seafood Exports (Pvt) Ltd",
+      clientRef: "NSE-2026-004",
+      collateral: "claim_and_pledge",
+      titleId: fakeHash("title-8"),
+      shipment: "shipment-8",
+      amount: "24000.00",
+      currency: "USD",
+      tenorDays: 30,
+      approvedAt: now - 45 * DAY_MS,
+    }),
+  );
+
   alerts.push({
     id: "al-2612-0001",
     kind: "claim_near_cap",
@@ -209,10 +317,18 @@ export function registerLoans(
 
   /** The loans whose saga is over. */
   const booked = () => book.loans.filter((loan) => loan.bookedAt <= now());
-  const pledgeHeld = (loan: LoanRecord) =>
-    loan.pledgedAt !== null && loan.pledgedAt <= now() && loan.repaidAt === undefined;
+  const pledgeHeld = (loan: LoanRecord) => holdsPledge(loan, now());
+  const isReleased = (loan: LoanRecord) => loan.released !== undefined && loan.released.at <= now();
   const claimState = (loan: LoanRecord) =>
-    loan.released ? "released" : loan.claimExpiresAt <= now() ? "expired" : "live";
+    isReleased(loan) ? "released" : loan.claimExpiresAt <= now() ? "expired" : "live";
+  const loanState = (loan: LoanRecord) =>
+    isEnforced(loan, now())
+      ? "enforced"
+      : isRepaid(loan, now())
+        ? "repaid"
+        : isListed(loan, now())
+          ? "listed"
+          : "active";
 
   const view = (loan: LoanRecord) => ({
     id: loan.id,
@@ -220,14 +336,21 @@ export function registerLoans(
     clientRef: loan.clientRef,
     collateral: loan.collateral,
     titleId: loan.titleId,
-    // After a sale the title belongs to the buyer and is Active again.
-    titleState: loan.titleId === null ? null : pledgeHeld(loan) ? "pledged" : "active",
+    // After a sale the title belongs to the buyer, and after enforcement to the bank: Active again.
+    titleState:
+      loan.titleId === null
+        ? null
+        : isListed(loan, now())
+          ? "listed"
+          : pledgeHeld(loan)
+            ? "pledged"
+            : "active",
     amount: loan.amount,
     currency: loan.currency,
     tenorDays: loan.tenorDays,
     enforceableAfter: loan.enforceableAfter === null ? null : iso(loan.enforceableAfter),
     claimExpiresAt: iso(loan.claimExpiresAt),
-    state: loan.repaidAt !== undefined ? "repaid" : "active",
+    state: loanState(loan),
     claimState: claimState(loan),
   });
 
@@ -261,7 +384,83 @@ export function registerLoans(
     if (!officer(request, reply, false)) return reply;
     const loan = booked().find((candidate) => candidate.id === request.params.id);
     if (!loan) return problem(reply, 404, "No such loan");
-    return send(reply, { loan: view(loan), sagaId: loan.sagaId || null, timeline: timeline(loan) });
+    return send(reply, {
+      loan: view(loan),
+      sagaId: loan.sagaId || null,
+      timeline: timeline(loan),
+      // The stand-in's Cardano keeps the stand-in's time.
+      chainTime: iso(now()),
+      enforcement: enforcementOf(loan),
+    });
+  });
+
+  function enforcementOf(loan: LoanRecord) {
+    const enforcement = loan.enforcement;
+    if (!enforcement) return null;
+    const at = now();
+    return {
+      cancelTx: enforcement.cancelTx ? txAt(at, enforcement.cancelTx) : null,
+      // Enforce is built once the listing is gone.
+      enforceTx: at >= enforcement.enforceTx.builtAt ? txAt(at, enforcement.enforceTx) : null,
+    };
+  }
+
+  app.post<WithId>("/api/loans/:id/enforce", (request, reply) => {
+    if (!officer(request, reply, true)) return reply;
+    const loan = booked().find((candidate) => candidate.id === request.params.id);
+    if (!loan) return problem(reply, 404, "No such loan");
+    const key = request.headers["idempotency-key"];
+    if (typeof key !== "string" || key.length < 8)
+      return problem(reply, 400, "An Idempotency-Key is required");
+    // The same action sent again gets the state of the one enforcement there is.
+    if (loan.answers.has(key)) return reply.send(enforcementOf(loan));
+    const at = now();
+    if (loan.enforcement) return problem(reply, 409, "This pledge is already being enforced");
+    if (loan.enforceableAfter === null || !holdsPledge(loan, at))
+      return problem(reply, 409, "Your bank holds no pledge for this loan");
+    // The date is on Cardano with the pledge. Nothing here gets round it, for a demo or otherwise.
+    if (at < loan.enforceableAfter)
+      return problem(reply, 409, "The pledge cannot be enforced before the date agreed for it");
+    const sale = loan.sale;
+    if (sale?.listTx && confirmedAt(sale.listTx) > at)
+      return problem(reply, 409, "A listing of this title is being confirmed. Try again in a moment.");
+    // A release the bank has signed is on its way: the title is about to be the buyer's.
+    if (
+      registry.modeA.some(
+        (record) =>
+          record.lenderBank === bankId && record.loanId === loan.id && record.lenderSignedAt !== undefined,
+      )
+    )
+      return problem(reply, 409, "Your bank has already signed the release of this title");
+
+    // An open listing is cancelled first; Enforce follows when the cancellation is confirmed.
+    let cancelTx: StandInTx | null = null;
+    if (sale && isListed(loan, at)) {
+      cancelTx = { builtAt: at, hash: randomHash(), signers: [{ signer: "lender", at }] };
+      sale.cancelTx = cancelTx;
+      loan.later.push({
+        kind: "listing_cancelled",
+        at: confirmedAt(cancelTx),
+        tx: { chain: "cardano", hash: cancelTx.hash },
+      });
+      for (const record of registry.modeA)
+        if (record.lenderBank === bankId && record.loanId === loan.id)
+          record.cancelledFrom ??= confirmedAt(cancelTx);
+    }
+    const start = cancelTx ? confirmedAt(cancelTx) : at;
+    const enforceTx: StandInTx = {
+      builtAt: start,
+      hash: randomHash(),
+      signers: [{ signer: "lender", at: start }],
+    };
+    loan.enforcement = { cancelTx, enforceTx };
+    loan.later.push({
+      kind: "enforced",
+      at: confirmedAt(enforceTx),
+      tx: { chain: "cardano", hash: enforceTx.hash },
+    });
+    loan.answers.set(key, "enforce");
+    return reply.send(enforcementOf(loan));
   });
 
   // The bill number is read from the body, used for one lookup, and neither kept nor logged.
@@ -305,10 +504,7 @@ export function registerLoans(
     if (!officer(request, reply, false)) return reply;
     const items = booked()
       // Live claims first, the one that ends soonest at the top.
-      .sort(
-        (a, b) =>
-          Number(Boolean(a.released)) - Number(Boolean(b.released)) || a.claimExpiresAt - b.claimExpiresAt,
-      )
+      .sort((a, b) => Number(isReleased(a)) - Number(isReleased(b)) || a.claimExpiresAt - b.claimExpiresAt)
       .map((loan) => ({
         id: claimId(loan),
         loanId: loan.id,

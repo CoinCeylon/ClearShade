@@ -29,6 +29,8 @@ const PASSWORD = "fictional-password";
 // Wednesday 9 December 2026, 12:00 UTC.
 const START = Date.UTC(2026, 11, 9, 12);
 const DAY_MS = 86_400_000;
+/** The loans in Bank A's book at the start. */
+const SEEDED = 6;
 const APPROVAL = {
   collateral: "claim_and_pledge",
   amount: "35000",
@@ -107,7 +109,10 @@ describe("the stand-in's loan book", () => {
       loans.map((loan) => [loan.id, loan.collateral, loan.state, loan.claimState, loan.titleState]),
     ).toEqual([
       ["ln-2612-0003", "claim_only", "active", "live", "active"],
+      ["ln-2612-0001", "claim_and_pledge", "active", "live", "pledged"],
       ["ln-2611-0042", "claim_and_pledge", "repaid", "released", "active"],
+      ["ln-2611-0036", "claim_and_pledge", "active", "live", "pledged"],
+      ["ln-2610-0019", "claim_and_pledge", "active", "live", "pledged"],
       ["ln-2601-0007", "claim_only", "active", "live", null],
     ]);
 
@@ -137,7 +142,10 @@ describe("the stand-in's loan book", () => {
     const list = (await claims(a)).items;
     expect(list.map((claim) => [claim.id, claim.state, claim.pledgeHeld])).toEqual([
       ["cl-2601-0007", "live", false],
+      ["cl-2610-0019", "live", true],
       ["cl-2612-0003", "live", false],
+      ["cl-2612-0001", "live", true],
+      ["cl-2611-0036", "live", true],
       ["cl-2611-0042", "released", false],
     ]);
     // No claim ends after its one-year limit.
@@ -236,10 +244,10 @@ describe("the stand-in's loan book", () => {
     expect(approved.statusCode).toBe(200);
 
     clock = START + STAND_IN_SAGA_MS.done - 1;
-    expect((await portfolio(a)).items).toHaveLength(3);
+    expect((await portfolio(a)).items).toHaveLength(SEEDED);
     clock = START + STAND_IN_SAGA_MS.done;
     const loans = (await portfolio(a)).items;
-    expect(loans).toHaveLength(4);
+    expect(loans).toHaveLength(SEEDED + 1);
     const loan = loans[0]!;
     expect(loan).toMatchObject({
       exporter: "Ceylon Spice Exports (Pvt) Ltd",
@@ -287,7 +295,7 @@ describe("the stand-in's loan book", () => {
     ).toBe(200);
 
     clock = START + 60_000;
-    expect((await portfolio(a)).items).toHaveLength(3);
+    expect((await portfolio(a)).items).toHaveLength(SEEDED);
     const lent = (await portfolio(b)).items;
     expect(lent).toHaveLength(1);
     // Claim only: the loan is in Bank B's book and the title stays Active on Cardano.

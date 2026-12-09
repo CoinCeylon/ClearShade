@@ -22,20 +22,58 @@ const DAY_MS = 86_400_000;
 export type RegistryClaim = { bank: string; at: number; pledgedFrom?: number; releasedAt?: number };
 type Claim = RegistryClaim;
 
-/** The stand-in for the financing registry on Midnight, and for what Cardano shows of a pledge. */
-export type SharedRegistry = { claims: Map<string, Claim[]> };
+/**
+ * One bank-confirmed (Mode A) sale, as the lender's node and the importer's bank's node both know
+ * it. In the real system the lender's node sends the terms to the other node directly; here the
+ * nodes of one run share this record.
+ */
+export type ModeARecord = {
+  id: string;
+  lenderBank: string;
+  buyerBank: string;
+  loanId: string;
+  titleId: string;
+  expiresAt: number;
+  termsHash: string;
+  terms: { price: string; lenderAmount: string; currency: string; remittanceAccount: string };
+  /** From when the listing is on Cardano. */
+  listedFrom: number;
+  /** When the importer's bank confirmed the payment, and its node asked for the release and signed it. */
+  paidAt?: number;
+  lenderSignedAt?: number;
+  releaseTx?: string;
+  cancelledFrom?: number;
+  /** Actions already answered, by idempotency key. */
+  answers: Set<string>;
+};
 
 /**
- * A registry with two claims already in it, both Bank A's and both claim only: a traditional loan
- * on the second shipment, whose title stays Active on Cardano (demo script, 2:00), and an old loan
- * on a paper bill whose claim is near its one-year limit. They match the loans in stand-in-loans.ts.
+ * What the stand-in nodes of one run share: the stand-in for the financing registry on Midnight
+ * (and for what Cardano shows of a pledge), and the Mode A sales the nodes tell each other about.
+ */
+export type SharedRegistry = { claims: Map<string, Claim[]>; modeA: ModeARecord[] };
+
+/**
+ * A registry with Bank A's claims already in it. Two are claim only: a traditional loan on the
+ * second shipment, whose title stays Active on Cardano (demo script, 2:00), and an old loan on a
+ * paper bill whose claim is near its one-year limit. Three come with a pledge: two titles whose
+ * exporters propose a sale, and one loan in default. They match the loans in stand-in-loans.ts.
  */
 export function createRegistry(now: number): SharedRegistry {
+  const pledged = (days: number) => ({
+    bank: "bank-a",
+    at: now - days * DAY_MS,
+    pledgedFrom: now - days * DAY_MS,
+  });
   return {
     claims: new Map([
       ["shipment-2", [{ bank: "bank-a", at: now - 3 * DAY_MS }]],
       ["shipment-5", [{ bank: "bank-a", at: now - 340 * DAY_MS }]],
+      ["shipment-6", [pledged(10)]],
+      ["shipment-7", [pledged(25)]],
+      ["shipment-8", [pledged(45)]],
     ]),
+    modeA: [],
   };
 }
 

@@ -20,6 +20,8 @@ const signedIn = (config = BANK_A) => ({
   "GET /api/me": json(200, SESSION),
   "GET /api/inbox": json(200, { items: [], feedReachable: true }),
   "GET /api/portfolio": json(200, { items: [] }),
+  "GET /api/listings/pending": json(200, { items: [] }),
+  "GET /api/mode-a": json(200, { items: [] }),
   "GET /api/claims": json(200, { items: [] }),
   "GET /api/alerts": json(200, { items: [], lastRunAt: null }),
 });
@@ -87,34 +89,35 @@ describe("the shell", () => {
     expect(footer).toHaveTextContent("Test networks only: Cardano Preprod, Midnight Preview.");
   });
 
-  it("walks the menu: each page names itself, and a page still to be built says what it will hold", async () => {
+  it("walks the menu: each page names itself and reads its own list from the node", async () => {
     const user = userEvent.setup();
     const { calls } = stubNode(signedIn());
     renderConsole("/inbox");
     await screen.findByRole("heading", { name: "Inbox" });
 
-    for (const [label, path, built] of [
-      ["Check a shipment", "/check", true],
-      ["Portfolio", "/portfolio", true],
-      ["Listings", "/listings", false],
-      ["Mode A releases", "/releases", false],
-      ["Claims", "/claims", true],
-      ["Alerts", "/alerts", true],
+    for (const [label, path] of [
+      ["Check a shipment", "/check"],
+      ["Portfolio", "/portfolio"],
+      ["Listings", "/listings"],
+      ["Mode A releases", "/releases"],
+      ["Claims", "/claims"],
+      ["Alerts", "/alerts"],
     ] as const) {
       await user.click(screen.getByRole("link", { name: label }));
-      expect(await screen.findByRole("heading", { name: label, level: built ? 1 : 2 })).toBeVisible();
+      expect(await screen.findByRole("heading", { name: label, level: 1 })).toBeVisible();
       expect(whereAmI()).toBe(path);
       expect(screen.getByRole("link", { name: label })).toHaveAttribute("aria-current", "page");
       expect(document.title).toBe(`${label} · Bank A (Colombo)`);
-      expect(screen.queryByText(/This screen is built in issue #46/) === null).toBe(built);
     }
-    // Each built page reads its own list; the shipment check and the pages still to be built ask the
-    // node nothing. All of it under /api/.
+    // Each page reads its own list; the shipment check asks the node nothing until it is used.
+    // All of it under /api/.
     expect(calls.map((call) => call.url)).toEqual([
       "/api/config",
       "/api/me",
       "/api/inbox",
       "/api/portfolio",
+      "/api/listings/pending",
+      "/api/mode-a",
       "/api/claims",
       "/api/alerts",
     ]);

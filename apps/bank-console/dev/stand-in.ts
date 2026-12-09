@@ -19,6 +19,7 @@ import { z } from "zod";
 
 import { registerFinancing, type FinancingContext, type SharedRegistry } from "./stand-in-financing.ts";
 import { createLoanBook, registerLoans } from "./stand-in-loans.ts";
+import { registerSales } from "./stand-in-sales.ts";
 
 /** The three banks of the demo. Fictional names, on addresses that exist only on this machine. */
 export const STAND_IN_BANKS = {
@@ -218,6 +219,10 @@ export async function buildStandIn(options: StandInOptions): Promise<FastifyInst
     const shared = { bankId: options.bankId, now, registry: options.registry, officer };
     registerFinancing(app, { ...shared, onLoan: book.add });
     registerLoans(app, { ...shared, book });
+    const bankNames = Object.fromEntries(
+      Object.entries(STAND_IN_BANKS).map(([id, { displayName }]) => [id, displayName]),
+    );
+    registerSales(app, { ...shared, book, bankNames });
   }
 
   return app;

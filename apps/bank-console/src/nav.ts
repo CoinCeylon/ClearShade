@@ -5,13 +5,14 @@ import type { BankRole } from "./config";
  * request against the officer's rights (#39).
  */
 
+/** The pages of the menu. src/app.tsx must give each one its screen. */
+export type NavHref = "/inbox" | "/check" | "/portfolio" | "/listings" | "/releases" | "/claims" | "/alerts";
+
 export type NavItem = {
   label: string;
-  href: string;
+  href: NavHref;
   /** Which kind of bank has this page. A bank with several roles sees the pages of each. */
   roles: readonly BankRole[];
-  /** What the page will hold, shown until #46 builds it. */
-  holds: string;
 };
 
 export const NAV: readonly NavItem[] = [
@@ -19,43 +20,36 @@ export const NAV: readonly NavItem[] = [
     label: "Inbox",
     href: "/inbox",
     roles: ["lender"],
-    holds: "Financing requests that exporters have sent to your bank, with the due-diligence results.",
   },
   {
     label: "Check a shipment",
     href: "/check",
     roles: ["lender"],
-    holds: "Ask whether a shipment is already financed, by carrier and bill number.",
   },
   {
     label: "Portfolio",
     href: "/portfolio",
     roles: ["lender"],
-    holds: "The loans your bank has made against titles, and the state of each title on Cardano.",
   },
   {
     label: "Listings",
     href: "/listings",
     roles: ["lender"],
-    holds: "Sales of titles pledged to your bank that wait for your approval.",
   },
   {
     label: "Mode A releases",
     href: "/releases",
     roles: ["lender", "importer-bank"],
-    holds: "Bank-confirmed sales in which your bank confirms a payment or signs the release.",
   },
   {
     label: "Claims",
     href: "/claims",
     roles: ["lender"],
-    holds: "Your bank’s claims in the private financing registry, with their expiry dates.",
   },
   {
     label: "Alerts",
     href: "/alerts",
     roles: ["lender"],
-    holds: "Differences found between your bank’s claims and its pledges on Cardano.",
   },
 ];
 

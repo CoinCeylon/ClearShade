@@ -3,13 +3,15 @@ import { z } from "zod";
 
 import { api, post } from "./client";
 import { COLLATERAL_METHODS, Hash, Id, LOAN_CURRENCIES, RegistryResultSchema, Time } from "./financing";
+import { isTxMoving, TxStateSchema } from "./tx";
 
 /*
  * The bank's loans, its claims in the financing registry, the reconciliation alerts, and the
  * check of one shipment by carrier and bill number.
  *
  * `GET /api/portfolio`, `/api/claims` and `/api/alerts` are the paths in issues #39 and #40.
- * `GET /api/loans/{id}` and `POST /api/shipments/check` are proposals (see the pull request).
+ * `POST /api/loans/{id}/enforce` is the path in #39. `GET /api/loans/{id}` and
+ * `POST /api/shipments/check` are proposals (see the pull request).
  * As in financing.ts, a field that is not in a schema is dropped.
  */
 
@@ -52,10 +54,12 @@ export const LOAN_EVENTS = [
   "claim_registered",
   "pledged",
   "listed",
+  "listing_cancelled",
   "payment_received",
   "deposit_burned",
   "repaid",
   "pledge_released",
+  "title_released",
   "claim_renewed",
   "claim_released",
   "enforced",
@@ -72,11 +76,25 @@ export const LoanEventSchema = z.object({
 });
 export type LoanEvent = z.infer<typeof LoanEventSchema>;
 
+/** Taking the title on default: a CancelListing first when a listing is open, then Enforce. */
+export const EnforcementSchema = z.object({
+  cancelTx: TxStateSchema.nullable(),
+  /** Null while the listing is still being cancelled. */
+  enforceTx: TxStateSchema.nullable(),
+});
+export type Enforcement = z.infer<typeof EnforcementSchema>;
+
 export const LoanDetailSchema = z.object({
   loan: LoanSchema,
   /** The saga that made the loan, when the loan was approved in this console. */
   sagaId: Id.nullable(),
   timeline: z.array(LoanEventSchema).max(200),
+  /**
+   * The time of the newest Cardano block the node has read. A pledge can be enforced once this
+   * time, not the browser's clock, has reached `enforceableAfter`.
+   */
+  chainTime: Time.nullish(),
+  enforcement: EnforcementSchema.nullish(),
 });
 export type LoanDetail = z.infer<typeof LoanDetailSchema>;
 
@@ -174,7 +192,27 @@ export function useLoan(id: string) {
     queryKey: [...LOANS_KEY, "one", id],
     queryFn: async ({ signal }) =>
       LoanDetailSchema.parse(await api<unknown>(`/api/loans/${Id.parse(id)}`, { signal })),
-    refetchInterval: 10_000,
+    refetchInterval: (query) => {
+      const enforcement = query.state.data?.enforcement;
+      return isTxMoving(enforcement?.cancelTx) || isTxMoving(enforcement?.enforceTx) ? 3000 : 10_000;
+    },
+  });
+}
+
+/** Takes the title of a loan in default. The node refuses before `enforceableAfter`, whatever the screen shows. */
+export function useEnforce(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ idempotencyKey }: { idempotencyKey: string }) =>
+      EnforcementSchema.parse(
+        await post<unknown>(`/api/loans/${Id.parse(id)}/enforce`, undefined, { idempotencyKey }),
+      ),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: LOANS_KEY }),
+        queryClient.invalidateQueries({ queryKey: CLAIMS_KEY }),
+        queryClient.invalidateQueries({ queryKey: ["listings"] }),
+      ]),
   });
 }
 

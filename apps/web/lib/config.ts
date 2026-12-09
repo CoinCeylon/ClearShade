@@ -18,7 +18,6 @@ const Env = z.object({
    */
   NEXT_PUBLIC_API_URL: z.url().optional(),
   NEXT_PUBLIC_APP_URL: z.url().default("http://localhost:3000"),
-  NEXT_PUBLIC_KOIOS_URL: z.url().default("https://preprod.koios.rest/api/v1"),
   NEXT_PUBLIC_CARDANO_TX_URL_TEMPLATE: txTemplate.default(
     "https://preprod.cardanoscan.io/transaction/{hash}",
   ),
@@ -34,7 +33,6 @@ export type PublicConfig = {
   /** True while the app answers its own session calls because no API URL is configured. */
   standIn: boolean;
   appUrl: string;
-  koiosUrl: string;
   cardanoTxUrl: (hash: string) => string;
   midnightTxUrl: (hash: string) => string;
 };
@@ -58,7 +56,6 @@ export function parsePublicConfig(env: Record<string, string | undefined>): Publ
     apiUrl: value.NEXT_PUBLIC_API_URL ? strip(value.NEXT_PUBLIC_API_URL) : "/mock-api",
     standIn: value.NEXT_PUBLIC_API_URL === undefined,
     appUrl: strip(value.NEXT_PUBLIC_APP_URL),
-    koiosUrl: strip(value.NEXT_PUBLIC_KOIOS_URL),
     cardanoTxUrl: (hash) =>
       value.NEXT_PUBLIC_CARDANO_TX_URL_TEMPLATE.replace("{hash}", encodeURIComponent(hash)),
     midnightTxUrl: (hash) =>
@@ -71,7 +68,6 @@ export function parsePublicConfig(env: Record<string, string | undefined>): Publ
 export const config = parsePublicConfig({
   NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL,
   NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
-  NEXT_PUBLIC_KOIOS_URL: process.env.NEXT_PUBLIC_KOIOS_URL,
   NEXT_PUBLIC_CARDANO_TX_URL_TEMPLATE: process.env.NEXT_PUBLIC_CARDANO_TX_URL_TEMPLATE,
   NEXT_PUBLIC_MIDNIGHT_TX_URL_TEMPLATE: process.env.NEXT_PUBLIC_MIDNIGHT_TX_URL_TEMPLATE,
 });

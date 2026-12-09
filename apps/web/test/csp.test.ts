@@ -48,8 +48,8 @@ describe("security headers from proxy.ts", () => {
     expect(directive(csp, "base-uri")).toEqual(["'none'"]);
     expect(directive(csp, "form-action")).toEqual(["'self'"]);
     expect(directive(csp, "frame-ancestors")).toEqual(["'none'"]);
-    // The stand-in API is this site; Koios is the one outside origin the browser may call.
-    expect(directive(csp, "connect-src")).toEqual(["'self'", "https://preprod.koios.rest"]);
+    // The stand-in API and the chain relay are this site, so the browser may call nowhere else.
+    expect(directive(csp, "connect-src")).toEqual(["'self'"]);
   });
 
   it("makes a new nonce for every request", () => {
@@ -77,7 +77,7 @@ describe("security headers from proxy.ts", () => {
 });
 
 describe("buildCsp", () => {
-  it("lists the API and Koios origins once each, and nothing else", () => {
+  it("lists each outside origin once, and nothing else", () => {
     const csp = buildCsp({
       nonce: "abc",
       development: false,

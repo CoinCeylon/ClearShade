@@ -6,7 +6,11 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
+    "sync-deployments": "node scripts/sync-deployments.mjs",
+    "postinstall": "node scripts/sync-deployments.mjs",
+    "predev": "node scripts/sync-deployments.mjs",
     "dev": "next dev --port 3000",
+    "prebuild": "node scripts/sync-deployments.mjs",
     "build": "next build",
     "start": "next start --port 3000",
     "typecheck": "next typegen && tsc --noEmit",

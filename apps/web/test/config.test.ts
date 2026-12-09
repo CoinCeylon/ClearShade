@@ -9,7 +9,6 @@ describe("parsePublicConfig", () => {
     expect(config.standIn).toBe(true);
     expect(config.apiUrl).toBe("/mock-api");
     expect(config.appUrl).toBe("http://localhost:3000");
-    expect(config.koiosUrl).toBe("https://preprod.koios.rest/api/v1");
   });
 
   it("uses the real API as soon as its address is set", () => {
@@ -23,8 +22,8 @@ describe("parsePublicConfig", () => {
   });
 
   it("stops the build for a value that is set but wrong, naming the variable and not its value", () => {
-    const attempt = () => parsePublicConfig({ NEXT_PUBLIC_KOIOS_URL: "not a url with s3cret" });
-    expect(attempt).toThrow(/NEXT_PUBLIC_KOIOS_URL/);
+    const attempt = () => parsePublicConfig({ NEXT_PUBLIC_APP_URL: "not a url with s3cret" });
+    expect(attempt).toThrow(/NEXT_PUBLIC_APP_URL/);
     expect(attempt).not.toThrow(/s3cret/);
   });
 

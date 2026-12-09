@@ -5,7 +5,7 @@ import { afterEach, vi } from "vitest";
 // `findBy…` and `waitFor` give up after one second by default. The first test of a file also pays for
 // loading the page's modules, and that has taken longer than a second when lint, typecheck and build
 // run beside the tests. Waiting longer changes nothing for a test that passes.
-configure({ asyncUtilTimeout: 3000 });
+configure({ asyncUtilTimeout: 8000 });
 
 afterEach(() => {
   cleanup();

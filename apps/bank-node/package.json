@@ -5,10 +5,25 @@
   "description": "Bank API, console host, financing saga, signing policy and Midnight client.",
   "license": "Apache-2.0",
   "type": "module",
+  "exports": {
+    "./console-host": {
+      "types": "./dist/console-host.d.ts",
+      "import": "./dist/console-host.js"
+    }
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@fastify/helmet": "13.2.1",
+    "@fastify/static": "11.0.0",
+    "fastify": "5.12.8",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7"
   }
 }

@@ -152,7 +152,7 @@ The platform operator is trusted only for liveness and for custodial users in th
                         └────────────────────────────────────────────────────┘     (node RPC, indexer)
 ```
 
-The bank console is a separate static app that **each bank node serves from its own origin** (in the demo, `http://localhost:4101` to `4103`). Its code and its data calls never pass through the platform, so neither platform-served JavaScript nor the platform API can read loan data.
+The bank console is a separate static app that **each bank node serves from its own origin** (in the demo, `http://bank-a.localhost:4101`, `http://bank-b.localhost:4102` and `http://bank-c.localhost:4103`; a host name each, because cookies are not kept apart by port). Its code and its data calls never pass through the platform, so neither platform-served JavaScript nor the platform API can read loan data.
 
 ### 4.3 Data ownership
 
@@ -886,6 +886,8 @@ Checked against the npm registry, GitHub releases and Docker Hub on 9 December 2
 | Typeface | `@fontsource-variable/instrument-sans` 5.3.1 (SIL Open Font License 1.1) | Self-hosted (the CSP allows fonts from this site only) |
 | Data and forms | `@tanstack/react-query` 5.108.7; `react-hook-form` 7.93.0; `@hookform/resolvers` 7.0.12; `zod` 4.6.7 | The same zod major as the API (#6, #13) |
 | UI tests | `@testing-library/react` 16.3.3; `@testing-library/user-event` 14.6.14; `@testing-library/jest-dom` 8.0.0; `jsdom` 31.0.1; `axe-core` 4.14.1 | axe-core is called directly; no jest-axe wrapper |
+| Bank console build | `vite` 8.4.2; `@vitejs/plugin-react` 6.3.1; `@tailwindcss/vite` 4.3.5; `react-router` 8.5.3; `get-nonce` 1.0.1 | A static app with no server of its own (#36). React Router 8 needs Node 22.22 or later. `get-nonce` hands the page's CSP nonce to the Radix code that adds a `<style>` when a dialog opens |
+| Bank node HTTP | `fastify` 5.12.8; `@fastify/static` 11.0.0; `@fastify/helmet` 13.2.1 | The console host in `apps/bank-node/src/console-host.ts` (#36); the node's own server (#30) uses the same Fastify |
 
 ---
 

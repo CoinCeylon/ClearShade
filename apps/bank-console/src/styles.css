@@ -1,0 +1,6 @@
+@import "tailwindcss";
+@import "@fontsource-variable/instrument-sans/wght.css";
+@import "@clearshade/ui/tokens.css";
+
+/* Classes used only inside the design system would be dropped without this line. */
+@source "../../../packages/ui/src";

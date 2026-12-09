@@ -1,0 +1,116 @@
+import { render } from "@testing-library/react";
+import axe from "axe-core";
+import { MemoryRouter, useLocation } from "react-router";
+import { vi } from "vitest";
+
+import { App } from "../src/app";
+import type { ConsoleConfig } from "../src/config";
+import { makeQueryClient, Providers } from "../src/providers";
+
+const NETWORKS = { cardano: "preprod", midnight: "preview" } as const;
+const EXPLORERS = {
+  cardanoTx: "https://preprod.cardanoscan.io/transaction/{hash}",
+  midnightTx: "https://preview.midnightexplorer.com/transactions/{hash}",
+};
+
+export const BANK_A: ConsoleConfig = {
+  bankId: "bank-a",
+  displayName: "Bank A (Colombo)",
+  theme: "bank-a",
+  roles: ["lender"],
+  networks: NETWORKS,
+  explorers: EXPLORERS,
+};
+export const BANK_B: ConsoleConfig = {
+  ...BANK_A,
+  bankId: "bank-b",
+  displayName: "Bank B (Colombo)",
+  theme: "bank-b",
+};
+export const BANK_C: ConsoleConfig = {
+  ...BANK_A,
+  bankId: "bank-c",
+  displayName: "Bank C (Hamburg)",
+  theme: "bank-c",
+  roles: ["importer-bank"],
+};
+
+export const OFFICER = { id: "officer-bank-a", name: "Nimali Perera", email: "officer@bank-a.example" };
+export const SESSION = { officer: OFFICER, csrfToken: "csrf-for-this-test" };
+
+/** A stand-in answer from the bank node. */
+export function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
+  const failed = status >= 400;
+  return new Response(body === undefined ? null : JSON.stringify(body), {
+    status,
+    headers: { "content-type": failed ? "application/problem+json" : "application/json", ...headers },
+  });
+}
+
+export function problem(
+  status: number,
+  title = `HTTP ${status}`,
+  headers: Record<string, string> = {},
+): Response {
+  return json(status, { type: "about:blank", title, status }, headers);
+}
+
+type Route = (request: { body: unknown; init: RequestInit | undefined }) => Response | Promise<Response>;
+export type Call = { key: string; url: string; init: RequestInit | undefined };
+
+/**
+ * Replaces `fetch` with a table of answers keyed by "METHOD /path". A call that is not in the
+ * table fails the test, so a test cannot pass by reaching a server. `url` in each recorded call is
+ * exactly what the console passed to `fetch`.
+ */
+export function stubNode(routes: Record<string, Route | Response>) {
+  const calls: Call[] = [];
+  const fetchStub = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const key = `${(init?.method ?? "GET").toUpperCase()} ${new URL(url, "http://node.test").pathname}`;
+    calls.push({ key, url, init });
+    const route = routes[key];
+    if (!route) throw new TypeError(`Unexpected request in test: ${key}`);
+    const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    return (typeof route === "function" ? await route({ body, init }) : route).clone();
+  });
+  vi.stubGlobal("fetch", fetchStub);
+  return { calls, fetchStub };
+}
+
+function Where() {
+  const location = useLocation();
+  return <span hidden data-testid="location">{`${location.pathname}${location.search}`}</span>;
+}
+
+/** The address the console is at, as the router sees it. */
+export const whereAmI = () => document.querySelector('[data-testid="location"]')?.textContent;
+
+/** Opens the whole console at an address, with a fresh cache. */
+export function renderConsole(address = "/") {
+  const client = makeQueryClient();
+  // A test asserts on the first answer; waiting out retry delays would only slow it down.
+  client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retryDelay: 0 } });
+  return render(
+    <Providers client={client}>
+      <MemoryRouter initialEntries={[address]}>
+        <App />
+        <Where />
+      </MemoryRouter>
+    </Providers>,
+  );
+}
+
+/**
+ * Accessibility problems that axe rates serious or critical. Colour contrast is left to
+ * packages/ui/test/tokens.contrast.test.ts: jsdom draws nothing, so axe cannot measure it here.
+ */
+export async function seriousViolations(container: Element): Promise<string[]> {
+  const results = await axe.run(container, { rules: { "color-contrast": { enabled: false } } });
+  return results.violations
+    .filter((violation) => violation.impact === "serious" || violation.impact === "critical")
+    .map(
+      (violation) =>
+        `${violation.id}: ${violation.help} (${violation.nodes.map((node) => node.target.join(" ")).join(", ")})`,
+    );
+}

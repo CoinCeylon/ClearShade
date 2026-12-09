@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 
-import { SpiralTop } from "@/components/spiral";
+import { CargoArt } from "@/components/cargo";
 
 /**
- * The top of a portal page: its title in a light tile, with the ClearShade form at its far edge.
+ * The top of a portal page: its title in a light tile, with a stack of containers at its far edge.
  * Start every portal page with one.
  *
  * `children` sits under the title: a sentence about the page, privacy labels, or its main action.
@@ -11,7 +11,10 @@ import { SpiralTop } from "@/components/spiral";
 export function PageMasthead({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="tile relative overflow-hidden px-6 py-9 sm:px-9 sm:py-11">
-      <SpiralTop className="absolute top-1/2 -right-24 w-[26rem] -translate-y-1/2 max-lg:hidden" />
+      <CargoArt
+        kind="stack"
+        className="absolute top-1/2 right-4 w-[15rem] -translate-y-[46%] max-lg:hidden"
+      />
       <div className="relative grid gap-3 lg:max-w-[calc(100%-17rem)]">
         <h1 className="type-display text-[clamp(2rem,4.2vw,3rem)]">{title}</h1>
         {children ? (

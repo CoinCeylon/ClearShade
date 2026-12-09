@@ -2,7 +2,7 @@ import { PrivacyLabel } from "@clearshade/ui";
 import type { Metadata } from "next";
 
 import { SiteHeader } from "@/components/site-header";
-import { SpiralTop } from "@/components/spiral";
+import { CargoArt } from "@/components/cargo";
 
 import { RegistryPanel } from "./registry-panel";
 import { TitleSearch } from "./title-search";
@@ -17,7 +17,10 @@ export default function VerifyPage() {
 
       <main className="mx-auto grid w-full max-w-[82rem] flex-1 content-start gap-6 px-5 pt-4 pb-12 sm:px-10">
         <div className="tile relative grid min-h-[27rem] content-center overflow-hidden px-6 py-12 sm:px-14">
-          <SpiralTop className="absolute top-1/2 -right-56 w-[44rem] -translate-y-1/2 max-lg:hidden" />
+          <CargoArt
+            kind="issue"
+            className="absolute top-1/2 right-[1%] w-[33rem] -translate-y-1/2 max-lg:hidden"
+          />
           <div className="relative grid max-w-[38rem] justify-items-start gap-5">
             <PrivacyLabel kind="public-cardano" />
             <h1 className="type-display text-[clamp(2.5rem,6vw,4.25rem)]">Verify a title</h1>

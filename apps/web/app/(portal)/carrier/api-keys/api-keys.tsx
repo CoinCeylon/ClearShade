@@ -12,6 +12,7 @@ import {
   Checkbox,
   Dialog,
   DialogContent,
+  DialogTrigger,
   EmptyState,
   ErrorState,
   Field,
@@ -233,7 +234,10 @@ function CreateKey() {
 
   return (
     <Dialog open={open} onOpenChange={change}>
-      <Button onClick={() => change(true)}>Create a key</Button>
+      {/* As the dialog's trigger, the button gets the focus back when the dialog closes. */}
+      <DialogTrigger asChild>
+        <Button>Create a key</Button>
+      </DialogTrigger>
       {created ? (
         <DialogContent
           title="Copy your new key"

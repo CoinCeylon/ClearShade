@@ -13,17 +13,23 @@ import {
   findTransaction,
   issueTitle,
   listApiKeys,
+  listChecks,
+  listEvents,
+  listFinancingRequests,
+  listOwnListings,
   listTitles,
   once,
   ORGANISATIONS,
   organisationsWithRole,
   resetStore,
   revokeApiKey,
+  transferTitle,
 } from "../store";
 
 /*
- * STAND-IN for the platform API: sessions (#15) and the title, transaction and API-key endpoints
- * the carrier portal uses (#32). Delete this folder when those are merged.
+ * STAND-IN for the platform API: sessions (#15), the title, transaction and API-key endpoints the
+ * carrier and exporter portals use (#32), and the exporter's dashboard lists (#32, #43). Delete this
+ * folder when those are merged.
  *
  * It exists so the screens can be built and shown before the API exists. It answers only when
  * no API URL is configured (`NEXT_PUBLIC_API_URL` unset); with a real API configured every path
@@ -124,6 +130,8 @@ function route(request: NextRequest): string | undefined {
 
 const TITLE = /^\/v1\/titles\/([0-9a-f]{64})$/;
 const TITLE_SURRENDER = /^\/v1\/titles\/([0-9a-f]{64})\/surrender$/;
+const TITLE_TRANSFER = /^\/v1\/titles\/([0-9a-f]{64})\/transfer$/;
+const KEY_HASH = /^[0-9a-f]{56}$/;
 const TRANSACTION = /^\/v1\/transactions\/([\w-]{1,64})$/;
 const API_KEY_REVOKE = /^\/v1\/api-keys\/([\w-]{1,64})\/revoke$/;
 
@@ -175,6 +183,15 @@ export function GET(request: NextRequest): NextResponse {
   }
   if (path === "/v1/organisations") return NextResponse.json(organisationsWithRole(query.get("role")));
   if (path === "/v1/api-keys") return NextResponse.json(listApiKeys(user.organisation.id));
+
+  // The exporter's dashboard. Each list holds only the caller's own organisation's records.
+  if (path === "/v1/checks") return NextResponse.json(listChecks(viewerOf(user)));
+  if (path === "/v1/financing-requests") return NextResponse.json(listFinancingRequests(viewerOf(user)));
+  if (path === "/v1/listings") return NextResponse.json(listOwnListings(viewerOf(user)));
+  if (path === "/v1/events") {
+    const limit = Number.parseInt(query.get("limit") ?? "10", 10) || 10;
+    return NextResponse.json(listEvents(viewerOf(user), limit));
+  }
 
   return problem(404, "not-found", "Not found", request);
 }
@@ -295,6 +312,47 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         ? "Only an active, unpledged title can be surrendered."
         : "There is no open surrender request with this ID.",
     );
+  }
+
+  const transfer = TITLE_TRANSFER.exec(path);
+  if (transfer) {
+    const key = request.headers.get("idempotency-key");
+    if (!key) return problem(400, "idempotency-key-required", "Idempotency-Key is required", request);
+    const keyHash = field("newHolder");
+    const organisationId = field("newHolderOrganisationId");
+    // Exactly one of the two names the new holder.
+    if ((keyHash === undefined) === (organisationId === undefined) || (keyHash && !KEY_HASH.test(keyHash)))
+      return problem(400, "validation-error", "Name the new holder by organisation or by key hash", request);
+    const outcome = once(user.organisation.id, key, () =>
+      transferTitle(viewerOf(user), transfer[1]!, { keyHash, organisationId }),
+    );
+    if (outcome.ok) return NextResponse.json(outcome.answer, { status: 202 });
+    switch (outcome.reason) {
+      case "not-found":
+        return problem(404, "not-found", "Not found", request);
+      case "not-holder":
+        return problem(403, "forbidden", "Only the holder transfers a title", request);
+      case "unknown-recipient":
+        return problem(400, "validation-error", "Unknown organisation", request);
+      case "same-holder":
+        return problem(400, "validation-error", "The new holder already holds the title", request);
+      case "busy":
+        return problem(
+          409,
+          "conflict",
+          "The title cannot be transferred",
+          request,
+          "Another transaction for this title is in progress.",
+        );
+      case "state":
+        return problem(
+          409,
+          "conflict",
+          "The title cannot be transferred",
+          request,
+          "Only an active title that is not listed can be transferred.",
+        );
+    }
   }
 
   if (path === "/v1/api-keys") {

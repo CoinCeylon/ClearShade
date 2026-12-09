@@ -266,10 +266,9 @@ describe("the issue form", () => {
     expect(sent!.contentType).toBeNull();
 
     expect(await screen.findByText("Issue title: confirmed on Cardano.")).toBeVisible();
-    expect(screen.getByRole("link", { name: "View the transaction on a block explorer" })).toHaveAttribute(
-      "href",
-      expect.stringContaining(TX_HASH),
-    );
+    expect(
+      screen.getByRole("link", { name: "View the transaction on the Cardano explorer" }),
+    ).toHaveAttribute("href", expect.stringContaining(TX_HASH));
     expect(screen.getByRole("link", { name: "Print QR code" })).toHaveAttribute(
       "href",
       `/carrier/titles/${TITLE_ID}/print`,

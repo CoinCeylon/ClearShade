@@ -8,6 +8,12 @@ export const DOC_SALT = `d0${"11".repeat(31)}`;
 export const BL_SALT = `b1${"22".repeat(31)}`;
 
 export const EXPORTER = { id: "5e7e0d1b-0002-4000-8000-000000000002", name: "Ceylon Leaf Exports" };
+export const IMPORTER = { id: "5e7e0d1b-0003-4000-8000-000000000003", name: "Hanse Tea Import" };
+export const OTHER_EXPORTER = { id: "5e7e0d1b-0005-4000-8000-000000000005", name: "Kandy Spice Traders" };
+/** The key that holds the exporter's titles on Cardano: 28 bytes. */
+export const HOLDER_KEY = `4b${"0a".repeat(27)}`;
+/** Some other holder's key. */
+export const NEW_HOLDER_KEY = `9c${"1d".repeat(27)}`;
 
 export function titleSummary(overrides: Record<string, unknown> = {}) {
   return {
@@ -62,6 +68,17 @@ export function carrierSession(overrides: Record<string, unknown> = {}) {
     user: { id: "demo-carrier", name: "Nimal Perera", email: "nimal@serendib-lines.example" },
     organisation: { id: "5e7e0d1b-0001-4000-8000-000000000001", name: "Serendib Ocean Lines" },
     role: "carrier",
+    csrfToken: "csrf-for-tests",
+    demoMode: true,
+    ...overrides,
+  };
+}
+
+export function exporterSession(overrides: Record<string, unknown> = {}) {
+  return {
+    user: { id: "demo-exporter", name: "Ayesha Fernando", email: "ayesha@ceylon-leaf.example" },
+    organisation: EXPORTER,
+    role: "exporter",
     csrfToken: "csrf-for-tests",
     demoMode: true,
     ...overrides,

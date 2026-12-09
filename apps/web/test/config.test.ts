@@ -42,6 +42,8 @@ describe("parsePublicConfig", () => {
     expect(config.cardanoTxUrl("ab12")).toBe("https://explorer.example/tx/ab12");
     // A hash is hex, but whatever is passed must not be able to change where the link goes.
     expect(config.cardanoTxUrl("../../evil?x=1")).toBe("https://explorer.example/tx/..%2F..%2Fevil%3Fx%3D1");
+    expect(config.cardanoTxUrlTemplate).toBe("https://explorer.example/tx/{hash}");
+    expect(config.midnightTxUrlTemplate).toContain("{hash}");
   });
 
   it("publishes the checker's public key when it is set, in one spelling", () => {

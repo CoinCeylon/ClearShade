@@ -94,6 +94,8 @@ describe("the carrier's API keys", () => {
     expect(writeText).toHaveBeenCalledWith(NEW_KEY);
 
     await user.click(within(shown).getByRole("button", { name: "Done" }));
+    // The keyboard focus goes back to the button that opened the dialog, not to the top of the page.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Create a key" })).toHaveFocus());
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     // Only the prefix is left, on the page and in anything the page stored.

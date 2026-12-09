@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { TitleList } from "@/app/(portal)/carrier/titles/title-list";
+import { TitleList } from "@/components/title-list";
 import { isTitleFilter } from "@/lib/api/titles";
 
 import { json, problem, renderApp, seriousViolations, stubApi } from "./helpers";

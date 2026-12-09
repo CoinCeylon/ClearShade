@@ -3,8 +3,8 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { containerCheckDigit, type TitleIssueRequest } from "@clearshade/shared";
 
 /*
- * STAND-IN data for the platform API's title, transaction and API-key endpoints. Delete this folder
- * when #15 and #32 are merged.
+ * STAND-IN data for the platform API's title, transaction, API-key and exporter-dashboard
+ * endpoints. Delete this folder when #15, #32 and #43 are merged.
  *
  * Everything here is fictional and lives in this process's memory: nothing is written to disk and
  * nothing reaches a chain. A "transaction" is a clock: it moves from built to confirmed over a few
@@ -23,15 +23,38 @@ export const ORGANISATIONS = {
 type Organisation = { id: string; name: string };
 
 const EXPORTERS: Organisation[] = [ORGANISATIONS.exporter, ORGANISATIONS.exporter2];
+/** Organisations that can hold a title. */
+const HOLDERS: Organisation[] = [...EXPORTERS, ORGANISATIONS.importer];
 
+/** With no role: every organisation that can hold a title, for the transfer picker. */
 export function organisationsWithRole(role: string | null): Organisation[] {
+  if (role === null) return HOLDERS;
   return role === "exporter" ? EXPORTERS : [];
 }
 
+const BANKS = {
+  a: { id: "bank-a", name: "Bank A (Colombo)" },
+  b: { id: "bank-b", name: "Bank B (Colombo)" },
+} as const;
+
 /* Transactions */
 
-type TxPurpose = "issue" | "surrender";
-type StoredTx = { id: string; purpose: TxPurpose; txHash: string; builtAt: number };
+type TxPurpose = "issue" | "surrender" | "transfer";
+type Refusal = { title: string; detail: string; nodeMessage: string };
+type StoredTx = {
+  id: string;
+  purpose: TxPurpose;
+  txHash: string;
+  builtAt: number;
+  /** Set for a transaction the node will refuse: it is built and signed, then fails when sent. */
+  refusal?: Refusal;
+};
+
+const SIGNERS: Record<TxPurpose, string[]> = {
+  issue: ["carrier", "fee sponsor"],
+  surrender: ["holder", "carrier", "fee sponsor"],
+  transfer: ["holder", "fee sponsor"],
+};
 
 const SIGNED_AFTER = 1500;
 const SUBMITTED_AFTER = 3500;
@@ -46,20 +69,24 @@ function txView(tx: StoredTx, now: number) {
       ? "built"
       : age < SUBMITTED_AFTER
         ? "signed"
-        : age < CONFIRMED_AFTER
-          ? "submitted"
-          : "confirmed";
-  const signed = status !== "built";
+        : tx.refusal
+          ? "failed"
+          : age < CONFIRMED_AFTER
+            ? "submitted"
+            : "confirmed";
+  // The fee sponsor signs last.
+  const signers = SIGNERS[tx.purpose];
   return {
     id: tx.id,
     purpose: tx.purpose,
     status,
     txHash: tx.txHash,
-    requiredSigners: [
-      { role: "carrier", signed },
-      { role: "fee sponsor", signed },
-    ],
+    requiredSigners: signers.map((role, index) => ({
+      role,
+      signed: status !== "built" || (index < signers.length - 1 && age > SIGNED_AFTER / 2),
+    })),
     validTo: new Date(tx.builtAt + 10 * 60_000).toISOString(),
+    ...(status === "failed" && tx.refusal ? { error: tx.refusal } : {}),
     ...(status === "submitted"
       ? {
           confirmations: {
@@ -72,7 +99,10 @@ function txView(tx: StoredTx, now: number) {
 }
 
 const confirmedAt = (tx: StoredTx) => tx.builtAt + CONFIRMED_AFTER;
-const isConfirmed = (tx: StoredTx, now: number) => now >= confirmedAt(tx);
+const isConfirmed = (tx: StoredTx, now: number) => !tx.refusal && now >= confirmedAt(tx);
+/** Confirmed or refused: nothing more will happen to it. */
+const isFinal = (tx: StoredTx, now: number) =>
+  tx.refusal ? now >= tx.builtAt + SUBMITTED_AFTER : now >= confirmedAt(tx);
 
 /* Titles */
 
@@ -90,8 +120,22 @@ type StoredTitle = {
   listed: boolean;
   surrenderRequest?: { id: string; requestedAt: number };
   surrender?: StoredTx;
+  /** A transfer that is not final yet. */
+  transfer?: { tx: StoredTx; to: Organisation };
+  /** Organisations that held the title before. They may still read it, as a party to its history. */
+  formerHolders: string[];
   /** Everything after the issue and before a surrender. */
   history: HistoryEntry[];
+  /** Off-chain records for the exporter's dashboard. */
+  check?: { outcome: "pass" | "fail" | "review"; at: number };
+  financing: { bank: Organisation; status: "sent" | "received" | "approved" | "declined"; at: number }[];
+  listing?: {
+    mode: "A" | "B";
+    status: "awaiting_lender" | "open";
+    buyer?: string;
+    at: number;
+    expiresAt: number;
+  };
 };
 
 type ApiKey = {
@@ -130,6 +174,10 @@ type Seed = {
   holder: Organisation;
   issuedDaysAgo: number;
   state?: "pledged" | "listed" | "listed-pledged" | "surrender-requested" | "surrender-pledged" | "retired";
+  check?: "pass" | "fail" | "review";
+  /** Banks asked for finance, in the order they were asked. */
+  financing?: { bank: keyof typeof BANKS; status: "sent" | "received" | "approved" | "declined" }[];
+  listing?: { mode: "A" | "B"; buyer?: string };
 };
 
 const SEEDS: Seed[] = [
@@ -156,6 +204,8 @@ const SEEDS: Seed[] = [
     holder: ORGANISATIONS.exporter,
     issuedDaysAgo: 1.1,
     state: "pledged",
+    check: "pass",
+    financing: [{ bank: "a", status: "approved" }],
   },
   {
     bl: "SOLU2612020009",
@@ -168,6 +218,8 @@ const SEEDS: Seed[] = [
     holder: ORGANISATIONS.exporter2,
     issuedDaysAgo: 2.3,
     state: "listed",
+    check: "pass",
+    listing: { mode: "B" },
   },
   {
     bl: "SOLU2611300042",
@@ -180,6 +232,9 @@ const SEEDS: Seed[] = [
     holder: ORGANISATIONS.exporter,
     issuedDaysAgo: 4.6,
     state: "listed-pledged",
+    check: "pass",
+    financing: [{ bank: "a", status: "approved" }],
+    listing: { mode: "A", buyer: ORGANISATIONS.importer.name },
   },
   {
     bl: "SOLU2611280031",
@@ -239,6 +294,11 @@ const SEEDS: Seed[] = [
     holder: ORGANISATIONS.exporter,
     issuedDaysAgo: 23.7,
     state: "pledged",
+    check: "pass",
+    financing: [
+      { bank: "b", status: "declined" },
+      { bank: "a", status: "approved" },
+    ],
   },
   {
     bl: "SOLU2611120005",
@@ -262,6 +322,8 @@ const SEEDS: Seed[] = [
     container: "TCLU123456",
     holder: ORGANISATIONS.exporter,
     issuedDaysAgo: 28.4,
+    check: "review",
+    financing: [{ bank: "a", status: "sent" }],
   },
 ];
 
@@ -335,7 +397,26 @@ function seedTitle(seed: Seed, now: number): StoredTitle {
           },
         }
       : {}),
+    // A title sold to the importer was the first exporter's before.
+    formerHolders: withImporter ? [ORGANISATIONS.exporter.id] : [],
     history,
+    ...(seed.check ? { check: { outcome: seed.check, at: issuedAt + 1 * HOUR } } : {}),
+    financing: (seed.financing ?? []).map((request, index) => ({
+      bank: BANKS[request.bank],
+      status: request.status,
+      at: issuedAt + (2 + index * 0.4) * HOUR,
+    })),
+    ...(seed.listing
+      ? {
+          listing: {
+            mode: seed.listing.mode,
+            status: "open" as const,
+            ...(seed.listing.buyer ? { buyer: seed.listing.buyer } : {}),
+            at: issuedAt + 5 * HOUR,
+            expiresAt: now + 5 * DAY,
+          },
+        }
+      : {}),
   };
 }
 
@@ -381,7 +462,27 @@ const slot = globalThis as typeof globalThis & { clearShadeStandIn?: Store };
 
 function store(): Store {
   slot.clearShadeStandIn ??= seedStore();
+  settle(slot.clearShadeStandIn, Date.now());
   return slot.clearShadeStandIn;
+}
+
+/** A holder outside the platform is kept as an organisation whose ID is its key. */
+const KEY_PREFIX = "key:";
+
+/** The key that holds a title for an organisation. Made up, like every hash here. */
+const holderKey = (organisation: Organisation) => fakeHash(`holder-key:${organisation.id}`).slice(0, 56);
+
+/** Applies what a finished transfer did: the title has a new holder, or nothing changed. */
+function settle(data: Store, now: number): void {
+  for (const title of data.titles) {
+    const transfer = title.transfer;
+    if (!transfer || !isFinal(transfer.tx, now)) continue;
+    delete title.transfer;
+    if (transfer.tx.refusal) continue;
+    title.formerHolders.push(title.holder.id);
+    title.holder = transfer.to;
+    title.history.push({ kind: "transferred", at: confirmedAt(transfer.tx), txHash: transfer.tx.txHash });
+  }
 }
 
 export function resetStore(): void {
@@ -407,7 +508,13 @@ function summary(title: StoredTitle, now: number) {
     blNumber: title.request.blNumber,
     vessel: { name: title.request.vessel.name },
     voyage: title.request.voyage,
-    holder: { organisationId: title.holder.id, name: title.holder.name },
+    holder: {
+      organisationId: title.holder.id,
+      name: title.holder.name,
+      keyHash: title.holder.id.startsWith(KEY_PREFIX)
+        ? title.holder.id.slice(KEY_PREFIX.length)
+        : holderKey(title.holder),
+    },
     issuedAt: new Date(confirmedAt(title.issue)).toISOString(),
     issueTxHash: title.issue.txHash,
     ...(title.surrenderRequest && status === "surrender_requested"
@@ -430,7 +537,7 @@ function detail(title: StoredTitle, now: number) {
   if (title.surrender && status === "retired")
     history.push({ kind: "surrendered", at: confirmedAt(title.surrender), txHash: title.surrender.txHash });
 
-  const pending = [title.surrender, title.issue].find((tx) => tx && !isConfirmed(tx, now));
+  const pending = [title.transfer?.tx, title.surrender, title.issue].find((tx) => tx && !isFinal(tx, now));
   const { request } = title;
   return {
     ...summary(title, now),
@@ -456,15 +563,20 @@ function detail(title: StoredTitle, now: number) {
 
 type Viewer = { organisationId: string; role: string };
 
-const canSee = (title: StoredTitle, viewer: Viewer) =>
+/** Whether the title is in the viewer's list: the carrier's issues, or a holder's own titles. */
+const isOwn = (title: StoredTitle, viewer: Viewer) =>
   title.carrierOrg === viewer.organisationId || title.holder.id === viewer.organisationId;
+
+/** A former holder is a party to the title's history, so it may still open the title. */
+const canSee = (title: StoredTitle, viewer: Viewer) =>
+  isOwn(title, viewer) || title.formerHolders.includes(viewer.organisationId);
 
 export const PAGE_SIZE = 8;
 
 export function listTitles(viewer: Viewer, status: string | null, cursor: string | null) {
   const now = Date.now();
   const visible = store()
-    .titles.filter((title) => canSee(title, viewer))
+    .titles.filter((title) => isOwn(title, viewer))
     .map((title) => summary(title, now))
     .filter((title) => {
       if (!status) return true;
@@ -522,7 +634,9 @@ export function issueTitle(viewer: Viewer, request: TitleIssueRequest, documentS
     issue,
     pledged: false,
     listed: false,
+    formerHolders: [],
     history: [],
+    financing: [],
   };
   const data = store();
   data.titles.unshift(title);
@@ -555,6 +669,194 @@ export function approveSurrender(viewer: Viewer, titleId: string, requestId: unk
   title.surrender = surrender;
   data.transactions.set(surrender.id, surrender);
   return { ok: true, answer: { transactionId: surrender.id, txHash: surrender.txHash } };
+}
+
+/* Transfers */
+
+/**
+ * What a Cardano node answers when a script refuses a transaction. Made up for the stand-in, in the
+ * node's style; the real text comes from the node through #38.
+ */
+const refusalFor = (title: StoredTitle): Refusal => ({
+  title: "The Cardano node rejected the transaction.",
+  detail: "The title is pledged, so the title contract refused the transfer.",
+  nodeMessage: [
+    "ShelleyTxValidationError ShelleyBasedEraConway (ApplyTxError (ConwayUtxowFailure (UtxoFailure",
+    "(UtxosFailure (ValidationTagMismatch (IsValid True) (FailedUnexpectedly (PlutusFailure",
+    `"The PlutusV3 script failed. Script hash: ${fakeHash("title-script").slice(0, 56)}`,
+    `Purpose: Spending. Title: ${title.id}`,
+    "Trace: title.spend: Transfer",
+    "Trace: a pledged title cannot be transferred",
+    "The machine terminated because of an error, either from a built-in function or from an",
+    `explicit use of 'error'."))))) :| []))`,
+  ].join("\n"),
+});
+
+export type TransferOutcome =
+  | { ok: true; answer: { transactionId: string; txHash: string } }
+  | {
+      ok: false;
+      reason: "not-found" | "not-holder" | "same-holder" | "unknown-recipient" | "busy" | "state";
+    };
+
+export function transferTitle(
+  viewer: Viewer,
+  titleId: string,
+  to: { organisationId?: string | undefined; keyHash?: string | undefined },
+): TransferOutcome {
+  const data = store();
+  const now = Date.now();
+  const title = data.titles.find((candidate) => candidate.id === titleId && canSee(candidate, viewer));
+  if (!title) return { ok: false, reason: "not-found" };
+  if (title.holder.id !== viewer.organisationId) return { ok: false, reason: "not-holder" };
+
+  let recipient: Organisation | undefined;
+  if (to.keyHash) {
+    const known = HOLDERS.find((organisation) => holderKey(organisation) === to.keyHash);
+    recipient = known ?? { id: `${KEY_PREFIX}${to.keyHash}`, name: `Key ${to.keyHash.slice(0, 8)}…` };
+  } else {
+    recipient = HOLDERS.find((organisation) => organisation.id === to.organisationId);
+  }
+  if (!recipient) return { ok: false, reason: "unknown-recipient" };
+  if (recipient.id === title.holder.id) return { ok: false, reason: "same-holder" };
+
+  if (title.transfer || statusOf(title, now) === "issuing") return { ok: false, reason: "busy" };
+  const status = statusOf(title, now);
+  if (status === "retired" || status === "surrender_requested" || title.listed)
+    return { ok: false, reason: "state" };
+
+  const tx: StoredTx = {
+    id: `tx-${randomUUID().slice(0, 12)}`,
+    purpose: "transfer",
+    txHash: randomBytes(32).toString("hex"),
+    builtAt: now,
+    // The stand-in runs in demo mode: a pledged title's transfer is sent, and the node refuses it.
+    ...(title.pledged ? { refusal: refusalFor(title) } : {}),
+  };
+  title.transfer = { tx, to: recipient };
+  data.transactions.set(tx.id, tx);
+  return { ok: true, answer: { transactionId: tx.id, txHash: tx.txHash } };
+}
+
+/* The exporter's dashboard lists */
+
+const iso = (at: number) => new Date(at).toISOString();
+
+/** The titles the viewer holds now. */
+const heldBy = (viewer: Viewer) =>
+  store().titles.filter((title) => title.holder.id === viewer.organisationId);
+
+/** Titles whose off-chain records belong to the viewer: the ones it holds or has held. */
+const tradedBy = (viewer: Viewer) =>
+  store().titles.filter(
+    (title) =>
+      title.holder.id === viewer.organisationId || title.formerHolders.includes(viewer.organisationId),
+  );
+
+/** Newest first, without the sort key. */
+const newestFirst = <T>(rows: { at: number; item: T }[]): T[] =>
+  rows.sort((a, b) => b.at - a.at).map((row) => row.item);
+
+export function listChecks(viewer: Viewer) {
+  const rows = heldBy(viewer).flatMap((title) =>
+    title.check
+      ? [
+          {
+            at: title.check.at,
+            item: {
+              id: `chk-${title.id.slice(0, 10)}`,
+              titleId: title.id,
+              blNumber: title.request.blNumber,
+              status: "completed",
+              outcome: title.check.outcome,
+              createdAt: iso(title.check.at),
+            },
+          },
+        ]
+      : [],
+  );
+  return { items: newestFirst(rows) };
+}
+
+export function listFinancingRequests(viewer: Viewer) {
+  const rows = heldBy(viewer).flatMap((title) =>
+    title.financing.map((request, index) => ({
+      at: request.at,
+      item: {
+        id: `fr-${title.id.slice(0, 10)}-${index}`,
+        titleId: title.id,
+        blNumber: title.request.blNumber,
+        bank: request.bank,
+        status: request.status,
+        createdAt: iso(request.at),
+      },
+    })),
+  );
+  return { items: newestFirst(rows) };
+}
+
+export function listOwnListings(viewer: Viewer) {
+  const items = heldBy(viewer).flatMap((title) =>
+    title.listing
+      ? [
+          {
+            id: `ls-${title.id.slice(0, 10)}`,
+            titleId: title.id,
+            blNumber: title.request.blNumber,
+            mode: title.listing.mode,
+            status: title.listing.status,
+            ...(title.listing.buyer ? { buyer: { name: title.listing.buyer } } : {}),
+            expiresAt: iso(title.listing.expiresAt),
+          },
+        ]
+      : [],
+  );
+  return { items };
+}
+
+/** The viewer's feed, newest first. A stand-in for `GET /v1/events?order=desc&limit=`. */
+export function listEvents(viewer: Viewer, limit: number) {
+  const now = Date.now();
+  const events: { type: string; at: number; titleId: string; blNumber: string; txHash?: string }[] = [];
+  for (const title of tradedBy(viewer)) {
+    const about = { titleId: title.id, blNumber: title.request.blNumber };
+    if (statusOf(title, now) !== "issuing")
+      events.push({
+        type: "title.issued",
+        at: confirmedAt(title.issue),
+        txHash: title.issue.txHash,
+        ...about,
+      });
+    for (const entry of title.history)
+      events.push({
+        type: `title.${entry.kind}`,
+        at: entry.at,
+        ...(entry.txHash ? { txHash: entry.txHash } : {}),
+        ...about,
+      });
+    if (title.surrender && isConfirmed(title.surrender, now))
+      events.push({
+        type: "title.surrendered",
+        at: confirmedAt(title.surrender),
+        txHash: title.surrender.txHash,
+        ...about,
+      });
+    if (title.check) events.push({ type: "check.completed", at: title.check.at, ...about });
+    for (const request of title.financing) {
+      events.push({ type: "financing_request.sent", at: request.at, ...about });
+      if (request.status === "approved" || request.status === "declined")
+        events.push({ type: `financing_request.${request.status}`, at: request.at + 0.3 * HOUR, ...about });
+    }
+  }
+  const items = events
+    .sort((a, b) => b.at - a.at)
+    .slice(0, Math.max(1, Math.min(50, limit)))
+    .map((event) => ({
+      id: `ev-${event.titleId.slice(0, 8)}-${event.type}-${event.at}`,
+      ...event,
+      at: iso(event.at),
+    }));
+  return { items, nextCursor: null };
 }
 
 /* API keys */

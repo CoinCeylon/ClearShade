@@ -16,6 +16,8 @@ import { api, post } from "./client";
  */
 
 const hex32 = z.string().regex(/^[0-9a-f]{64}$/);
+/** A key hash as Cardano writes it: 28 bytes in hexadecimal. */
+export const KEY_HASH = /^[0-9a-f]{56}$/;
 
 export const TITLE_STATUSES = [
   "issuing",
@@ -46,7 +48,12 @@ export const TitleSummarySchema = z.object({
   blNumber: z.string(),
   vessel: z.object({ name: z.string() }),
   voyage: z.string(),
-  holder: z.object({ organisationId: z.string(), name: z.string() }),
+  holder: z.object({
+    organisationId: z.string(),
+    name: z.string(),
+    /** The key that holds the title on Cardano. Public there; the name beside it is not. */
+    keyHash: z.string().regex(KEY_HASH).optional(),
+  }),
   issuedAt: z.iso.datetime(),
   issueTxHash: hex32.nullable(),
   surrenderRequest: z.object({ id: z.string(), requestedAt: z.iso.datetime() }).optional(),
@@ -165,9 +172,37 @@ export async function approveSurrender(
   );
 }
 
-/** Organisations of one role, for a picker. The carrier picks the exporter that will hold a new title. */
-export async function listOrganisations(role: "exporter", signal?: AbortSignal): Promise<Organisation[]> {
+/** Who a title is transferred to: an organisation on the platform, or a key hash pasted by hand. */
+export type TransferRecipient = { organisationId: string } | { keyHash: string };
+
+/**
+ * Endorses a title to a new holder. For an organisation, the API finds its holder key: the browser
+ * is never told which key belongs to which company (DESIGN §5.5).
+ */
+export async function transferTitle(
+  titleId: string,
+  recipient: TransferRecipient,
+  idempotencyKey: string,
+): Promise<TransactionStarted> {
+  const body =
+    "keyHash" in recipient
+      ? { newHolder: recipient.keyHash }
+      : { newHolderOrganisationId: recipient.organisationId };
+  return TransactionStartedSchema.parse(
+    await post<unknown>(`/v1/titles/${encodeURIComponent(titleId)}/transfer`, body, { idempotencyKey }),
+  );
+}
+
+/**
+ * Organisations for a picker. With a role: the carrier picks the exporter that will hold a new
+ * title. Without one: every organisation that can hold a title, for a transfer.
+ */
+export async function listOrganisations(
+  role: "exporter" | undefined,
+  signal?: AbortSignal,
+): Promise<Organisation[]> {
+  const suffix = role ? `?role=${role}` : "";
   return z
     .array(OrganisationSchema)
-    .parse(await api<unknown>(`/v1/organisations?role=${role}`, signal ? { signal } : {}));
+    .parse(await api<unknown>(`/v1/organisations${suffix}`, signal ? { signal } : {}));
 }

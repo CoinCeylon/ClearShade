@@ -24,11 +24,10 @@ import { useRef, useState } from "react";
 
 import { PageMasthead, PortalPage } from "@/components/page-masthead";
 import { TransactionStatus } from "@/components/transaction-status";
+import { useTitles } from "@/components/title-list";
 import { explainError } from "@/lib/api/problem";
 import { approveSurrender, type TitleSummary } from "@/lib/api/titles";
 import { formatDateTime, shortId } from "@/lib/format";
-
-import { useTitles } from "../titles/title-list";
 
 export const NOT_FREE = "Only an active, unpledged title can be surrendered";
 

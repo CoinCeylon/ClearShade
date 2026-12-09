@@ -6,12 +6,13 @@ import Link from "next/link";
 import { Hex } from "@/components/facts";
 import { PortalPage } from "@/components/page-masthead";
 import { QrCode } from "@/components/qr-code";
+import { isMissing, NoSuchTitle, useTitle } from "@/components/title-panels";
 import { Wordmark } from "@/components/wordmark";
 import { explainError } from "@/lib/api/problem";
 import { config } from "@/lib/config";
 import { verifyLink } from "@/lib/verify/deep-link";
 
-import { isMissing, NoSuchTitle, useTitle } from "../title-detail";
+import { CARRIER_TITLES, NO_SUCH_CARRIER_TITLE } from "../title-detail";
 
 /*
  * The label a carrier prints on a bill of lading. Its QR code holds the verify page's address with
@@ -21,7 +22,8 @@ import { isMissing, NoSuchTitle, useTitle } from "../title-detail";
 export function PrintSheet({ id }: { id: string }) {
   const title = useTitle(id);
 
-  if (isMissing(id, title.error)) return <NoSuchTitle />;
+  if (isMissing(id, title.error))
+    return <NoSuchTitle backHref={CARRIER_TITLES}>{NO_SUCH_CARRIER_TITLE}</NoSuchTitle>;
   if (title.isError && !title.data) {
     const { message, requestId, retry } = explainError(title.error);
     return (

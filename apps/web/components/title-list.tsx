@@ -32,8 +32,33 @@ const TABS: { status: TitleFilter | undefined; label: string }[] = [
   ...TITLE_FILTERS.map((status) => ({ status, label: STATUS_LABEL[status] })),
 ];
 
-const hrefFor = (status: TitleFilter | undefined) =>
-  status ? `/carrier/titles?status=${status}` : "/carrier/titles";
+/** The words and addresses that differ between the carrier's list and a holder's list. */
+type ListView = {
+  /** Where the list lives; a title's page is `<base>/<title ID>`. */
+  base: string;
+  intro: string;
+  action?: { href: string; label: string };
+  emptyAll: string;
+  emptyFiltered: string;
+};
+
+const VIEWS = {
+  carrier: {
+    base: "/carrier/titles",
+    intro: "Every bill of lading your line has issued as a title, with its current state on Cardano.",
+    action: { href: "/carrier/titles/new", label: "Issue a title" },
+    emptyAll: "No titles yet. Issue one here, or send one through the API with your API key.",
+    emptyFiltered: "Titles in this state appear here. Choose All to see every title your line has issued.",
+  },
+  exporter: {
+    base: "/exporter/titles",
+    intro: "The titles your organisation holds, and whether each one is free, pledged or listed for sale.",
+    emptyAll: "No titles yet. A title appears here when a carrier issues one to your organisation.",
+    emptyFiltered: "Titles in this state appear here. Choose All to see every title you hold.",
+  },
+} satisfies Record<string, ListView>;
+
+export type TitleListPortal = keyof typeof VIEWS;
 
 export function useTitles(status: TitleFilter | undefined) {
   return useInfiniteQuery({
@@ -45,17 +70,27 @@ export function useTitles(status: TitleFilter | undefined) {
   });
 }
 
-export function TitleList({ status }: { status: TitleFilter | undefined }) {
+export function TitleList({
+  status,
+  portal = "carrier",
+}: {
+  status: TitleFilter | undefined;
+  portal?: TitleListPortal;
+}) {
+  const view: ListView = VIEWS[portal];
   const titles = useTitles(status);
   const rows = titles.data?.pages.flatMap((page) => page.items) ?? [];
+  const hrefFor = (filter: TitleFilter | undefined) => (filter ? `${view.base}?status=${filter}` : view.base);
 
   return (
     <PortalPage>
       <PageMasthead title="Titles">
-        <p>Every bill of lading your line has issued as a title, with its current state on Cardano.</p>
-        <Link href="/carrier/titles/new" className={buttonClass("primary", "md")}>
-          Issue a title
-        </Link>
+        <p>{view.intro}</p>
+        {view.action ? (
+          <Link href={view.action.href} className={buttonClass("primary", "md")}>
+            {view.action.label}
+          </Link>
+        ) : null}
       </PageMasthead>
 
       <nav aria-label="Filter by status">
@@ -98,10 +133,10 @@ export function TitleList({ status }: { status: TitleFilter | undefined }) {
       ) : titles.isError && !rows.length ? (
         <ListError error={titles.error} onRetry={() => void titles.refetch()} />
       ) : rows.length === 0 ? (
-        <NoTitles status={status} />
+        <NoTitles status={status} view={view} />
       ) : (
         <>
-          <TitleTable rows={rows} />
+          <TitleTable rows={rows} base={view.base} />
           <div className="flex flex-wrap items-center gap-4">
             {titles.hasNextPage ? (
               <Button
@@ -124,7 +159,7 @@ export function TitleList({ status }: { status: TitleFilter | undefined }) {
   );
 }
 
-function TitleTable({ rows }: { rows: TitleSummary[] }) {
+function TitleTable({ rows, base }: { rows: TitleSummary[]; base: string }) {
   return (
     <Table aria-label="Titles">
       <thead>
@@ -146,7 +181,7 @@ function TitleTable({ rows }: { rows: TitleSummary[] }) {
             <Td>
               <span className="flex items-center gap-2 whitespace-nowrap">
                 <Link
-                  href={`/carrier/titles/${title.id}`}
+                  href={`${base}/${title.id}`}
                   className="rounded-sm font-medium text-ink underline underline-offset-4"
                   aria-label={`Title ${shortId(title.id)}, bill ${title.blNumber}`}
                 >
@@ -206,11 +241,11 @@ function ListError({ error, onRetry }: { error: unknown; onRetry: () => void }) 
   );
 }
 
-function NoTitles({ status }: { status: TitleFilter | undefined }) {
+function NoTitles({ status, view }: { status: TitleFilter | undefined; view: ListView }) {
   if (status) {
     return (
       <EmptyState title={`No titles with the status “${STATUS_LABEL[status]}”`}>
-        <p>Titles in this state appear here. Choose All to see every title your line has issued.</p>
+        <p>{view.emptyFiltered}</p>
       </EmptyState>
     );
   }
@@ -218,12 +253,14 @@ function NoTitles({ status }: { status: TitleFilter | undefined }) {
     <EmptyState
       title="No titles yet"
       action={
-        <Link href="/carrier/titles/new" className={buttonClass("primary", "md")}>
-          Issue a title
-        </Link>
+        view.action ? (
+          <Link href={view.action.href} className={buttonClass("primary", "md")}>
+            {view.action.label}
+          </Link>
+        ) : undefined
       }
     >
-      <p>No titles yet. Issue one here, or send one through the API with your API key.</p>
+      <p>{view.emptyAll}</p>
     </EmptyState>
   );
 }

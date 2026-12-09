@@ -1,6 +1,6 @@
 import { isTitleFilter } from "@/lib/api/titles";
 
-import { TitleList } from "./title-list";
+import { TitleList } from "@/components/title-list";
 
 export const metadata = { title: "Titles" };
 

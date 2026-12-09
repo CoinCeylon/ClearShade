@@ -44,6 +44,9 @@ export type PublicConfig = {
   appUrl: string;
   cardanoTxUrl: (hash: string) => string;
   midnightTxUrl: (hash: string) => string;
+  /** The same two explorer addresses as templates with `{hash}`, for the shared `TxProgress`. */
+  cardanoTxUrlTemplate: string;
+  midnightTxUrlTemplate: string;
   /** The AI checker's public key in lower-case hexadecimal, or null when it is not published yet. */
   checkerPublicKey: string | null;
 };
@@ -71,6 +74,8 @@ export function parsePublicConfig(env: Record<string, string | undefined>): Publ
       value.NEXT_PUBLIC_CARDANO_TX_URL_TEMPLATE.replace("{hash}", encodeURIComponent(hash)),
     midnightTxUrl: (hash) =>
       value.NEXT_PUBLIC_MIDNIGHT_TX_URL_TEMPLATE.replace("{hash}", encodeURIComponent(hash)),
+    cardanoTxUrlTemplate: value.NEXT_PUBLIC_CARDANO_TX_URL_TEMPLATE,
+    midnightTxUrlTemplate: value.NEXT_PUBLIC_MIDNIGHT_TX_URL_TEMPLATE,
     checkerPublicKey: value.NEXT_PUBLIC_CHECKER_PUBLIC_KEY?.toLowerCase() ?? null,
   };
 }

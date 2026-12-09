@@ -7,22 +7,14 @@ import { PageMasthead } from "@/components/page-masthead";
 import { navFor, type Role } from "@/lib/nav";
 
 /*
- * Stands in for each portal screen until its own issue builds it (#35 and #45 exporter, #47
- * importer, #57 admin). Replace a route's page with the real screen; delete this file
+ * Stands in for each portal screen until its own issue builds it (#45 exporter financing and
+ * sales, #47 importer, #57 admin). Replace a route's page with the real screen; delete this file
  * when the last one is gone.
  */
 
 type Outline = { summary: string; privacy: PrivacyKind[] };
 
 const OUTLINES: Record<string, Outline> = {
-  "/exporter": {
-    summary: "Your titles, document checks, financing requests and sales in one view.",
-    privacy: ["public-cardano", "private-bank", "off-chain"],
-  },
-  "/exporter/titles": {
-    summary: "The titles you hold, and whether each one is free, pledged or listed for sale.",
-    privacy: ["public-cardano"],
-  },
   "/exporter/financing": {
     summary: "Ask a member bank to lend against a title. The amount and terms stay with that bank.",
     privacy: ["private-bank", "off-chain"],

@@ -3,6 +3,7 @@
 import {
   Badge,
   Button,
+  buttonClass,
   cn,
   DropdownMenu,
   DropdownMenuContent,
@@ -17,7 +18,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { PageMasthead } from "@/components/page-masthead";
-import { PortholeLoading, Sea } from "@/components/sea";
+import { SpiralLoading } from "@/components/spiral";
 import { Wordmark } from "@/components/wordmark";
 import { explainError } from "@/lib/api/problem";
 import { canOpen, currentItem, homeFor, navFor, PORTALS, roleForPath, type Role } from "@/lib/nav";
@@ -71,7 +72,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
     const label = switching ? "Changing role" : signedOut ? "Taking you to sign-in" : "Checking your session";
     return (
       <main className="grid min-h-dvh place-items-center p-6">
-        <PortholeLoading label={label} />
+        <SpiralLoading label={label} />
       </main>
     );
   }
@@ -92,20 +93,20 @@ function Frame({ session, children }: { session: Session; children: ReactNode })
     <div className="flex min-h-dvh flex-col">
       <a
         href="#main"
-        className="sr-only z-50 rounded-control bg-accent px-4 py-2 font-semibold text-accent-ink focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+        className="sr-only z-50 rounded-full bg-accent px-5 py-2 font-medium text-accent-ink focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
       >
         Skip to main content
       </a>
 
       {session.demoMode ? <DemoBar session={session} /> : null}
 
-      <header className="panel-glass sticky top-0 z-30 border-b border-swell/50">
+      <header className="sticky top-0 z-30 border-b border-line bg-canvas/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 w-full max-w-[90rem] items-center gap-4 px-4 sm:px-8">
           <Link href={homeFor(session.role)} className="rounded-control" aria-label="ClearShade, home">
             <Wordmark />
           </Link>
           <div className="ml-auto flex min-w-0 items-center gap-3">
-            <p className="hidden min-w-0 truncate text-mist sm:block">{session.organisation.name}</p>
+            <p className="hidden min-w-0 truncate text-muted sm:block">{session.organisation.name}</p>
             <Badge tone="accent">{portal.title}</Badge>
             <UserMenu session={session} />
           </div>
@@ -113,7 +114,7 @@ function Frame({ session, children }: { session: Session; children: ReactNode })
       </header>
 
       <div className="mx-auto grid w-full max-w-[90rem] flex-1 gap-x-8 px-4 sm:px-8 md:grid-cols-[13.5rem_minmax(0,1fr)]">
-        <nav aria-label={`${portal.title} menu`} className="py-4 md:py-8">
+        <nav aria-label={`${portal.title} menu`} className="min-w-0 py-4 md:py-8">
           <ul className="flex gap-1 overflow-x-auto md:sticky md:top-24 md:grid md:overflow-visible">
             {navFor(session.role).map((item) => {
               const active = item.href === current?.href;
@@ -123,11 +124,10 @@ function Frame({ session, children }: { session: Session; children: ReactNode })
                     href={item.href}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "flex min-h-10 items-center gap-3 rounded-control px-3 whitespace-nowrap transition-colors",
-                      active ? "bg-deck text-foam" : "text-mist hover:bg-deck/50 hover:text-foam",
+                      "flex min-h-10 items-center rounded-full px-4 font-medium whitespace-nowrap transition-colors",
+                      active ? "bg-accent text-accent-ink" : "text-muted hover:bg-wash hover:text-ink",
                     )}
                   >
-                    <span aria-hidden className={cn("lamp", !active && "opacity-0")} />
                     {item.label}
                   </Link>
                 </li>
@@ -136,14 +136,7 @@ function Frame({ session, children }: { session: Session; children: ReactNode })
           </ul>
         </nav>
 
-        <main id="main" tabIndex={-1} className="relative isolate min-w-0 pb-16 outline-none md:py-8">
-          {/* Live sea behind the top of every page, fading into the page below. It belongs to the
-              shell, so the ship keeps sailing while the user moves between pages. Each page's
-              PageMasthead sits on top of it. */}
-          <div className="sea-band absolute inset-x-0 top-0 -z-10 overflow-hidden rounded-t-panel md:top-8">
-            <Sea mode="passage" focusX={0.2} className="absolute inset-0" />
-            <div aria-hidden className="scrim-left absolute inset-0" />
-          </div>
+        <main id="main" tabIndex={-1} className="min-w-0 pb-16 outline-none md:py-8">
           {children}
         </main>
       </div>
@@ -174,7 +167,7 @@ function UserMenu({ session }: { session: Session }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>
-          <span className="block text-foam">{session.user.name}</span>
+          <span className="block text-ink">{session.user.name}</span>
           <span className="block">{session.user.email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
@@ -204,10 +197,7 @@ function Forbidden({ session }: { session: Session }) {
         {owner ? ` This page belongs to the ${PORTALS[owner].title.toLowerCase()} portal.` : ""} To use it,
         sign in with an account that has that role.
       </p>
-      <Link
-        href={portal.home}
-        className="inline-flex h-10 items-center rounded-control bg-accent px-4 font-semibold text-accent-ink hover:brightness-110"
-      >
+      <Link href={portal.home} className={buttonClass("primary", "md")}>
         Go to {portal.items[0]?.label ?? "my portal"}
       </Link>
     </PageMasthead>

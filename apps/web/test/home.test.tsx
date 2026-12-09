@@ -1,0 +1,45 @@
+import { screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import Home from "@/app/page";
+
+import { renderApp, seriousViolations } from "./helpers";
+
+describe("home page", () => {
+  it("says what ClearShade does and offers both ways in", () => {
+    renderApp(<Home />);
+
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/pledged only once/i);
+    const main = screen.getByRole("main");
+    expect(within(main).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in");
+    expect(within(main).getByRole("link", { name: "Verify a title" })).toHaveAttribute("href", "/verify");
+  });
+
+  it("names the three steps in order", () => {
+    renderApp(<Home />);
+    const headings = screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
+    expect(headings.slice(-3)).toEqual(["Issue", "Finance", "Sell and settle"]);
+  });
+
+  it("keeps its pictures out of the way of screen readers", () => {
+    renderApp(<Home />);
+    // The 3D form and the floating cards are decoration: no image is announced, and no example
+    // figure is read out as if it were live data.
+    expect(screen.queryByRole("img")).toBeNull();
+    const samples = screen.getAllByText(/BL-2026-0412/);
+    expect(samples.length).toBeGreaterThan(0);
+    for (const sample of samples) expect(sample.closest("[aria-hidden]")).not.toBeNull();
+  });
+
+  it("says the network is a test network and the figures are examples", () => {
+    renderApp(<Home />);
+    const footer = screen.getByRole("contentinfo");
+    expect(footer).toHaveTextContent(/test networks only/i);
+    expect(footer).toHaveTextContent(/figures are examples/i);
+  });
+
+  it("has no serious accessibility problems", async () => {
+    const { container } = renderApp(<Home />);
+    expect(await seriousViolations(container)).toEqual([]);
+  });
+});

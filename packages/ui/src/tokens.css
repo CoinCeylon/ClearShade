@@ -1,9 +1,9 @@
 /*
- * ClearShade design tokens: "night passage".
+ * ClearShade design tokens: "clear ledger".
  *
- * The palette is a ship's bridge at night: sea-dark surfaces, pale instrument text, and the colours
- * of real navigation lights used for meaning. Sodium amber (deck floodlights) marks the main action,
- * starboard green means confirmed, port red means refused. The three privacy colours match the
+ * A white page, near-black type and near-black main buttons, the way a bank's own paperwork looks.
+ * Colour is kept for meaning. Leaf green is the brand and matches the 3D form on the home page; a
+ * darker green means confirmed and a brick red means refused. The three privacy colours match the
  * architecture diagrams: blue is public on Cardano, violet is private on Midnight, grey is off-chain.
  *
  * Import this file from an app's Tailwind entry CSS, after `@import "tailwindcss"`.
@@ -11,63 +11,73 @@
  */
 
 @theme {
-  /* surfaces, darkest first */
-  --color-abyss: #04121f;
-  --color-hull: #0a2134;
-  --color-deck: #103049;
-  --color-swell: #2a5f80;
+  /* surfaces: the page, a card on it, and a recessed tile */
+  --color-canvas: #ffffff;
+  --color-surface: #ffffff;
+  --color-wash: #f4f5f7;
+  --color-line: #e2e4ea;
 
   /* text */
-  --color-foam: #e8f3f7;
-  --color-mist: #a3bcc9;
+  --color-ink: #0e0f14;
+  --color-muted: #5a5f6e;
 
-  /* navigation lights */
-  --color-beacon: #ffb547;
-  --color-beacon-ink: #1f1300;
-  --color-starboard: #3fe0a5;
-  --color-port: #ff8a94;
+  /* brand and meaning */
+  --color-brand: #2f7d06;
+  --color-brand-ink: #ffffff;
+  --color-ok: #157a3a;
+  --color-danger: #c2341c;
 
   /* privacy model */
-  --color-cardano: #7fb2ff;
-  --color-midnight: #bda6ff;
-  --color-offchain: #a3bcc9;
+  --color-cardano: #1e40af;
+  --color-midnight: #6d28d9;
+  --color-offchain: #475569;
 
-  /* accent follows the theme: amber on the platform, one colour per bank console */
-  --color-accent: #ffb547;
-  --color-accent-ink: #1f1300;
+  /* accent follows the theme: near-black on the platform, one colour per bank console */
+  --color-accent: #0e0f14;
+  --color-accent-ink: #ffffff;
 
-  --font-sans: "Saira Variable", "Saira", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  /* decoration only: charts and illustrative cards, never text on a surface */
+  --color-leaf: #68b40e;
+  --color-lime: #a6d838;
+  --color-indigo: #4a3aff;
+  --color-coral: #f0492e;
 
-  --radius-control: 0.375rem;
-  --radius-panel: 0.875rem;
+  --font-sans:
+    "Instrument Sans Variable", "Instrument Sans", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
 
-  --ease-swell: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --radius-control: 0.75rem;
+  --radius-panel: 1.25rem;
+  --radius-tile: 1.75rem;
+
+  --shadow-card: 0 1px 2px rgb(14 15 20 / 0.04), 0 10px 28px -14px rgb(14 15 20 / 0.14);
+  --shadow-float: 0 2px 4px rgb(14 15 20 / 0.04), 0 22px 44px -18px rgb(14 15 20 / 0.24);
+
+  --ease-settle: cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
 /* Bank console themes (#36): each bank's console is told apart at a glance. */
 [data-theme="bank-a"] {
-  --color-accent: #5ad1e6;
-  --color-accent-ink: #001a20;
+  --color-accent: #0f6674;
+  --color-accent-ink: #ffffff;
 }
 [data-theme="bank-b"] {
-  --color-accent: #f2a0d2;
-  --color-accent-ink: #26001a;
+  --color-accent: #a3246f;
+  --color-accent-ink: #ffffff;
 }
 [data-theme="bank-c"] {
-  --color-accent: #c5e063;
-  --color-accent-ink: #151c00;
+  --color-accent: #8a4b00;
+  --color-accent-ink: #ffffff;
 }
 
 @layer base {
   html {
-    background-color: var(--color-abyss);
-    color: var(--color-foam);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
     font-family: var(--font-sans);
-    font-stretch: 100%;
     font-optical-sizing: auto;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
-    color-scheme: dark;
+    color-scheme: light;
     /* Keeps focused controls clear of the sticky header (WCAG 2.2, focus not obscured). */
     scroll-padding-top: 5rem;
   }
@@ -78,7 +88,7 @@
   }
 
   ::selection {
-    background-color: color-mix(in srgb, var(--color-accent) 35%, transparent);
+    background-color: color-mix(in srgb, var(--color-leaf) 30%, transparent);
   }
 
   :focus-visible {
@@ -88,19 +98,18 @@
 }
 
 @layer components {
-  /* Headlines are set narrow and heavy, like the lettering on a hull. */
-  .type-hull {
-    font-stretch: 68%;
-    font-weight: 650;
-    line-height: 0.98;
-    letter-spacing: -0.005em;
+  /* Headlines: medium weight, set tight, the way a statement of account is headed. */
+  .type-display {
+    font-weight: 500;
+    line-height: 1.04;
+    letter-spacing: -0.035em;
     text-wrap: balance;
   }
 
   .type-title {
-    font-stretch: 82%;
-    font-weight: 600;
-    line-height: 1.15;
+    font-weight: 500;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
     text-wrap: balance;
   }
 
@@ -108,65 +117,55 @@
     font-variant-numeric: tabular-nums lining-nums;
   }
 
-  /* A panel of bridge glass: sea-dark, with a faint lit upper edge. */
+  /* A card: white, a hairline edge, a soft shadow under it. */
   .panel {
-    background-color: color-mix(in srgb, var(--color-hull) 88%, transparent);
-    border: 1px solid color-mix(in srgb, var(--color-swell) 55%, transparent);
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-line);
     border-radius: var(--radius-panel);
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-foam) 9%, transparent);
+    box-shadow: var(--shadow-card);
   }
 
-  .panel-glass {
-    backdrop-filter: blur(14px) saturate(1.2);
-    background-color: color-mix(in srgb, var(--color-abyss) 62%, transparent);
+  /* A card that floats above the page: menus, dialogs, toasts. */
+  .panel-float {
+    box-shadow: var(--shadow-float);
   }
 
-  /* The waterline: a rule that is bright where the content starts and fades out to sea. */
-  .waterline {
+  /* A recessed tile with a fine dot grid, for a picture or a group of cards. */
+  .tile {
+    border-radius: var(--radius-tile);
+    background-color: var(--color-wash);
+    background-image: radial-gradient(
+      color-mix(in srgb, var(--color-muted) 20%, transparent) 1px,
+      transparent 1px
+    );
+    background-size: 10px 10px;
+  }
+
+  .rule {
     height: 1px;
     border: 0;
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--color-foam) 55%, transparent),
-      color-mix(in srgb, var(--color-swell) 60%, transparent) 35%,
-      transparent
-    );
+    background-color: var(--color-line);
   }
 
   .skeleton {
-    background: linear-gradient(
-      100deg,
-      var(--color-deck) 20%,
-      color-mix(in srgb, var(--color-swell) 70%, var(--color-deck)) 45%,
-      var(--color-deck) 70%
-    );
+    background: linear-gradient(100deg, var(--color-wash) 20%, var(--color-line) 45%, var(--color-wash) 70%);
     background-size: 220% 100%;
-    animation: swell-pass 1.6s var(--ease-swell) infinite;
+    animation: skeleton-pass 1.6s var(--ease-settle) infinite;
     border-radius: var(--radius-control);
   }
 
-  /* What the 3D sea shows before its first frame, and instead of it when WebGL is unavailable. */
-  .sea-still {
-    background:
-      radial-gradient(
-        ellipse 60% 22% at 30% 50%,
-        color-mix(in srgb, var(--color-swell) 45%, transparent),
-        transparent
-      ),
-      linear-gradient(180deg, var(--color-abyss) 0%, #0d3148 50%, #06202f 50.2%, var(--color-abyss) 100%);
-  }
-
-  /* CSS-only ship for loading states where no 3D scene is mounted. */
-  .ship-rock {
-    animation: ship-rock 3.2s ease-in-out infinite;
-    transform-origin: 50% 85%;
-  }
-  .wave-drift {
-    animation: wave-drift 2.8s linear infinite;
+  /* The default loading mark: a ring with one dark arc going round. */
+  .spinner {
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 9999px;
+    border: 3px solid var(--color-line);
+    border-top-color: var(--color-accent);
+    animation: spin 0.9s linear infinite;
   }
 }
 
-@keyframes swell-pass {
+@keyframes skeleton-pass {
   from {
     background-position: 120% 0;
   }
@@ -175,29 +174,18 @@
   }
 }
 
-@keyframes ship-rock {
-  0%,
-  100% {
-    transform: translateY(0) rotate(-2.2deg);
-  }
-  50% {
-    transform: translateY(-3px) rotate(2.2deg);
-  }
-}
-
-@keyframes wave-drift {
-  from {
-    transform: translateX(0);
-  }
+@keyframes spin {
   to {
-    transform: translateX(-48px);
+    transform: rotate(1turn);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .skeleton,
-  .ship-rock,
-  .wave-drift {
+  .skeleton {
+    animation: none;
+  }
+  /* The ring stays as a still arc; the label beside it says what is happening. */
+  .spinner {
     animation: none;
   }
 }

@@ -42,8 +42,8 @@ const token = (name: string, from: Record<string, string> = base): string => {
   return value;
 };
 
-const SURFACES = ["abyss", "hull", "deck"];
-const TEXT = ["foam", "mist", "beacon", "starboard", "port", "cardano", "midnight", "offchain"];
+const SURFACES = ["canvas", "surface", "wash"];
+const TEXT = ["ink", "muted", "brand", "ok", "danger", "cardano", "midnight", "offchain"];
 const THEMES = ["bank-a", "bank-b", "bank-c"];
 
 describe("colour tokens", () => {
@@ -60,7 +60,7 @@ describe("colour tokens", () => {
 
   it("text on the main action button reaches 4.5:1", () => {
     expect(contrast(token("accent-ink"), token("accent"))).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(token("beacon-ink"), token("beacon"))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token("brand-ink"), token("brand"))).toBeGreaterThanOrEqual(4.5);
   });
 
   it.each(SURFACES)("the focus ring reaches 3:1 on %s", (surface) => {

@@ -1,95 +1,86 @@
 @import "tailwindcss";
-@import "@fontsource-variable/saira/wdth.css";
+@import "@fontsource-variable/instrument-sans/wght.css";
 @import "@clearshade/ui/tokens.css";
 
 /* Classes used only inside the design system would be dropped without this line. */
 @source "../../../packages/ui/src";
 
-:root {
-  /* Space a portal page's title block takes at least, over the sea the portal shell draws. */
-  --masthead-height: 13rem;
-}
-
 @layer components {
-  /* Darkens the sea behind a column of text so the text keeps its contrast over any frame. */
-  .scrim-left {
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--color-abyss) 94%, transparent) 0%,
-      color-mix(in srgb, var(--color-abyss) 80%, transparent) 34%,
-      color-mix(in srgb, var(--color-abyss) 22%, transparent) 62%,
-      transparent 80%
-    );
-  }
-
-  /* The sea on a full page: a band across the top on narrow screens, the whole window on wide ones. */
-  .sea-hero {
-    position: absolute;
-    inset: 0 0 auto;
-    z-index: -20;
-    height: 25rem;
-    mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
-  }
-  @media (width >= 64rem) {
-    .sea-hero {
-      position: fixed;
-      inset: 0;
-      height: auto;
-      mask-image: none;
-    }
-  }
-
-  /* The sea behind the top of a portal page: taller than the title block, dissolving downwards. */
-  .sea-band {
-    height: calc(var(--masthead-height) + 9rem);
-    mask-image: linear-gradient(to bottom, #000 0%, #000 52%, transparent 100%);
-  }
-
-  /* A round window on the sea, used by loading states. */
-  .porthole {
-    border-radius: 9999px;
-    border: 1px solid color-mix(in srgb, var(--color-mist) 55%, transparent);
-    box-shadow:
-      0 0 0 6px var(--color-hull),
-      0 0 0 7px color-mix(in srgb, var(--color-swell) 80%, transparent),
-      0 18px 50px -10px rgb(0 8 16 / 0.9),
-      inset 0 0 28px rgb(0 8 16 / 0.7);
-  }
-
-  /* A light that circles the porthole while something is loading. */
-  .porthole-frame {
+  /* The stage under the home page headline: orbit rings, the 3D form, and cards floating round it. */
+  .stage {
     position: relative;
-    padding: 1.125rem;
-  }
-  .porthole-frame::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: 9999px;
-    background: conic-gradient(from 0deg, transparent 0 62%, var(--color-accent) 100%);
-    mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
-    animation: porthole-turn 2.4s linear infinite;
+    height: clamp(15rem, 36vw, 30rem);
+    overflow: hidden;
   }
 
-  /* The lamp beside the current menu item: a starboard light. */
-  .lamp {
-    width: 0.4375rem;
-    height: 0.4375rem;
-    border-radius: 9999px;
-    background-color: var(--color-starboard);
-    box-shadow: 0 0 10px 2px color-mix(in srgb, var(--color-starboard) 55%, transparent);
+  /* The form stands on the bottom edge of the stage and is cut off by it, as if rising from below. */
+  .stage-form {
+    position: absolute;
+    left: 50%;
+    bottom: -19%;
+    /* Sized from the stage's height, so the same part of the form shows at every width. */
+    height: 124%;
+    width: auto;
+    max-width: none;
+    transform: translateX(-50%);
+    user-select: none;
+  }
+
+  /* A soft light under the form, so it does not sit on flat white. */
+  .stage-glow {
+    position: absolute;
+    inset: 22% 8% -30%;
+    background: radial-gradient(closest-side, var(--color-wash), transparent);
+  }
+
+  /* A small card that floats near a picture. Tilt it with a rotate class. */
+  .float-card {
+    position: absolute;
+    border-radius: 1rem;
+    border: 1px solid color-mix(in srgb, var(--color-line) 70%, transparent);
+    background-color: var(--color-surface);
+    box-shadow: var(--shadow-float);
+    animation: float-bob 7s ease-in-out infinite;
+  }
+
+  /* The label over a section heading: leaf green, with one square corner. */
+  .chip-brand {
+    display: inline-flex;
+    align-items: center;
+    height: 1.875rem;
+    padding-inline: 0.875rem;
+    border-radius: 0.75rem 0.75rem 0.75rem 0.125rem;
+    background: linear-gradient(90deg, var(--color-lime), var(--color-brand));
+    color: var(--color-ink);
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+
+  /* The loading mark: the form seen from above, turning slowly. */
+  .spiral-turn {
+    animation: spiral-turn 16s linear infinite;
   }
 }
 
-@keyframes porthole-turn {
+@keyframes float-bob {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -6px;
+  }
+}
+
+@keyframes spiral-turn {
   to {
     transform: rotate(1turn);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* The ring stays as a still arc; the label beside it says what is happening. */
-  .porthole-frame::before {
+  .float-card,
+  .spiral-turn {
     animation: none;
   }
 }

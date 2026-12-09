@@ -36,16 +36,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={toast.id}
             className={cn(
-              "panel panel-glass flex items-start justify-between gap-3 px-4 py-3",
-              toast.tone === "ok" && "border-starboard/60",
-              toast.tone === "refused" && "border-port/60",
+              "panel panel-float flex items-start justify-between gap-3 px-4 py-3",
+              toast.tone === "ok" && "border-ok/50",
+              toast.tone === "refused" && "border-danger/50",
             )}
           >
             <p>{toast.message}</p>
             <button
               type="button"
               onClick={() => dismiss(toast.id)}
-              className="grid size-6 shrink-0 place-items-center rounded-control text-mist hover:text-foam"
+              className="grid size-6 shrink-0 place-items-center rounded-control text-muted hover:text-ink"
             >
               <span aria-hidden>×</span>
               <span className="sr-only">Dismiss</span>

@@ -10,7 +10,7 @@ describe("LoadingState", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading your titles");
   });
 
-  it("draws the visual it is given in place of the default ship", () => {
+  it("draws the visual it is given in place of the default ring", () => {
     render(<LoadingState label="Loading" visual={<span data-testid="scene" />} />);
     expect(screen.getByTestId("scene")).toBeInTheDocument();
   });

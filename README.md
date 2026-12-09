@@ -169,7 +169,7 @@ Everything runs on test networks. The deposit token (tUSD-D) is a test token wit
 | Part | Technology |
 | --- | --- |
 | Cardano smart contracts | Aiken (Plutus V3) |
-| Cardano transactions | Mesh SDK and Blockfrost, on the Preprod test network |
+| Cardano transactions | Mesh SDK and Koios, on the Preprod test network |
 | Importer wallet | Lace or Eternl (CIP-30) |
 | Midnight smart contract | Compact, Midnight.js and a local proof server |
 | Web app | Next.js, TypeScript, Tailwind |

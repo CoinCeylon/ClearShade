@@ -9,9 +9,19 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "keys:generate": "tsx src/keys.ts",
+    "cardano:balances": "tsx src/cardano-balances.ts",
+    "deploy:cardano": "tsx src/deploy-cardano.ts",
+    "registry:update": "tsx src/registry-update.ts"
   },
   "devDependencies": {
-    "@types/node": "22.20.7"
+    "@types/node": "22.20.7",
+    "tsx": "4.23.15"
+  },
+  "dependencies": {
+    "@clearshade/cardano": "workspace:*",
+    "@meshsdk/core": "1.9.2",
+    "zod": "4.6.7"
   }
 }

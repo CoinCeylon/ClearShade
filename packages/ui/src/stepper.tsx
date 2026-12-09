@@ -13,10 +13,10 @@ export type Step = {
 };
 
 const marker: Record<StepStatus, string> = {
-  done: "border-starboard bg-starboard text-abyss",
-  current: "border-accent text-accent",
-  upcoming: "border-swell text-mist",
-  failed: "border-port bg-port text-abyss",
+  done: "border-ok bg-ok text-canvas",
+  current: "border-accent bg-accent text-accent-ink",
+  upcoming: "border-line bg-wash text-muted",
+  failed: "border-danger bg-danger text-canvas",
 };
 
 const statusWord: Record<StepStatus, string> = {
@@ -44,7 +44,7 @@ export function Stepper({ steps, label, className }: { steps: Step[]; label: str
               aria-hidden
               className={cn(
                 "absolute top-8 bottom-0 left-[calc(1rem-0.5px)] w-px",
-                step.status === "done" ? "bg-starboard/60" : "bg-swell/60",
+                step.status === "done" ? "bg-ok/60" : "bg-line",
               )}
             />
           ) : null}
@@ -59,11 +59,11 @@ export function Stepper({ steps, label, className }: { steps: Step[]; label: str
             {step.status === "done" ? "✓" : step.status === "failed" ? "!" : index + 1}
           </span>
           <div className="pt-1">
-            <p className={cn("font-medium", step.status === "upcoming" ? "text-mist" : "text-foam")}>
+            <p className={cn("font-medium", step.status === "upcoming" ? "text-muted" : "text-ink")}>
               {step.label}
               <span className="sr-only">: {statusWord[step.status]}</span>
             </p>
-            {step.detail ? <div className="mt-0.5 text-sm text-mist">{step.detail}</div> : null}
+            {step.detail ? <div className="mt-0.5 text-sm text-muted">{step.detail}</div> : null}
           </div>
         </li>
       ))}

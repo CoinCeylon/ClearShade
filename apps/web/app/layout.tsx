@@ -11,7 +11,7 @@ export const metadata: Metadata = {
     "Trade titles on Cardano, with each bank's lending kept private on Midnight. Test networks only.",
 };
 
-export const viewport: Viewport = { themeColor: "#04121f", colorScheme: "dark" };
+export const viewport: Viewport = { themeColor: "#ffffff", colorScheme: "light" };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   // Reading the request makes every page render per request, which the per-request CSP nonce

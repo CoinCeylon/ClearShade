@@ -30,21 +30,21 @@ export function DemoBar({ session }: { session: Session }) {
   const [resetOffered, setResetOffered] = useState(true);
 
   return (
-    <aside aria-label="Demo mode" className="border-b border-accent/40 bg-hull text-sm">
+    <aside aria-label="Demo mode" className="border-b border-line bg-wash text-sm">
       <div className="mx-auto flex w-full max-w-[90rem] flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2 sm:px-8">
         <p className="mr-auto">
-          <strong className="font-semibold text-accent">Demo mode:</strong> test networks only.
+          <strong className="font-semibold text-ink">Demo mode:</strong> test networks only.
           {config.standIn ? " Sign-in is a local stand-in until the platform API is connected." : ""}
         </p>
 
         {demoUsers.data?.length ? (
-          <div className="flex items-center gap-2">
-            <label htmlFor={`${id}-role`} className="text-mist">
+          <div className="flex max-w-full min-w-0 items-center gap-2">
+            <label htmlFor={`${id}-role`} className="shrink-0 whitespace-nowrap text-muted">
               View as
             </label>
             <Select
               id={`${id}-role`}
-              className="h-8 w-auto text-sm"
+              className="h-8 w-auto max-w-full min-w-0 rounded-full text-sm"
               value={session.user.id}
               disabled={demoSignIn.isPending}
               onChange={(event) => {

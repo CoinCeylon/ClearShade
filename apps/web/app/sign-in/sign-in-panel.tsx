@@ -55,7 +55,7 @@ export function SignInPanel() {
       <form
         noValidate
         aria-labelledby={`${id}-title`}
-        className="panel panel-glass grid gap-4 p-5 sm:p-6"
+        className="panel grid gap-4 p-6 sm:p-7"
         onSubmit={(event) => {
           demoSignIn.reset();
           void form.handleSubmit((values) => signIn.mutate(values))(event);
@@ -69,8 +69,8 @@ export function SignInPanel() {
           <Notice role="alert" tone="refused">
             <p>{failure.message}</p>
             {failure.requestId ? (
-              <p className="type-figures mt-1 text-sm text-mist">
-                Request ID: <span className="select-all text-foam">{failure.requestId}</span>
+              <p className="type-figures mt-1 text-sm text-muted">
+                Request ID: <span className="select-all text-ink">{failure.requestId}</span>
               </p>
             ) : null}
           </Notice>
@@ -113,10 +113,10 @@ export function SignInPanel() {
       ) : demoUsers.data?.length ? (
         <section aria-labelledby={`${id}-demo`} className="grid gap-3">
           <div>
-            <h2 id={`${id}-demo`} className="type-title text-xl">
-              Or step aboard as a demo user
+            <h2 id={`${id}-demo`} className="type-title text-lg">
+              Or continue as a demo user
             </h2>
-            <p className="text-sm text-mist">Fictional companies on test networks. No password needed.</p>
+            <p className="text-sm text-muted">Fictional companies on test networks. No password needed.</p>
           </div>
           <ul className="grid gap-2 sm:grid-cols-2">
             {demoUsers.data.map((user) => (
@@ -129,10 +129,10 @@ export function SignInPanel() {
                     signIn.reset();
                     demoSignIn.mutate(user.id);
                   }}
-                  className="panel panel-glass grid w-full gap-0.5 px-4 py-3 text-left transition-colors hover:border-accent/70 disabled:cursor-not-allowed disabled:opacity-55"
+                  className="grid w-full gap-0.5 rounded-control border border-line bg-surface px-4 py-3 text-left transition-colors hover:border-ink/70 hover:bg-wash disabled:cursor-not-allowed disabled:opacity-55"
                 >
-                  <span className="type-title text-lg text-foam">{PORTALS[user.role].title}</span>
-                  <span className="truncate text-sm text-mist">{user.organisation}</span>
+                  <span className="font-medium text-ink">{PORTALS[user.role].title}</span>
+                  <span className="truncate text-sm text-muted">{user.organisation}</span>
                 </button>
               </li>
             ))}

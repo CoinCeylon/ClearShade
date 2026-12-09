@@ -5,17 +5,30 @@ import { cn } from "./cn.js";
 /* Controls that need no browser state. They render on the server and in the bank console alike. */
 
 const buttonVariants = {
-  primary: "bg-accent text-accent-ink hover:brightness-110 active:brightness-95 font-semibold",
-  secondary: "border border-swell bg-deck/60 text-foam hover:bg-deck hover:border-mist/60",
-  ghost: "text-mist hover:text-foam hover:bg-deck/70",
-  danger: "border border-port/70 text-port hover:bg-port/10",
+  primary: "bg-accent text-accent-ink shadow-card hover:opacity-85 active:opacity-95",
+  secondary: "border border-ink/80 bg-surface text-ink hover:bg-wash",
+  ghost: "text-muted hover:text-ink hover:bg-wash",
+  danger: "border border-danger/70 bg-surface text-danger hover:bg-danger/8",
 } as const;
 
 const buttonSizes = {
-  sm: "h-8 px-3 text-sm",
-  md: "h-10 px-4 text-[0.9375rem]",
-  lg: "h-12 px-6 text-base",
+  sm: "h-8 px-3.5 text-sm",
+  md: "h-10 px-5 text-[0.9375rem]",
+  lg: "h-12 px-7 text-base",
 } as const;
+
+const buttonBase =
+  "inline-flex min-w-6 items-center justify-center gap-2 rounded-full font-medium whitespace-nowrap " +
+  "transition-[background-color,border-color,opacity,color] duration-150";
+
+/** The look of a button, for a link that should read as one: `<Link className={buttonClass()}>`. */
+export function buttonClass(
+  variant: keyof typeof buttonVariants = "primary",
+  size: keyof typeof buttonSizes = "md",
+  className?: string,
+): string {
+  return cn(buttonBase, buttonVariants[variant], buttonSizes[size], className);
+}
 
 export type ButtonProps = ComponentProps<"button"> & {
   variant?: keyof typeof buttonVariants;
@@ -39,14 +52,7 @@ export function Button({
       type={type}
       disabled={disabled ?? busy}
       aria-busy={busy || undefined}
-      className={cn(
-        "inline-flex min-w-6 items-center justify-center gap-2 rounded-control whitespace-nowrap",
-        "transition-[background-color,border-color,filter,color] duration-150",
-        "disabled:cursor-not-allowed disabled:opacity-55",
-        buttonVariants[variant],
-        buttonSizes[size],
-        className,
-      )}
+      className={buttonClass(variant, size, cn("disabled:cursor-not-allowed disabled:opacity-55", className))}
       {...props}
     >
       {busy ? <BusyDots /> : null}
@@ -66,11 +72,11 @@ function BusyDots() {
 }
 
 const fieldBase =
-  "w-full rounded-control border border-swell bg-abyss/70 px-3 text-foam placeholder:text-mist/70 " +
-  "transition-colors hover:border-mist/60 aria-invalid:border-port disabled:cursor-not-allowed disabled:opacity-55";
+  "w-full rounded-control border border-line bg-surface px-3.5 text-ink placeholder:text-muted " +
+  "transition-colors hover:border-muted/70 aria-invalid:border-danger disabled:cursor-not-allowed disabled:opacity-55";
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
-  return <input className={cn(fieldBase, "h-10", className)} {...props} />;
+  return <input className={cn(fieldBase, "h-11", className)} {...props} />;
 }
 
 export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
@@ -80,7 +86,7 @@ export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
 /** A native select: it works with the keyboard and screen readers everywhere and needs no inline styles. */
 export function Select({ className, children, ...props }: ComponentProps<"select">) {
   return (
-    <select className={cn(fieldBase, "h-10 appearance-auto pr-8", className)} {...props}>
+    <select className={cn(fieldBase, "h-11 appearance-auto pr-8", className)} {...props}>
       {children}
     </select>
   );
@@ -97,7 +103,7 @@ export function Checkbox({ className, ...props }: Omit<ComponentProps<"input">, 
 }
 
 export function Label({ className, ...props }: ComponentProps<"label">) {
-  return <label className={cn("block text-sm font-medium text-mist", className)} {...props} />;
+  return <label className={cn("block text-sm font-medium text-ink", className)} {...props} />;
 }
 
 /** One labelled field with its help or error text wired up for screen readers. */
@@ -119,11 +125,11 @@ export function Field({
       <Label htmlFor={id}>{label}</Label>
       {children}
       {error ? (
-        <p id={`${id}-error`} className="text-sm text-port">
+        <p id={`${id}-error`} className="text-sm text-danger">
           {error}
         </p>
       ) : hint ? (
-        <p id={`${id}-hint`} className="text-sm text-mist">
+        <p id={`${id}-hint`} className="text-sm text-muted">
           {hint}
         </p>
       ) : null}
@@ -132,13 +138,13 @@ export function Field({
 }
 
 const badgeTones = {
-  neutral: "border-swell text-mist",
-  accent: "border-accent/60 text-accent",
-  ok: "border-starboard/60 text-starboard",
-  refused: "border-port/60 text-port",
-  cardano: "border-cardano/60 text-cardano",
-  midnight: "border-midnight/60 text-midnight",
-  offchain: "border-offchain/50 text-offchain",
+  neutral: "border-line bg-wash text-muted",
+  accent: "border-accent/25 bg-accent/6 text-accent",
+  ok: "border-ok/30 bg-ok/8 text-ok",
+  refused: "border-danger/30 bg-danger/8 text-danger",
+  cardano: "border-cardano/25 bg-cardano/6 text-cardano",
+  midnight: "border-midnight/25 bg-midnight/6 text-midnight",
+  offchain: "border-offchain/25 bg-offchain/6 text-offchain",
 } as const;
 
 export type BadgeTone = keyof typeof badgeTones;
@@ -151,7 +157,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex h-6 items-center gap-1.5 rounded-full border bg-abyss/50 px-2.5 text-[0.8125rem] font-medium",
+        "inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-[0.8125rem] font-medium",
         badgeTones[tone],
         className,
       )}
@@ -161,9 +167,9 @@ export function Badge({
 }
 
 const noticeTones = {
-  neutral: "border-swell/70 text-foam",
-  ok: "border-starboard/60 text-foam",
-  refused: "border-port/60 text-foam",
+  neutral: "border-line bg-wash text-ink",
+  ok: "border-ok/35 bg-ok/8 text-ink",
+  refused: "border-danger/35 bg-danger/8 text-ink",
 } as const;
 
 /**
@@ -177,22 +183,18 @@ export function Notice({
 }: ComponentProps<"div"> & { tone?: keyof typeof noticeTones }) {
   return (
     <div
-      className={cn(
-        "rounded-control border bg-abyss/60 px-3.5 py-2.5 text-[0.9375rem]",
-        noticeTones[tone],
-        className,
-      )}
+      className={cn("rounded-control border px-3.5 py-2.5 text-[0.9375rem]", noticeTones[tone], className)}
       {...props}
     />
   );
 }
 
 export function Card({ className, ...props }: ComponentProps<"section">) {
-  return <section className={cn("panel p-5", className)} {...props} />;
+  return <section className={cn("panel p-6", className)} {...props} />;
 }
 
 export function CardTitle({ className, ...props }: ComponentProps<"h2">) {
-  return <h2 className={cn("type-title text-xl text-foam", className)} {...props} />;
+  return <h2 className={cn("type-title text-xl text-ink", className)} {...props} />;
 }
 
 export function Skeleton({ className, ...props }: ComponentProps<"div">) {
@@ -214,12 +216,12 @@ export function Th({ className, ...props }: ComponentProps<"th">) {
   return (
     <th
       scope="col"
-      className={cn("border-b border-swell/60 px-4 py-3 text-sm font-medium text-mist", className)}
+      className={cn("border-b border-line bg-wash/60 px-4 py-3 text-sm font-medium text-muted", className)}
       {...props}
     />
   );
 }
 
 export function Td({ className, ...props }: ComponentProps<"td">) {
-  return <td className={cn("border-b border-swell/25 px-4 py-3 text-foam", className)} {...props} />;
+  return <td className={cn("border-b border-line/60 px-4 py-3 text-ink", className)} {...props} />;
 }

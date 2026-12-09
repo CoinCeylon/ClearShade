@@ -12,11 +12,6 @@ vi.mock("next/navigation", () => ({
   useRouter: () => router,
   usePathname: () => pathname,
 }));
-// The 3D sea needs WebGL, which jsdom does not have. The shell is what is under test here.
-vi.mock("@/components/sea", () => ({
-  Sea: () => null,
-  PortholeLoading: ({ label }: { label: string }) => <p role="status">{label}</p>,
-}));
 
 const session = (role: string, demoMode: boolean) => ({
   user: { id: `demo-${role}`, name: "Ayesha Fernando", email: "ayesha@ceylon-leaf.example" },
@@ -47,7 +42,7 @@ describe("portal shell", () => {
   it("shows a loading state while the session is being checked", () => {
     stubApi({ "GET /v1/auth/session": json(200, session("exporter", false)) });
     renderShell();
-    expect(screen.getByText("Checking your session")).toHaveAttribute("role", "status");
+    expect(screen.getByText("Checking your session").closest("[role=status]")).not.toBeNull();
     expect(screen.queryByText("Page content")).toBeNull();
   });
 

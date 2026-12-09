@@ -16,7 +16,7 @@
   "dependencies": {
     "@clearshade/shared": "workspace:*",
     "@clearshade/ui": "workspace:*",
-    "@fontsource-variable/saira": "5.3.1",
+    "@fontsource-variable/instrument-sans": "5.3.1",
     "@hookform/resolvers": "7.0.12",
     "@tanstack/react-query": "5.108.7",
     "get-nonce": "1.0.1",

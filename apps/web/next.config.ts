@@ -28,6 +28,14 @@ const config: NextConfig = {
   // The repository's rules for agents are the team's to write, so that is switched off.
   agentRules: false,
   experimental: { agentUpgrade: false },
+  // The pictures in public/art carry a version in their names, so a browser may keep them for good.
+  headers: () =>
+    Promise.resolve([
+      {
+        source: "/art/:file*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+    ]),
 };
 
 export default config;

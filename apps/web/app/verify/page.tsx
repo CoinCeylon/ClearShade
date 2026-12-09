@@ -1,39 +1,32 @@
-import { PrivacyLabel } from "@clearshade/ui";
+import { Notice, PrivacyLabel } from "@clearshade/ui";
 import type { Metadata } from "next";
-import Link from "next/link";
 
-import { cornerLink, SeaPage } from "@/components/sea-page";
-import { Wordmark } from "@/components/wordmark";
+import { SiteHeader } from "@/components/site-header";
+import { SpiralTop } from "@/components/spiral";
 
 export const metadata: Metadata = { title: "Verify a title" };
 
 /** Public page, no sign-in. A placeholder until the verify logic (#18) replaces the body. */
 export default function VerifyPage() {
   return (
-    <SeaPage
-      header={
-        <>
-          <Link href="/" className="rounded-control" aria-label="ClearShade, home">
-            <Wordmark />
-          </Link>
-          <Link href="/sign-in" className={cornerLink}>
-            Sign in
-          </Link>
-        </>
-      }
-    >
-      <div className="grid justify-items-start gap-4">
-        <h1 className="type-hull text-[clamp(2.75rem,6.5vw,4.5rem)]">Verify a title</h1>
-        <p className="max-w-[46ch] text-[1.0625rem] text-mist">
-          Anyone will be able to check a title here without an account: who issued it, whether it is pledged,
-          and whether a PDF matches it. The page reads the Cardano test network straight from your browser,
-          and a PDF you check never leaves your device.
-        </p>
-        <PrivacyLabel kind="public-cardano" />
-        <p className="panel panel-glass max-w-[46ch] px-4 py-3 text-foam">
-          This check is being built and is not available yet.
-        </p>
-      </div>
-    </SeaPage>
+    <div className="flex min-h-dvh flex-col">
+      <SiteHeader current="verify" />
+
+      <main className="mx-auto w-full max-w-[82rem] flex-1 px-5 pt-4 pb-12 sm:px-10">
+        <div className="tile relative grid min-h-[30rem] content-center overflow-hidden px-6 py-14 sm:px-14">
+          <SpiralTop className="absolute top-1/2 -right-56 w-[44rem] -translate-y-1/2 max-lg:hidden" />
+          <div className="relative grid max-w-[36rem] justify-items-start gap-5">
+            <PrivacyLabel kind="public-cardano" />
+            <h1 className="type-display text-[clamp(2.5rem,6vw,4.25rem)]">Verify a title</h1>
+            <p className="text-[1.0625rem] text-muted">
+              Anyone will be able to check a title here without an account: who issued it, whether it is
+              pledged, and whether a PDF matches it. The page reads the Cardano test network straight from
+              your browser, and a PDF you check never leaves your device.
+            </p>
+            <Notice className="bg-surface">This check is being built and is not available yet.</Notice>
+          </div>
+        </div>
+      </main>
+    </div>
   );
 }

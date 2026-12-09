@@ -13,7 +13,8 @@
     "keys:generate": "tsx src/keys.ts",
     "cardano:balances": "tsx src/cardano-balances.ts",
     "deploy:cardano": "tsx src/deploy-cardano.ts",
-    "registry:update": "tsx src/registry-update.ts"
+    "registry:update": "tsx src/registry-update.ts",
+    "cardano:send": "tsx src/cardano-send.ts"
   },
   "devDependencies": {
     "@types/node": "22.20.7",

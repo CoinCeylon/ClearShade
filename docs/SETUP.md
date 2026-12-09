@@ -107,6 +107,10 @@ The chain is reached through Koios (`https://preprod.koios.rest/api/v1`), which 
    ```
    It writes `.keys/preprod/<role>.json` for `deployer`, `fee-sponsor`, `admin-1`, `admin-2`, `admin-3`, `carrier` and `bank-c-member`, and prints each address and key hash. Running it again keeps existing files. The `carrier` key is temporary until custody (#16) generates its own; swap it in with a registry update and delete the file. The importer is never generated here: they use Lace or Eternl with their own Preprod wallet.
 2. **Fund the deployer and the fee sponsor** from the Cardano Preprod faucet (https://docs.cardano.org/cardano-testnets/tools/faucet), one request per address; the faucet limits how often you may ask. Other roles need no ADA: the sponsor pays their fees. The deploy locks roughly 15 to 80 tADA per reference script, plus fees.
+   The faucet limits requests and its network dropdown may default to Preview, whose addresses look the same as Preprod ones. If only one role got tADA, move some to the other:
+   ```powershell
+   corepack pnpm cardano:send --network preprod --from fee-sponsor --to deployer --ada 1000
+   ```
 3. **Check the balances:**
    ```powershell
    corepack pnpm cardano:balances

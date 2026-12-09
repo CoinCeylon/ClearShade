@@ -888,6 +888,8 @@ Checked against the npm registry, GitHub releases and Docker Hub on 9 December 2
 | 9 Dec 2026 | Bank console served by each bank node | Bank console inside the platform web app |
 | 9 Dec 2026 | Bank nodes poll an event feed; webhooks are a stretch goal | Webhooks as the main channel |
 | 9 Dec 2026 | Shipment key computed with HMAC-SHA-256 in the bank node; the circuit sees only the key | Key hashed inside the circuit |
+| 9 Dec 2026 | Licence: Apache 2.0, as in the workshop slides (team decision) | MIT, mentioned in a Project Catalyst proposal |
+| 9 Dec 2026 | Build in the private repository `JaninduRSD/BlockChainHack`; push the full history to the submission repository `CoinCeylon/ClearShade` before the deadline | Building in the public team repository or a public fork from day one |
 
 ---
 
@@ -900,8 +902,7 @@ Checked against the npm registry, GitHub releases and Docker Hub on 9 December 2
 | That Midnight Preview stays stable through 14 December (it was relaunched on 7 November); if not, demo on the local network and show a recorded Preview run | Midnight workstream | Daily |
 | Whether shielded DUST fee payment hides the paying bank's wallet; if not, whether one consortium fee wallet can pay DUST for every bank's transactions | Midnight workstream | Thu 10 Dec |
 | That Koios's public API accepts browser requests (CORS) for the verify page; otherwise a read-only proxy that only forwards chain queries | Experience workstream | Wed 9 Dec |
-| Which licence the organisers expect: the workshop slides say Apache 2.0, but a Project Catalyst proposal for UniHack 2026 mentions MIT | Pitch | Wed 9 Dec |
 | Sri Lanka's legal position on electronic transferable records (Electronic Transactions Act and MLETR) | Pitch | Sat 12 Dec |
 | Two or three interviews (trade-finance banker, freight forwarder, exporter) to test pricing assumptions | Pitch | Sat 12 Dec |
 
-**Resolved on 9 December:** the Midnight network (Preview), tool versions ([§15.1](#151-pinned-versions)), the Compact standard-library names (`persistentHash`, `persistentCommit`, `MerkleTree`, `merkleTreePathRoot`, `Map`), and block time in circuits (`blockTimeLt`, `blockTimeGte`). There is still no usable Cardano–Midnight bridge: the node's bridge module ships switched off, so the saga in [§7](#7-cross-chain-protocol) stands.
+**Resolved on 9 December:** the licence (Apache 2.0), the submission repository (`CoinCeylon/ClearShade`, see §16) and the organisers' questions on repository, visibility, video and submission, the Midnight network (Preview), tool versions ([§15.1](#151-pinned-versions)), the Compact standard-library names (`persistentHash`, `persistentCommit`, `MerkleTree`, `merkleTreePathRoot`, `Map`), and block time in circuits (`blockTimeLt`, `blockTimeGte`). There is still no usable Cardano–Midnight bridge: the node's bridge module ships switched off, so the saga in [§7](#7-cross-chain-protocol) stands.

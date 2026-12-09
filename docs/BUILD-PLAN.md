@@ -50,7 +50,8 @@ Shared first task for everyone (Wed morning, about 2 hours): scaffold the monore
 - [ ] `infra/docker-compose.yml`: PostgreSQL, proof server `9.0.2`, local Midnight network
 - [ ] `packages/shared`: zod schemas, hashing helpers, bill-number normalisation and shipment-key HMAC (with tests)
 - [ ] Pin every version listed in DESIGN.md §15.1
-- [ ] Confirm the licence and the repository the organisers expect (DESIGN.md §17)
+- [x] Licence decided: Apache 2.0. Submission repository: `CoinCeylon/ClearShade`; we build in the private `JaninduRSD/BlockChainHack` (DESIGN.md §16)
+- [x] Organisers' questions answered (repository, visibility, video, submission)
 
 **W1 Cardano**
 - [ ] Aiken 1.1.24 project with stdlib 4.0.0; shared types (`TitleDatum` with `bl_commitment`, `Pledge` with `enforceable_after`, `SaleTerms` with `Settlement`, `RegistryDatum` with carrier codes)
@@ -143,7 +144,7 @@ Shared first task for everyone (Wed morning, about 2 hours): scaffold the monore
 - [ ] Rehearse the demo script (section 5) three times
 - [ ] Record the 2–4 minute demo video, plus a full-length backup recording
 - [ ] Final README pass; tag `v1.0.0`
-- [ ] Confirm the repository is public, carries the agreed licence, and is free of secrets (run the secret scan once more)
+- [ ] Push the full history to `CoinCeylon/ClearShade` (issue #56), then confirm it is public, carries the Apache 2.0 licence, and is free of secrets (run the secret scan once more)
 - [ ] **Submit by 20:00**
 
 ### Monday 14 December
@@ -213,7 +214,7 @@ Shared first task for everyone (Wed morning, about 2 hours): scaffold the monore
 From the UniHack 2026 rules and the workshop guidance:
 
 - [ ] Uses Cardano and Midnight in a meaningful way (hybrid apps are favoured)
-- [ ] Public GitHub repository with the licence the organisers require. The workshop slides say Apache 2.0, while a Catalyst proposal mentions MIT. Also confirm which repository they expect: the team repository under CoinCeylon, or the fork
+- [ ] Public submission repository `CoinCeylon/ClearShade` with the Apache 2.0 licence and the full commit history pushed from `JaninduRSD/BlockChainHack` (merge, never squash)
 - [ ] Basic documentation: README, setup guide, design, adoption brief
 - [ ] Short video demo, 2–4 minutes
 - [ ] Documentation or demo explains who the product is for, how it is sustained, and where blockchain and privacy add value

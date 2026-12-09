@@ -26,6 +26,15 @@ const Env = z.object({
   NEXT_PUBLIC_MIDNIGHT_TX_URL_TEMPLATE: txTemplate.default(
     "https://preview.midnightexplorer.com/transactions/{hash}",
   ),
+  /**
+   * The AI checker's Ed25519 public key, 32 bytes in hexadecimal, shown on the verify page so anyone
+   * can check a report's signature (published by #42). A public key: safe to ship. Unset means the
+   * key is not shown.
+   */
+  NEXT_PUBLIC_CHECKER_PUBLIC_KEY: z
+    .string()
+    .regex(/^[0-9a-fA-F]{64}$/, "must be 64 hexadecimal characters")
+    .optional(),
 });
 
 export type PublicConfig = {
@@ -35,6 +44,8 @@ export type PublicConfig = {
   appUrl: string;
   cardanoTxUrl: (hash: string) => string;
   midnightTxUrl: (hash: string) => string;
+  /** The AI checker's public key in lower-case hexadecimal, or null when it is not published yet. */
+  checkerPublicKey: string | null;
 };
 
 export function parsePublicConfig(env: Record<string, string | undefined>): PublicConfig {
@@ -60,6 +71,7 @@ export function parsePublicConfig(env: Record<string, string | undefined>): Publ
       value.NEXT_PUBLIC_CARDANO_TX_URL_TEMPLATE.replace("{hash}", encodeURIComponent(hash)),
     midnightTxUrl: (hash) =>
       value.NEXT_PUBLIC_MIDNIGHT_TX_URL_TEMPLATE.replace("{hash}", encodeURIComponent(hash)),
+    checkerPublicKey: value.NEXT_PUBLIC_CHECKER_PUBLIC_KEY?.toLowerCase() ?? null,
   };
 }
 
@@ -70,4 +82,5 @@ export const config = parsePublicConfig({
   NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
   NEXT_PUBLIC_CARDANO_TX_URL_TEMPLATE: process.env.NEXT_PUBLIC_CARDANO_TX_URL_TEMPLATE,
   NEXT_PUBLIC_MIDNIGHT_TX_URL_TEMPLATE: process.env.NEXT_PUBLIC_MIDNIGHT_TX_URL_TEMPLATE,
+  NEXT_PUBLIC_CHECKER_PUBLIC_KEY: process.env.NEXT_PUBLIC_CHECKER_PUBLIC_KEY,
 });

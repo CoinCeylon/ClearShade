@@ -79,16 +79,43 @@ export function RefreshButton({ busy, onRefresh }: { busy: boolean; onRefresh: (
   );
 }
 
+/** Why a chain read failed, in words. */
+export function chainFailureMessage(error: unknown): string {
+  const reason = error instanceof ChainError ? error.reason : "unreachable";
+  return reason === "rate-limited"
+    ? "Too many chain requests just now. Wait a minute, then try again."
+    : reason === "bad-response"
+      ? "Cardano answered, but the answer could not be read. Try again in a moment."
+      : "Could not reach Cardano. Try again in a moment.";
+}
+
 /** A chain read that failed. Nothing is shown from the platform instead: there is no fallback. */
 export function ChainReadFailed({ error, onRetry }: { error: unknown; onRetry: () => void }) {
-  const reason = error instanceof ChainError ? error.reason : "unreachable";
-  const message =
-    reason === "rate-limited"
-      ? "Too many chain requests just now. Wait a minute, then try again."
-      : reason === "bad-response"
-        ? "Cardano answered, but the answer could not be read. Try again in a moment."
-        : "Could not reach Cardano. Try again in a moment.";
-  return <ErrorState title="The chain could not be read" message={message} onRetry={onRetry} />;
+  return (
+    <ErrorState title="The chain could not be read" message={chainFailureMessage(error)} onRetry={onRetry} />
+  );
+}
+
+/** A date and time as the chain records it, in UTC so every reader sees the same words. */
+const dateTime = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "UTC",
+});
+export const when = (milliseconds: number) => `${dateTime.format(milliseconds)} UTC`;
+
+/** A link to one transaction on the block explorer. The explorer is told nothing about this page. */
+export function ExplorerLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="rounded-sm font-medium text-ink underline underline-offset-4"
+    >
+      {children}
+    </a>
+  );
 }
 
 /** Retry once, and only when the chain was unreachable: a limit or a bad answer will not improve. */

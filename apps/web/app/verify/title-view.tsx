@@ -12,25 +12,34 @@ import type { TitleStatus } from "@/lib/chain/title-datum";
 import {
   ChainReadFailed,
   ChainSourceNote,
+  ExplorerLink,
   Fact,
   Hex,
   Note,
   RawDatumDetails,
   RefreshButton,
   retryChainRead,
+  when,
 } from "./chain-parts";
+import { CheckerKey } from "./checker-key";
+import { PdfCheck } from "./pdf-check";
+import { TitleHistory, useTitleHistory } from "./title-history";
 
 type OkTitle = Extract<TitleRead, { state: "ok" }>;
 
-const dateTime = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "UTC",
-});
-const when = (milliseconds: number) => `${dateTime.format(milliseconds)} UTC`;
-
-/** One title, read from Cardano. Takes no facts from the platform, and has no fallback to it. */
-export function TitleView({ titleId }: { titleId: string }) {
+/**
+ * One title, read from Cardano. Takes no facts from the platform, and has no fallback to it.
+ * `docSalt` comes from a bill's QR link and fills in the document check.
+ */
+export function TitleView({
+  titleId,
+  docSalt = null,
+  docSaltInvalid = false,
+}: {
+  titleId: string;
+  docSalt?: string | null;
+  docSaltInvalid?: boolean;
+}) {
   const query = useQuery({
     queryKey: ["chain", "title", titleId],
     queryFn: ({ signal }) => readTitle(titleId, signal),
@@ -54,16 +63,7 @@ export function TitleView({ titleId }: { titleId: string }) {
         </Message>
       );
     case "not-found":
-      return (
-        <Message
-          title="No live title with this ID"
-          source={source}
-          busy={query.isFetching}
-          onRefresh={refresh}
-        >
-          No live title with this ID. It may never have been issued, or it was surrendered and retired.
-        </Message>
-      );
+      return <NoLiveTitle titleId={titleId} source={source} busy={query.isFetching} onRefresh={refresh} />;
     case "rejected":
       return (
         <ErrorState
@@ -77,23 +77,114 @@ export function TitleView({ titleId }: { titleId: string }) {
           }
         />
       );
-    case "ok":
-      return (
-        <TitleSummaryCard
-          titleId={titleId}
-          title={title}
-          registry={registry}
-          source={source}
-          busy={query.isFetching}
-          onRefresh={refresh}
+    case "ok": {
+      const history = <TitleHistory key="history" titleId={titleId} />;
+      const check = (
+        <PdfCheck
+          key="check"
+          docCommitment={title.datum.docCommitment}
+          initialSalt={docSalt}
+          saltInvalid={docSaltInvalid}
         />
       );
+      return (
+        <>
+          <TitleSummaryCard
+            titleId={titleId}
+            title={title}
+            registry={registry}
+            source={source}
+            busy={query.isFetching}
+            onRefresh={refresh}
+          />
+          {/* Someone who scanned a bill's QR code came to check the document, so that comes first. */}
+          {docSalt ? [check, history] : [history, check]}
+        </>
+      );
+    }
   }
+}
+
+/**
+ * No unspent output holds the title's token. Its history says which case this is: never issued,
+ * or issued and since surrendered to the carrier, which retires it.
+ */
+function NoLiveTitle({
+  titleId,
+  source,
+  busy,
+  onRefresh,
+}: {
+  titleId: string;
+  source: ChainSource | null;
+  busy: boolean;
+  onRefresh: () => void;
+}) {
+  const history = useTitleHistory(titleId, true);
+  const refresh = () => {
+    onRefresh();
+    history.refresh();
+  };
+
+  if (history.pending) return <TitleSkeleton />;
+  if (history.index.isError) return <ChainReadFailed error={history.index.error} onRetry={refresh} />;
+
+  if (history.count === 0 || history.count === undefined)
+    return (
+      <Message title="No title with this ID" source={source} busy={busy} onRefresh={refresh}>
+        No title with this ID has been issued on Cardano Preprod. Check it against the ID on the title&rsquo;s
+        page or in the bill&rsquo;s QR code.
+      </Message>
+    );
+
+  const { latest } = history;
+  return (
+    <>
+      {latest?.kind === "surrendered" ? (
+        <section
+          aria-labelledby="title-heading"
+          className="panel grid grid-cols-[minmax(0,1fr)] gap-5 p-6 sm:p-8"
+        >
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h2 id="title-heading" className="type-title text-2xl">
+              Title
+            </h2>
+            <Badge>Retired</Badge>
+            <div className="ml-auto">
+              <RefreshButton busy={busy} onRefresh={refresh} />
+            </div>
+          </div>
+          <div className="grid justify-items-start gap-2">
+            <Hex className="text-[0.9375rem]">{titleId}</Hex>
+            <PrivacyLabel kind="public-cardano" />
+          </div>
+          <p className="max-w-[64ch] text-ink">
+            Retired: surrendered to the carrier on {when(latest.time)}. The title&rsquo;s token was burned in
+            that transaction, so this title can never be pledged, sold or used again.
+          </p>
+          <div className="grid gap-2 border-t border-line/70 pt-4">
+            {source ? <ChainSourceNote source={source} /> : null}
+            <p className="text-sm">
+              <ExplorerLink href={config.cardanoTxUrl(latest.txHash)}>
+                See the surrender transaction on a block explorer
+              </ExplorerLink>
+            </p>
+          </div>
+        </section>
+      ) : (
+        <Message title="No live title with this ID" source={source} busy={busy} onRefresh={refresh}>
+          This ID has a history on Cardano, but no live title holds it now, and its history does not end with
+          a surrender to the carrier. Do not rely on it.
+        </Message>
+      )}
+      <TitleHistory titleId={titleId} eager />
+    </>
+  );
 }
 
 function TitleSkeleton() {
   return (
-    <div role="status" className="panel grid gap-5 p-6 sm:p-8">
+    <div role="status" className="panel grid grid-cols-[minmax(0,1fr)] gap-5 p-6 sm:p-8">
       <span className="sr-only">Reading the title from Cardano</span>
       <Skeleton className="h-8 w-56" />
       <Skeleton className="h-5 w-full max-w-xl" />
@@ -164,7 +255,10 @@ function TitleSummaryCard({
   const terms = status.kind === "Listed" ? status.terms : null;
 
   return (
-    <section aria-labelledby="title-heading" className="panel grid gap-5 p-6 sm:p-8">
+    <section
+      aria-labelledby="title-heading"
+      className="panel grid grid-cols-[minmax(0,1fr)] gap-5 p-6 sm:p-8"
+    >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 id="title-heading" className="type-title text-2xl">
           Title
@@ -224,6 +318,7 @@ function TitleSummaryCard({
             <span className="font-medium text-ink">Not listed</span>
           )}
         </Fact>
+        <CheckerKey reportHash={pledge?.reportHash ?? null} />
       </dl>
 
       <RawDatumDetails datum={datum} output={`${title.txHash}#${title.txIndex}`} />
@@ -231,14 +326,9 @@ function TitleSummaryCard({
       <div className="grid gap-2 border-t border-line/70 pt-4">
         {source ? <ChainSourceNote source={source} /> : null}
         <p className="text-sm">
-          <a
-            href={config.cardanoTxUrl(title.txHash)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-sm font-medium text-ink underline underline-offset-4"
-          >
+          <ExplorerLink href={config.cardanoTxUrl(title.txHash)}>
             See the latest transaction on a block explorer
-          </a>
+          </ExplorerLink>
         </p>
       </div>
     </section>

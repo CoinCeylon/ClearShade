@@ -25,6 +25,11 @@ export function proxy(request: NextRequest): NextResponse {
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("content-security-policy", csp);
   for (const [name, value] of Object.entries(STATIC_SECURITY_HEADERS)) response.headers.set(name, value);
+  // A verify link from a bill's QR code carries the document salt in its query. Links from that
+  // page go to block explorers, so it sends no referrer at all.
+  const { pathname } = request.nextUrl;
+  if (pathname === "/verify" || pathname.startsWith("/verify/"))
+    response.headers.set("Referrer-Policy", "no-referrer");
   return response;
 }
 

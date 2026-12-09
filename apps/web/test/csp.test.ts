@@ -15,9 +15,9 @@ function directive(csp: string, name: string): string[] {
   return found.slice(1);
 }
 
-function run(nodeEnv: "production" | "development") {
+function run(nodeEnv: "production" | "development", path = "/sign-in") {
   vi.stubEnv("NODE_ENV", nodeEnv);
-  const response = proxy(new NextRequest("http://localhost:3000/sign-in"));
+  const response = proxy(new NextRequest(`http://localhost:3000${path}`));
   const csp = response.headers.get("content-security-policy") ?? "";
   return { response, csp };
 }
@@ -73,6 +73,23 @@ describe("security headers from proxy.ts", () => {
     const permissions = response.headers.get("permissions-policy") ?? "";
     for (const feature of ["camera=()", "microphone=()", "geolocation=()"])
       expect(permissions).toContain(feature);
+  });
+});
+
+describe("the verify page's referrer", () => {
+  // A bill's QR link carries the document salt in its query; explorers linked from the page must not see it.
+  it.each(["/verify", `/verify?t=${"71".repeat(32)}&s=${"40".repeat(32)}`, `/verify/${"71".repeat(32)}`])(
+    "sends no referrer from %s",
+    (path) => {
+      expect(run("production", path).response.headers.get("referrer-policy")).toBe("no-referrer");
+    },
+  );
+
+  it("leaves other pages on the site-wide policy", () => {
+    for (const path of ["/", "/sign-in", "/verifying", "/exporter/titles"])
+      expect(run("production", path).response.headers.get("referrer-policy")).toBe(
+        "strict-origin-when-cross-origin",
+      );
   });
 });
 

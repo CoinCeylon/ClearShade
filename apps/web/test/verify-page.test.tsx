@@ -9,7 +9,7 @@ import { TitleView } from "@/app/verify/title-view";
 import type { PublicDeployments } from "@/lib/chain/deployments";
 
 import * as f from "./chain-fixtures";
-import { json, renderApp, seriousViolations, stubApi } from "./helpers";
+import { json, renderApp, seriousViolations, stubApi, stubVisibility } from "./helpers";
 
 const router = { replace: vi.fn(), push: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -25,6 +25,9 @@ vi.mock("@/lib/chain/deployments", () => ({
 beforeEach(() => {
   router.push.mockClear();
   chain.deployments = f.DEPLOYED;
+  // The history below the summary is read only when it comes into view; here it never does.
+  // test/verify-history.test.tsx covers it.
+  stubVisibility();
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -173,14 +176,17 @@ describe("the title view", () => {
     expect(screen.queryByText("No longer in the registry")).not.toBeInTheDocument();
   });
 
-  it("says when no live title has the ID", async () => {
-    show([f.registryUtxo()]);
-    expect(
-      await screen.findByText(
-        "No live title with this ID. It may never have been issued, or it was surrendered and retired.",
-      ),
-    ).toBeInTheDocument();
+  it("says when no title was ever issued with the ID", async () => {
+    const { calls } = show([f.registryUtxo()]);
+    expect(await screen.findByRole("heading", { name: "No title with this ID" })).toBeInTheDocument();
+    expect(screen.getByText(/No title with this ID has been issued on Cardano Preprod/)).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    // The history is what tells "never issued" from "retired", so it is asked for here.
+    expect(calls.map((call) => call.key).sort()).toEqual([
+      "GET /api/chain/asset_txs",
+      "GET /api/chain/tip",
+      "POST /api/chain/asset_utxos",
+    ]);
   });
 
   it("says when the title contract is not deployed, without asking the chain", async () => {

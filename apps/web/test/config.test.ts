@@ -43,4 +43,14 @@ describe("parsePublicConfig", () => {
     // A hash is hex, but whatever is passed must not be able to change where the link goes.
     expect(config.cardanoTxUrl("../../evil?x=1")).toBe("https://explorer.example/tx/..%2F..%2Fevil%3Fx%3D1");
   });
+
+  it("publishes the checker's public key when it is set, in one spelling", () => {
+    expect(parsePublicConfig({}).checkerPublicKey).toBeNull();
+    expect(parsePublicConfig({ NEXT_PUBLIC_CHECKER_PUBLIC_KEY: "AB".repeat(32) }).checkerPublicKey).toBe(
+      "ab".repeat(32),
+    );
+    expect(() => parsePublicConfig({ NEXT_PUBLIC_CHECKER_PUBLIC_KEY: "not-a-key" })).toThrow(
+      /NEXT_PUBLIC_CHECKER_PUBLIC_KEY/,
+    );
+  });
 });

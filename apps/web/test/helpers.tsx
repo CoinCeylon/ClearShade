@@ -1,6 +1,6 @@
 import { ToastProvider, TooltipProvider } from "@clearshade/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import axe from "axe-core";
 import type { ReactElement } from "react";
 import { vi } from "vitest";
@@ -71,4 +71,34 @@ export async function seriousViolations(container: Element): Promise<string[]> {
       (violation) =>
         `${violation.id}: ${violation.help} (${violation.nodes.map((node) => node.target.join(" ")).join(", ")})`,
     );
+}
+
+/**
+ * Stands in for the browser's visibility observer, which jsdom does not have. Nothing counts as
+ * in view until `reveal()` is called, so a test can show what a page asks for before and after
+ * a section is scrolled to.
+ */
+export function stubVisibility() {
+  const watching = new Set<IntersectionObserverCallback>();
+  class Observer {
+    constructor(private readonly callback: IntersectionObserverCallback) {}
+    observe() {
+      watching.add(this.callback);
+    }
+    unobserve() {}
+    disconnect() {
+      watching.delete(this.callback);
+    }
+    takeRecords() {
+      return [];
+    }
+  }
+  vi.stubGlobal("IntersectionObserver", Observer);
+  return {
+    reveal: () =>
+      act(() => {
+        for (const callback of [...watching])
+          callback([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
+      }),
+  };
 }

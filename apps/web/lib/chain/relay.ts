@@ -8,7 +8,9 @@ import { z } from "zod";
  * browser discards them (checked on 9 Dec 2026, DESIGN §17).
  *
  * What it will do, and nothing more:
- *   - forward two chain reads, `tip` and `asset_utxos`, to one fixed Koios address;
+ *   - forward four chain reads to one fixed Koios address: `tip`, `asset_utxos` (who holds a
+ *     token now), `asset_txs` (the transactions that moved one token) and `tx_info` (what those
+ *     transactions spent and made);
  *   - rebuild the request from validated values, so nothing the caller typed is passed on as-is;
  *   - send no cookie, no authorisation and no caller header upstream, and return none of the
  *     upstream's headers;
@@ -53,6 +55,27 @@ const AssetUtxosBody = z.strictObject({
     .max(2),
   _extended: z.literal(true).optional(),
 });
+
+const txHash = z.string().regex(/^[0-9a-fA-F]{64}$/);
+
+/** How many transactions one `tx_info` call may ask for: one page of a title's history. */
+export const MAX_TX_HASHES = 10;
+
+/** The only body `tx_info` accepts: the transactions to read. The relay chooses what is read of each. */
+const TxInfoBody = z.strictObject({
+  _tx_hashes: z.array(txHash).min(1).max(MAX_TX_HASHES),
+});
+
+/** The parts of a transaction the history needs. Asking for these only keeps the answer small. */
+const TX_INFO_FIELDS = "tx_hash,block_height,tx_timestamp,tx_block_index,inputs,outputs,assets_minted";
+
+/** Which method each chain read takes. Anything not named here does not exist. */
+const ENDPOINTS: Record<string, "GET" | "POST"> = {
+  tip: "GET",
+  asset_utxos: "POST",
+  asset_txs: "GET",
+  tx_info: "POST",
+};
 
 export type RelayOptions = {
   upstream: string;
@@ -191,7 +214,7 @@ export function createRelay(options: RelayOptions) {
     } catch {
       return { status: 502, title: "Koios sent an answer that is not JSON" };
     }
-    // Both calls answer with a list. The browser checks every field it uses.
+    // Every call answers with a list. The browser checks every field it uses.
     if (!Array.isArray(parsed)) return { status: 502, title: "Koios sent an unexpected answer" };
     return { status: 200, body: JSON.stringify(parsed) };
   }
@@ -237,28 +260,60 @@ export function createRelay(options: RelayOptions) {
     });
   }
 
+  /** The JSON body of a POST, or the refusal to send instead. */
+  async function readJson(request: Request): Promise<{ input: unknown } | { refusal: Response }> {
+    if (!/^application\/json\b/i.test(request.headers.get("content-type") ?? ""))
+      return { refusal: problem(415, "The body must be JSON") };
+    const declared = Number(request.headers.get("content-length") ?? "0");
+    if (declared > MAX_REQUEST_BYTES) return { refusal: problem(413, "The body is too large") };
+    const text = await readCapped(request.body, MAX_REQUEST_BYTES);
+    if (text === null) return { refusal: problem(413, "The body is too large") };
+    try {
+      return { input: JSON.parse(text) as unknown };
+    } catch {
+      return { refusal: problem(400, "The body is not JSON") };
+    }
+  }
+
   async function handle(request: Request, endpoint: string): Promise<Response> {
-    if (endpoint !== "tip" && endpoint !== "asset_utxos") return problem(404, "Unknown chain query");
-    const method = endpoint === "tip" ? "GET" : "POST";
+    const method = Object.hasOwn(ENDPOINTS, endpoint) ? ENDPOINTS[endpoint] : undefined;
+    if (!method) return problem(404, "Unknown chain query");
     if (request.method !== method) return problem(405, "Method not allowed", { allow: method });
     if (!allowClient(clientOf(request)))
       return problem(429, "Too many chain requests. Try again in a minute.", { "retry-after": "60" });
 
     if (endpoint === "tip") return answer("tip", undefined);
 
-    if (!/^application\/json\b/i.test(request.headers.get("content-type") ?? ""))
-      return problem(415, "The body must be JSON");
-    const declared = Number(request.headers.get("content-length") ?? "0");
-    if (declared > MAX_REQUEST_BYTES) return problem(413, "The body is too large");
-    const text = await readCapped(request.body, MAX_REQUEST_BYTES);
-    if (text === null) return problem(413, "The body is too large");
-    let input: unknown;
-    try {
-      input = JSON.parse(text);
-    } catch {
-      return problem(400, "The body is not JSON");
+    if (endpoint === "asset_txs") {
+      // One token, named in the address. Anything else in the query is refused, not passed on.
+      const query = new URL(request.url).searchParams;
+      const names = [...query.keys()].sort().join(",");
+      const policy = policyId.safeParse(query.get("_asset_policy"));
+      const name = assetName.safeParse(query.get("_asset_name"));
+      if (names !== "_asset_name,_asset_policy" || !policy.success || !name.success)
+        return problem(400, "The query must name one token: _asset_policy and _asset_name");
+      return answer(
+        `asset_txs?_asset_policy=${policy.data.toLowerCase()}&_asset_name=${name.data.toLowerCase()}&_history=true`,
+        undefined,
+      );
     }
-    const parsed = AssetUtxosBody.safeParse(input);
+
+    const read = await readJson(request);
+    if ("refusal" in read) return read.refusal;
+
+    if (endpoint === "tx_info") {
+      const parsed = TxInfoBody.safeParse(read.input);
+      if (!parsed.success)
+        return problem(400, `The body must list one to ${MAX_TX_HASHES} transaction hashes`);
+      // In one spelling and one order, so equal questions share a cache entry.
+      const hashes = [...new Set(parsed.data._tx_hashes.map((hash) => hash.toLowerCase()))].sort();
+      return answer(
+        `tx_info?select=${TX_INFO_FIELDS}`,
+        JSON.stringify({ _tx_hashes: hashes, _inputs: true, _assets: true, _scripts: true }),
+      );
+    }
+
+    const parsed = AssetUtxosBody.safeParse(read.input);
     if (!parsed.success)
       return problem(400, "The body must list one or two tokens as [policy ID, asset name]");
 

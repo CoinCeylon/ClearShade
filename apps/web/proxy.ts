@@ -1,0 +1,34 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+import { config as publicConfig } from "./lib/config";
+import { buildCsp, originOf, STATIC_SECURITY_HEADERS } from "./lib/csp";
+
+/*
+ * Runs before every page request (Next.js 16 calls this file `proxy`; it was `middleware`).
+ * It makes a fresh nonce, tells Next.js about it through the request headers so the framework
+ * stamps its own scripts with it, and sends the policy to the browser.
+ */
+export function proxy(request: NextRequest): NextResponse {
+  const nonce = btoa(crypto.randomUUID());
+  const csp = buildCsp({
+    nonce,
+    development: process.env.NODE_ENV === "development",
+    connect: [originOf(publicConfig.apiUrl), originOf(publicConfig.koiosUrl)],
+  });
+
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("content-security-policy", csp);
+
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set("content-security-policy", csp);
+  for (const [name, value] of Object.entries(STATIC_SECURITY_HEADERS)) response.headers.set(name, value);
+  return response;
+}
+
+export const config = {
+  matcher: [
+    // Everything except build assets and image files, which carry no markup to protect.
+    { source: "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|svg|webp|ico|woff2)$).*)" },
+  ],
+};

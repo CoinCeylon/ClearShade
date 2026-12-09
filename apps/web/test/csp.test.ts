@@ -1,0 +1,102 @@
+// @vitest-environment node
+import { NextRequest } from "next/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { buildCsp, originOf } from "@/lib/csp";
+import { proxy } from "@/proxy";
+
+/** One directive of a policy, as its list of sources. */
+function directive(csp: string, name: string): string[] {
+  const found = csp
+    .split(";")
+    .map((part) => part.trim().split(/\s+/))
+    .find(([first]) => first === name);
+  if (!found) throw new Error(`policy has no ${name}`);
+  return found.slice(1);
+}
+
+function run(nodeEnv: "production" | "development") {
+  vi.stubEnv("NODE_ENV", nodeEnv);
+  const response = proxy(new NextRequest("http://localhost:3000/sign-in"));
+  const csp = response.headers.get("content-security-policy") ?? "";
+  return { response, csp };
+}
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe("security headers from proxy.ts", () => {
+  it("in production, scripts run only from this site or with this request's nonce", () => {
+    const { csp } = run("production");
+    const scripts = directive(csp, "script-src");
+    expect(scripts).not.toContain("'unsafe-inline'");
+    expect(scripts).not.toContain("'unsafe-eval'");
+    expect(scripts).toContain("'self'");
+    expect(scripts).toContain("'strict-dynamic'");
+    expect(scripts.filter((source) => source.startsWith("'nonce-"))).toHaveLength(1);
+    expect(csp).not.toContain("unsafe-inline");
+    expect(csp).not.toContain("unsafe-eval");
+  });
+
+  it("sends the whole policy agreed in issue #17", () => {
+    const { csp } = run("production");
+    const nonce = directive(csp, "script-src").find((source) => source.startsWith("'nonce-"));
+    expect(directive(csp, "default-src")).toEqual(["'self'"]);
+    expect(directive(csp, "style-src")).toEqual(["'self'", nonce]);
+    expect(directive(csp, "img-src")).toEqual(["'self'", "data:", "blob:"]);
+    expect(directive(csp, "font-src")).toEqual(["'self'"]);
+    expect(directive(csp, "object-src")).toEqual(["'none'"]);
+    expect(directive(csp, "base-uri")).toEqual(["'none'"]);
+    expect(directive(csp, "form-action")).toEqual(["'self'"]);
+    expect(directive(csp, "frame-ancestors")).toEqual(["'none'"]);
+    // The stand-in API is this site; Koios is the one outside origin the browser may call.
+    expect(directive(csp, "connect-src")).toEqual(["'self'", "https://preprod.koios.rest"]);
+  });
+
+  it("makes a new nonce for every request", () => {
+    const nonces = new Set(
+      Array.from({ length: 20 }, () =>
+        directive(run("production").csp, "script-src").find((s) => s.startsWith("'nonce-")),
+      ),
+    );
+    expect(nonces.size).toBe(20);
+  });
+
+  it("allows eval in development only, for the framework's tooling", () => {
+    expect(directive(run("development").csp, "script-src")).toContain("'unsafe-eval'");
+    expect(directive(run("development").csp, "script-src")).not.toContain("'unsafe-inline'");
+  });
+
+  it("sends the other security headers", () => {
+    const { response } = run("production");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
+    const permissions = response.headers.get("permissions-policy") ?? "";
+    for (const feature of ["camera=()", "microphone=()", "geolocation=()"])
+      expect(permissions).toContain(feature);
+  });
+});
+
+describe("buildCsp", () => {
+  it("lists the API and Koios origins once each, and nothing else", () => {
+    const csp = buildCsp({
+      nonce: "abc",
+      development: false,
+      connect: [
+        originOf("http://127.0.0.1:4000/v1"),
+        originOf("https://preprod.koios.rest/api/v1"),
+        originOf("http://127.0.0.1:4000"),
+        undefined,
+      ],
+    });
+    expect(directive(csp, "connect-src")).toEqual([
+      "'self'",
+      "http://127.0.0.1:4000",
+      "https://preprod.koios.rest",
+    ]);
+  });
+
+  it("treats a relative API address as this site", () => {
+    expect(originOf("/mock-api")).toBeUndefined();
+    expect(originOf(undefined)).toBeUndefined();
+  });
+});

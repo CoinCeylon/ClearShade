@@ -879,6 +879,13 @@ Checked against the npm registry, GitHub releases and Docker Hub on 9 December 2
 | Midnight Preview | Node `https://rpc.preview.midnight.network`; indexer `https://indexer.preview.midnight.network/api/v4/graphql` | Relaunched as a new chain on 7 November 2026 |
 | Browser wallets | Lace 2.x (Cardano and Midnight in one extension); Eternl | Lace no longer sets `window.midnight.mnLace`; the web app does not need the Midnight wallet |
 | Anthropic SDK | `@anthropic-ai/sdk` 1.18.0 | Model `claude-opus-5-5` |
+| Next.js | `next` 16.5.1 (App Router, Turbopack); `react` and `react-dom` 19.3.1 | Next 16 renames `middleware.ts` to `proxy.ts`; every page is rendered per request so the CSP nonce applies |
+| Tailwind CSS | `tailwindcss` and `@tailwindcss/postcss` 4.3.5 | Version 4: tokens live in `packages/ui/src/tokens.css` (`@theme`); the app's CSS needs an `@source` line for `packages/ui/src` |
+| UI primitives | `radix-ui` 1.8.4; `clsx` 2.1.1; `tailwind-merge` 3.7.3 | Components written in the shadcn/ui style, by hand: the shadcn CLI is not used, so there is no CLI version to pin |
+| 3D scene | `three` 0.187.0 | Plain three.js, no React wrapper; built in code with no model or texture files; loaded only by pages that draw the sea |
+| Typeface | `@fontsource-variable/saira` 5.3.1 | Self-hosted (the CSP allows fonts from this site only) |
+| Data and forms | `@tanstack/react-query` 5.108.7; `react-hook-form` 7.93.0; `@hookform/resolvers` 7.0.12; `zod` 4.6.7 | The same zod major as the API (#6, #13) |
+| UI tests | `@testing-library/react` 16.3.3; `@testing-library/user-event` 14.6.14; `@testing-library/jest-dom` 8.0.0; `jsdom` 31.0.1; `axe-core` 4.14.1 | axe-core is called directly; no jest-axe wrapper |
 
 ---
 

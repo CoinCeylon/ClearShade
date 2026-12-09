@@ -17,6 +17,7 @@ import {
  *   - `BrowserWallet.enable(id)` wraps whatever the extension threw in an Error whose message
  *     holds the original as JSON, which is why a refusal is recognised from the message here;
  *   - `getChangeAddress()` and `getUsedAddresses()` answer in Bech32;
+ *   - `getUtxos()` and `getCollateral()` answer with each output's transaction hash and index;
  *   - `signTx(tx, true, false)` returns what the extension returned: its witness set alone;
  *   - `signData(text, address)` takes the text first.
  */
@@ -80,6 +81,16 @@ export const meshConnector: WalletConnector = {
       balance: async () =>
         (await wallet.getBalance()).map(({ unit, quantity }) => ({ unit, quantity: String(quantity) })),
       utxoTxHashes: async () => [...new Set((await wallet.getUtxos()).map((utxo) => utxo.input.txHash))],
+      async utxoRefs() {
+        const held = await wallet.getUtxos();
+        // Some wallets keep their collateral out of the list above. Mesh answers with none for a
+        // wallet that has no call for it, or that will not say.
+        const collateral = await wallet.getCollateral();
+        return [...held, ...collateral].map(({ input }) => ({
+          txHash: input.txHash.toLowerCase(),
+          index: input.outputIndex,
+        }));
+      },
       paymentKeyHash(address) {
         try {
           const { pubKeyHash } = deserializeAddress(address);

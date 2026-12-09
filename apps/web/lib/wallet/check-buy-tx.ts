@@ -37,7 +37,7 @@ export const MAX_ADA_WITH_PAYMENT = 5_000_000n;
 export const MAX_ADA_WITH_TITLE = 10_000_000n;
 
 /** The parts of a transaction body a Buy may have. Any other part is refused. */
-const ALLOWED_PARTS: readonly number[] = [
+export const BUY_PARTS: readonly number[] = [
   BODY.inputs,
   BODY.outputs,
   BODY.fee,
@@ -84,7 +84,18 @@ export type TxRefusal =
   | "stray-output"
   | "fee-too-high"
   /** The collateral is not stated, is above the limit, or its change does not come back. */
-  | "collateral";
+  | "collateral"
+  /* A surrender (check-surrender-tx.ts). */
+  /** On Cardano the title is held by another key than this wallet's. */
+  | "not-yours"
+  /** On Cardano the title is pledged or listed: only a free title can be surrendered. */
+  | "not-free"
+  /** The transaction does not burn exactly this title's token, and nothing else. */
+  | "not-burned"
+  /** The transaction spends an output of this wallet, or puts one up as collateral. */
+  | "spends-wallet"
+  /** An output would still hold a token of the title contract. */
+  | "title-kept";
 
 export class TxCheckError extends Error {
   override name = "TxCheckError";
@@ -93,7 +104,7 @@ export class TxCheckError extends Error {
   }
 }
 
-function refuse(code: TxRefusal): never {
+export function refuse(code: TxRefusal): never {
   throw new TxCheckError(code);
 }
 
@@ -170,7 +181,7 @@ export function listedTerms(datum: TitleDatum, buyerKeyHash: string, now: number
   };
 }
 
-function readBody(unsignedTx: string): TxBody {
+export function readBody(unsignedTx: string): TxBody {
   try {
     return decodeTransaction(unsignedTx);
   } catch (error) {
@@ -179,25 +190,28 @@ function readBody(unsignedTx: string): TxBody {
   }
 }
 
-const addressHex = (address: string): string | undefined => {
+export const addressHex = (address: string): string | undefined => {
   const bytes = testAddressBytes(address);
   return bytes ? bytesToHex(bytes) : undefined;
 };
 
-/** The parts every transaction the importer signs must get right, whatever it is for. */
-export function checkCommonParts(
-  body: TxBody,
-  allowed: readonly number[],
-  own: ReadonlySet<string>,
-  now: number,
-): { validUntil: number; totalCollateral: bigint } {
+/**
+ * What every transaction the importer signs must get right, whatever it is for: it has only parts
+ * its kind may have, it is for the test network, and its validity ends, and has not ended yet.
+ * Returns when it ends, in milliseconds since 1970.
+ */
+export function checkFrame(body: TxBody, allowed: readonly number[], now: number): number {
   if (body.parts.some((part) => !allowed.includes(part))) refuse("unexpected-part");
   if (body.networkId !== undefined && body.networkId !== 0) refuse("wrong-network");
 
   const validUntil = body.validUntil === undefined ? undefined : preprodSlotStart(body.validUntil);
   if (validUntil === undefined) return refuse("validity");
   if (validUntil <= now) refuse("tx-expired");
+  return validUntil;
+}
 
+/** What a transaction the wallet pays for may cost it: the fee, and the collateral if a script fails. */
+function checkCosts(body: TxBody, own: ReadonlySet<string>): bigint {
   if (body.fee > MAX_FEE) refuse("fee-too-high");
   // Without a stated total, a failing script would take every collateral input whole.
   const { totalCollateral, collateralReturn } = body;
@@ -209,7 +223,7 @@ export function checkCommonParts(
     collateralReturn.scriptRef
   )
     return refuse("collateral");
-  return { validUntil, totalCollateral };
+  return totalCollateral;
 }
 
 /** Exactly this much of this one token, and no other token. */
@@ -247,7 +261,8 @@ export function checkBuyTx(unsignedTx: string, expected: BuyExpectation): Checke
 
   if (body.parts.includes(BODY.mint)) refuse("mints");
   const own = new Set(expected.ownAddresses.flatMap((address) => addressHex(address) ?? []));
-  const { validUntil, totalCollateral } = checkCommonParts(body, ALLOWED_PARTS, own, now);
+  const validUntil = checkFrame(body, BUY_PARTS, now);
+  const totalCollateral = checkCosts(body, own);
   // The contract wants the transaction to end before the listing does.
   if (validUntil >= terms.expiresAt) refuse("validity");
 

@@ -50,7 +50,7 @@ import {
  * the importer asks for a fresh one.
  */
 
-type Problem = {
+export type Problem = {
   title: string;
   message: string;
   detail?: string | undefined;
@@ -70,28 +70,36 @@ type Phase =
 
 const NOTHING_SIGNED = "Nothing was signed.";
 
-/** Turns whatever stopped the payment before the wallet signed into words. */
-export function explainStop(error: unknown, wallet: string): Problem {
+/**
+ * Turns whatever stopped a signing before the wallet signed into words. `subject` is what the
+ * transaction is checked against on Cardano: the offer for a payment, the title for a surrender.
+ */
+export function explainStop(error: unknown, wallet: string, subject: "offer" | "title" = "offer"): Problem {
+  const record = subject === "offer" ? "listing" : "title";
   if (error instanceof TxCheckError)
     return {
       title: "The transaction was not handed to your wallet",
-      message: `It does not match the offer on Cardano. ${explainTxRefusal(error.code)} ${NOTHING_SIGNED}`,
+      message: `It does not match the ${subject} on Cardano. ${explainTxRefusal(error.code, subject === "title" ? "surrender" : "buy")} ${NOTHING_SIGNED}`,
       again: "Ask for a fresh transaction",
     };
   if (error instanceof ChainTitleError) {
     const message = {
-      "not-deployed":
-        "The title contract is not deployed on Cardano Preprod yet, so there is no listing to check the transaction against.",
+      "not-deployed": `The title contract is not deployed on Cardano Preprod yet, so there is no ${record} to check the transaction against.`,
       "not-found": "Cardano holds no such title: it was never issued, or it has been surrendered.",
       rejected:
-        "The title is not held on Cardano in the way a title is held, so its listing is not believed.",
+        subject === "offer"
+          ? "The title is not held on Cardano in the way a title is held, so its listing is not believed."
+          : "The title is not held on Cardano in the way a title is held, so what Cardano says of it is not believed.",
     }[error.state];
-    return { title: "The offer could not be read from Cardano", message: `${message} ${NOTHING_SIGNED}` };
+    return {
+      title: `The ${subject} could not be read from Cardano`,
+      message: `${message} ${NOTHING_SIGNED}`,
+    };
   }
   if (error instanceof ChainError)
     return {
       title: "Cardano could not be read",
-      message: `Without the listing on Cardano the transaction cannot be checked. ${NOTHING_SIGNED}`,
+      message: `Without the ${record} on Cardano the transaction cannot be checked. ${NOTHING_SIGNED}`,
       again: "Try again",
     };
   if (error instanceof WalletError) {

@@ -56,7 +56,14 @@ export const TitleSummarySchema = z.object({
   }),
   issuedAt: z.iso.datetime(),
   issueTxHash: hex32.nullable(),
-  surrenderRequest: z.object({ id: z.string(), requestedAt: z.iso.datetime() }).optional(),
+  surrenderRequest: z
+    .object({
+      id: z.string(),
+      requestedAt: z.iso.datetime(),
+      /** The carrier has approved, and the holder's own wallet has yet to sign (#47). */
+      approvedAt: z.iso.datetime().optional(),
+    })
+    .optional(),
 });
 export type TitleSummary = z.infer<typeof TitleSummarySchema>;
 

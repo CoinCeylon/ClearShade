@@ -35,6 +35,11 @@ export type WalletHandle = {
   balance(): Promise<WalletAsset[]>;
   /** The transactions whose outputs the wallet says it holds: used to tell which network it is on. */
   utxoTxHashes(): Promise<string[]>;
+  /**
+   * Every output the wallet says it holds, its collateral included: used to see that a transaction
+   * the wallet only co-signs spends none of them.
+   */
+  utxoRefs(): Promise<{ txHash: string; index: number }[]>;
   /** The payment key hash of a Bech32 address, or undefined when a script controls it. */
   paymentKeyHash(address: string): string | undefined;
   /**

@@ -14,7 +14,10 @@ import { encodeTitleDatum, encodeTransaction, type OutputToWrite } from "@/lib/c
 import type { Pledge, TitleDatum, TitleStatus } from "@/lib/chain/title-datum";
 
 import {
+  approveSurrender,
   awaitsWallet,
+  confirmedAt,
+  COUNTERPARTY_AFTER,
   DAY,
   fakeHash,
   holderKey,
@@ -24,10 +27,13 @@ import {
   startTx,
   statusOf,
   store,
+  summary,
   witnessed,
+  type Store,
   type StoredListing,
   type StoredTitle,
   type StoredTx,
+  type SurrenderOutcome,
   type Viewer,
 } from "./store";
 import { listingStatus, listingView } from "./trade";
@@ -35,8 +41,9 @@ import { paymentKeyHashOf } from "./wallet";
 
 /*
  * STAND-IN for what the importer does with its own wallet (issue #47): the offers addressed to
- * the wallet's key, the Buy transaction for the wallet to sign, and the wallet's witness. Delete
- * with the rest of this folder when #43, #38 and #32 are merged.
+ * the wallet's key, the Buy transaction for the wallet to sign, the titles the wallet's key holds,
+ * their surrender, and the wallet's witness. Delete with the rest of this folder when #43, #38 and
+ * #32 are merged.
  *
  * Nothing here is on Cardano. So that the importer's check can still be tried, the stand-in also
  * answers for the chain: `chainTitle` gives a title's output and datum as Cardano would hold
@@ -161,13 +168,28 @@ function offerView(viewer: Viewer, title: StoredTitle, listing: StoredListing, n
   const { blNumber, ...view } = listingView(title, listing, now);
   const seller = sellerOf(title, listing);
   const buyTx = listing.buyTx;
+  const paidAt = paymentConfirmedAt(listing, now);
   return {
     ...view,
     ...(listing.buyer.id === viewer.organisationId ? { blNumber } : {}),
     ...(seller ? { seller: { name: seller } } : {}),
     // The Buy this wallet signed, or the one it may still sign.
     ...(buyTx && (!awaitsWallet(buyTx) || !isFinal(buyTx, now)) ? { buyTransactionId: buyTx.id } : {}),
+    ...(paidAt !== undefined ? { paymentConfirmedAt: iso(paidAt) } : {}),
   };
+}
+
+/**
+ * Mode A: when the importer's bank said the payment was made. The stand-in bank says so by itself
+ * a moment after the listing is on Cardano, and never later than the seller's own confirmation.
+ */
+function paymentConfirmedAt(listing: StoredListing, now: number): number | undefined {
+  if (listing.settlement !== "bank_confirmed" || !listing.listed || !listing.listTx) return undefined;
+  const at = Math.min(
+    confirmedAt(listing.listTx) + COUNTERPARTY_AFTER,
+    listing.fundsConfirmedAt ?? Number.POSITIVE_INFINITY,
+  );
+  return now >= at ? at : undefined;
 }
 
 /** Whether a listing is the viewer's to read as a buyer: offered to its organisation, or to a bare key. */
@@ -214,12 +236,9 @@ export function findOffer(viewer: Viewer, listingId: string) {
 const TX_LIFE = 10 * 60_000;
 const MAX_USED_ADDRESSES = 100;
 
-type BuyAnswer = {
-  transactionId: string;
-  unsignedTx: string;
-  validTo: string;
-  summary: { lenderAmount: string; sellerAmount: string };
-};
+/** A transaction for the importer's wallet to check and sign. */
+type WalletTx = { transactionId: string; unsignedTx: string; validTo: string };
+type BuyAnswer = WalletTx & { summary: { lenderAmount: string; sellerAmount: string } };
 
 /** `POST /v1/listings/{id}/buy-transaction`: the Buy for the importer's wallet to check and sign. */
 export function buildBuy(
@@ -295,7 +314,7 @@ export function buildBuy(
   });
 
   const tx = startTx(data, "buy", now, {
-    wallet: { unsignedTx, validTo, organisationId: viewer.organisationId },
+    wallet: { unsignedTx, validTo, organisationId: viewer.organisationId, role: "buyer" },
   });
   listing.buyTx = tx;
   return {
@@ -353,4 +372,152 @@ export function addWitness(
     return refuse("expired", "The transaction's validity has ended. Ask for a fresh transaction.");
   witnessed(tx, now);
   return { ok: true, answer: { status: "signed" } };
+}
+
+/* The titles the wallet's key holds, and their surrender */
+
+/** A title as its holder sees it in a list. */
+function heldView(title: StoredTitle, now: number) {
+  // The last time the title changed hands, or its issue if it never did.
+  const acquired = title.history.findLast((entry) => entry.kind === "sold" || entry.kind === "transferred");
+  const surrender = title.surrender;
+  return {
+    ...summary(title, now),
+    acquiredAt: iso(acquired?.at ?? confirmedAt(title.issue)),
+    // The surrender this wallet signed, or the one it may still sign.
+    ...(surrender && (!awaitsWallet(surrender) || !isFinal(surrender, now))
+      ? { surrenderTransactionId: surrender.id }
+      : {}),
+  };
+}
+
+/** `GET /v1/titles?holder=<keyHash>`: the titles this key holds, among the caller's organisation's. */
+export function listHeldTitles(
+  viewer: Viewer,
+  keyHash: string | null,
+): Outcome<{ items: ReturnType<typeof heldView>[] }, "invalid"> {
+  if (keyHash === null || !KEY_HASH.test(keyHash))
+    return refuse("invalid", "The holder is a payment key hash.");
+  const now = Date.now();
+  const items = store()
+    .titles.filter(
+      (title) =>
+        title.holder.id === viewer.organisationId &&
+        holderKey(title.holder) === keyHash &&
+        statusOf(title, now) !== "issuing",
+    )
+    .map((title) => heldView(title, now));
+  return { ok: true, answer: { items } };
+}
+
+function heldTitle(viewer: Viewer, titleId: string): StoredTitle | undefined {
+  return store().titles.find(
+    (candidate) => candidate.id === titleId && candidate.holder.id === viewer.organisationId,
+  );
+}
+
+/** `POST /v1/titles/{id}/surrender` from the holder: asks the carrier to take the title back. */
+export function requestSurrender(
+  viewer: Viewer,
+  titleId: string,
+): Outcome<{ requestId: string; requestedAt: string }, "not-found" | "state"> {
+  const title = heldTitle(viewer, titleId);
+  // Someone else's title gets the same answer as none.
+  if (!title) return refuse("not-found", "No such title.");
+  const now = Date.now();
+  const status = statusOf(title, now);
+  const open = title.surrenderRequest;
+  if (open && status === "surrender_requested")
+    return { ok: true, answer: { requestId: open.id, requestedAt: iso(open.requestedAt) } };
+  if (status !== "active" || title.transfer)
+    return refuse("state", "Only an active title that is neither pledged nor listed can be surrendered.");
+  const request = { id: `sr-${fakeHash(`${title.id}:sr:${now}`).slice(0, 10)}`, requestedAt: now };
+  title.surrenderRequest = request;
+  title.history.push({ kind: "surrender_requested", at: now });
+  return { ok: true, answer: { requestId: request.id, requestedAt: iso(now) } };
+}
+
+const sponsorKey = fakeHash("fee-sponsor-key").slice(0, 56);
+
+/**
+ * The Surrender for the holder's own wallet: it burns the title, and the fee sponsor pays for it
+ * (DESIGN §5.5), so nothing of the wallet's is spent.
+ */
+function startSurrender(data: Store, title: StoredTitle, now: number): StoredTx {
+  const validTo = Math.floor((now + TX_LIFE) / 1000) * 1000;
+  const sponsor = `60${sponsorKey}`;
+  const sponsorTx = fakeHash("fee-sponsor-utxo");
+  const unsignedTx = encodeTransaction({
+    inputs: [utxoOf(title), { txHash: sponsorTx, index: 0 }],
+    // The ADA that was locked with the title goes back to the sponsor that paid for it.
+    outputs: [{ address: sponsor, lovelace: 44_087_655n }],
+    fee: 412_345n,
+    validUntil: BigInt(preprodSlotAt(validTo)),
+    mint: [{ policyId: STAND_IN_CHAIN.title.policyId, assetName: title.id, quantity: -1n }],
+    scriptDataHash: fakeHash(`${title.id}:surrender-script-data`),
+    collateral: [{ txHash: sponsorTx, index: 1 }],
+    collateralReturn: { address: sponsor, lovelace: 4_381_482n },
+    totalCollateral: 618_518n,
+    requiredSigners: [holderKey(title.holder), carrierKey, sponsorKey],
+    referenceInputs: [{ txHash: fakeHash("title-reference-script"), index: 0 }],
+  });
+  const tx = startTx(data, "surrender", now, {
+    wallet: { unsignedTx, validTo, organisationId: title.holder.id, role: "holder" },
+  });
+  title.surrender = tx;
+  return tx;
+}
+
+/**
+ * `POST /v1/titles/{id}/surrender` from the carrier. A title held by custody is surrendered at
+ * once, as before. A title held by a linked wallet waits for that wallet: the approval is kept,
+ * and a Surrender is built for the wallet to sign.
+ */
+export function approveSurrenderFor(viewer: Viewer, titleId: string, requestId: unknown): SurrenderOutcome {
+  const data = store();
+  const title = data.titles.find(
+    (candidate) => candidate.id === titleId && candidate.carrierOrg === viewer.organisationId,
+  );
+  if (!title || !data.wallets.has(title.holder.id)) return approveSurrender(viewer, titleId, requestId);
+
+  if (title.surrender)
+    return { ok: true, answer: { transactionId: title.surrender.id, txHash: title.surrender.txHash } };
+  if (!title.surrenderRequest || title.surrenderRequest.id !== requestId)
+    return { ok: false, reason: "no-request" };
+  if (title.pledged || title.listed) return { ok: false, reason: "not-free" };
+  const now = Date.now();
+  title.surrenderRequest.approvedAt = now;
+  const tx = startSurrender(data, title, now);
+  return { ok: true, answer: { transactionId: tx.id, txHash: tx.txHash } };
+}
+
+/**
+ * `POST /v1/titles/{id}/surrender-transaction`: the Surrender for the holder's wallet, once the
+ * carrier has approved. The one still waiting for the wallet, or a fresh one if that has expired.
+ */
+export function buildSurrender(
+  viewer: Viewer,
+  titleId: string,
+): Outcome<WalletTx, "not-found" | "state" | "busy"> {
+  const data = store();
+  const title = heldTitle(viewer, titleId);
+  if (!title || !data.wallets.has(viewer.organisationId)) return refuse("not-found", "No such title.");
+  const now = Date.now();
+  if (statusOf(title, now) === "retired") return refuse("state", "The title has been surrendered.");
+  if (!title.surrenderRequest?.approvedAt)
+    return refuse("state", "The carrier has not approved the surrender yet.");
+  if (title.pledged || title.listed)
+    return refuse("state", "Only an active title that is neither pledged nor listed can be surrendered.");
+
+  let tx = title.surrender;
+  if (tx && !awaitsWallet(tx) && !isFinal(tx, now))
+    return refuse("busy", "The surrender is already on its way to Cardano.");
+  // Never signed and past its time, or refused by the node: a fresh one. Its validity is its own.
+  if (!tx || isFinal(tx, now)) tx = startSurrender(data, title, now);
+  const { wallet } = tx;
+  if (!wallet) return refuse("state", "The surrender is not one a wallet signs.");
+  return {
+    ok: true,
+    answer: { transactionId: tx.id, unsignedTx: wallet.unsignedTx, validTo: iso(wallet.validTo) },
+  };
 }

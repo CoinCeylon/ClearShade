@@ -71,8 +71,21 @@ export function explainWalletError(code: WalletErrorCode, wallet: string): Walle
   }
 }
 
-/** Why a transaction the platform built was not handed to the wallet, in a sentence. */
-export function explainTxRefusal(code: TxRefusal): string {
+/** What a surrender is told where the words for a payment would not fit. */
+const SURRENDER_WORDS: Partial<Record<TxRefusal, string>> = {
+  "title-not-spent": "The transaction does not spend this title’s output on Cardano.",
+  "unexpected-part":
+    "The transaction does more than destroy the title: it holds a certificate, a withdrawal, a vote or another part a surrender does not have.",
+  validity: "The transaction has no end to its validity.",
+};
+
+/**
+ * Why a transaction the platform built was not handed to the wallet, in a sentence. `kind` is what
+ * the transaction was to be: a few refusals are worded for it.
+ */
+export function explainTxRefusal(code: TxRefusal, kind: "buy" | "surrender" = "buy"): string {
+  const surrender = kind === "surrender" ? SURRENDER_WORDS[code] : undefined;
+  if (surrender !== undefined) return surrender;
   switch (code) {
     case "unreadable":
       return "The transaction could not be read in full, so it could not be checked.";
@@ -106,5 +119,15 @@ export function explainTxRefusal(code: TxRefusal): string {
       return "The fee is above 5 ADA.";
     case "collateral":
       return "The collateral is not stated, is above 10 ADA, or its change would not come back to this wallet.";
+    case "not-yours":
+      return "On Cardano, this title is held by another key than this wallet’s.";
+    case "not-free":
+      return "On Cardano, this title is pledged or listed. Only a free title can be surrendered.";
+    case "not-burned":
+      return "The transaction does not destroy exactly this title’s token and nothing else.";
+    case "spends-wallet":
+      return "The transaction spends from this wallet. A surrender is paid for by the platform and takes nothing from you.";
+    case "title-kept":
+      return "The transaction would leave a title token in one of its outputs. A surrender only destroys this title.";
   }
 }

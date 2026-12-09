@@ -20,7 +20,7 @@ export function problem(status: number, slug: string, extra: Record<string, unkn
   return json(status, { type: `urn:clearshade:problem:${slug}`, title: slug, status, ...extra });
 }
 
-type Route = (request: { method: string; body: unknown }) => Response;
+type Route = (request: { method: string; body: unknown; query: URLSearchParams }) => Response;
 
 /**
  * Replaces `fetch` with a table of answers keyed by "METHOD /path". Any call that is not in the
@@ -38,7 +38,10 @@ export function stubApi(routes: Record<string, Route | Response>) {
     const route = routes[key];
     if (!route) return Promise.reject(new TypeError(`Unexpected request in test: ${key}`));
     const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
-    const response = typeof route === "function" ? route({ method: init?.method ?? "GET", body }) : route;
+    const response =
+      typeof route === "function"
+        ? route({ method: init?.method ?? "GET", body, query: url.searchParams })
+        : route;
     return Promise.resolve(response.clone());
   });
   vi.stubGlobal("fetch", fetchStub);

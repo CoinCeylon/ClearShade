@@ -6,10 +6,19 @@ import { NextResponse, type NextRequest } from "next/server";
 import { config } from "@/lib/config";
 import type { Role } from "@/lib/nav";
 
-import { addWitness, buildBuy, chainTitle, findOffer, listOffers } from "../importer";
+import {
+  addWitness,
+  approveSurrenderFor,
+  buildBuy,
+  buildSurrender,
+  chainTitle,
+  findOffer,
+  listHeldTitles,
+  listOffers,
+  requestSurrender,
+} from "../importer";
 import { isSampleName, sampleDocument } from "../sample-documents";
 import {
-  approveSurrender,
   createApiKey,
   findStoredTitle,
   findTitle,
@@ -148,6 +157,7 @@ function route(request: NextRequest): string | undefined {
 
 const TITLE = /^\/v1\/titles\/([0-9a-f]{64})$/;
 const TITLE_SURRENDER = /^\/v1\/titles\/([0-9a-f]{64})\/surrender$/;
+const TITLE_SURRENDER_TX = /^\/v1\/titles\/([0-9a-f]{64})\/surrender-transaction$/;
 const TITLE_TRANSFER = /^\/v1\/titles\/([0-9a-f]{64})\/transfer$/;
 const TITLE_DOCUMENTS = /^\/v1\/titles\/([0-9a-f]{64})\/documents$/;
 const TITLE_CHECKS = /^\/v1\/titles\/([0-9a-f]{64})\/checks$/;
@@ -196,8 +206,16 @@ export function GET(request: NextRequest): NextResponse {
   if (!user) return problem(401, "unauthenticated", "Not signed in", request);
   const query = request.nextUrl.searchParams;
 
-  if (path === "/v1/titles")
+  if (path === "/v1/titles") {
+    // With a holder: the titles that key holds (#47). Without: the caller's own list.
+    if (query.has("holder")) {
+      const outcome = listHeldTitles(viewerOf(user), query.get("holder"));
+      return outcome.ok
+        ? NextResponse.json(outcome.answer)
+        : problem(400, "validation-error", "The titles could not be listed", request, outcome.detail);
+    }
     return NextResponse.json(listTitles(viewerOf(user), query.get("status"), query.get("cursor")));
+  }
   const title = TITLE.exec(path);
   if (title) {
     const found = findTitle(viewerOf(user), title[1]!);
@@ -398,12 +416,18 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   const surrender = TITLE_SURRENDER.exec(path);
   if (surrender) {
-    if (user.role !== "carrier")
-      return problem(403, "forbidden", "Only the carrier approves a surrender", request);
     const key = request.headers.get("idempotency-key");
     if (!key) return problem(400, "idempotency-key-required", "Idempotency-Key is required", request);
+    // The holder asks; the carrier approves (DESIGN §8.2).
+    if (user.role !== "carrier") {
+      const asked = once(user.organisation.id, key, () => requestSurrender(viewerOf(user), surrender[1]!));
+      if (asked.ok) return NextResponse.json(asked.answer, { status: 202 });
+      return asked.reason === "not-found"
+        ? problem(404, "not-found", "Not found", request)
+        : problem(409, "conflict", "The title cannot be surrendered", request, asked.detail);
+    }
     const outcome = once(user.organisation.id, key, () =>
-      approveSurrender(viewerOf(user), surrender[1]!, field("requestId")),
+      approveSurrenderFor(viewerOf(user), surrender[1]!, field("requestId")),
     );
     if (outcome.ok) return NextResponse.json(outcome.answer, { status: 202 });
     if (outcome.reason === "not-found") return problem(404, "not-found", "Not found", request);
@@ -538,6 +562,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       : outcome.reason === "busy"
         ? problem(409, "conflict", "The payment could not be prepared", request, outcome.detail)
         : refused("The payment could not be prepared", outcome);
+  }
+  // The holder's Surrender, once the carrier has approved: also signed in the importer's wallet.
+  const surrenderTx = TITLE_SURRENDER_TX.exec(path);
+  if (surrenderTx) {
+    const outcome = idempotent(() => buildSurrender(viewer, surrenderTx[1]!));
+    if (outcome instanceof NextResponse) return outcome;
+    if (outcome.ok) return NextResponse.json(outcome.answer, { status: 201 });
+    return outcome.reason === "not-found"
+      ? problem(404, "not-found", "Not found", request)
+      : problem(409, "conflict", "The surrender could not be prepared", request, outcome.detail);
   }
   const witnesses = WITNESSES.exec(path);
   if (witnesses) {

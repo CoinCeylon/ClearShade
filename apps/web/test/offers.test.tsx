@@ -155,13 +155,42 @@ describe("the Offers page", () => {
     expect(sale.getByText(/Cardano holds only a hash of them/)).toBeVisible();
     expect(sale.getByText(/Pay through your bank\. Your bank confirms the payment/)).toBeVisible();
     expect(sale.queryByText(/tUSD-D/)).toBeNull();
-    expect(sale.queryByRole("link")).toBeNull();
+    // Nothing to pay here: the one link follows the sale.
+    const links = sale.getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAccessibleName("View status: Bill SOLU2612040017");
+    expect(links[0]).toHaveAttribute("href", "/importer/offers/listing-bank-1");
   });
 
   it("says so once the importer's bank has confirmed a Mode A payment", async () => {
     base([bankOffer({ paymentConfirmedAt: "2026-12-10T07:00:00.000Z" })]);
     show();
     expect(await screen.findByText(/Your bank has confirmed the payment/)).toBeVisible();
+  });
+
+  it.each([
+    ["is released", bankOffer({ status: "sold" })],
+    [
+      "is being released, though its time has passed",
+      bankOffer({ releaseTransactionId: "tx-release-1", expiresAt: new Date(NOW - 1000).toISOString() }),
+    ],
+  ])("still gives the status of a Mode A sale that %s", async (_, sale) => {
+    base([sale]);
+    show();
+    const shown = await card("Bill SOLU2612040017");
+    expect(shown.getByRole("link", { name: "View status: Bill SOLU2612040017" })).toHaveAttribute(
+      "href",
+      "/importer/offers/listing-bank-1",
+    );
+    expect(shown.queryByText(/This offer has run out/)).toBeNull();
+  });
+
+  it("gives no status for a Mode A offer that ran out with no release under way", async () => {
+    base([bankOffer({ expiresAt: new Date(NOW - 1000).toISOString() })]);
+    show();
+    const shown = await card("Bill SOLU2612040017");
+    expect(shown.getByText(/This offer has run out/)).toBeVisible();
+    expect(shown.queryByRole("link")).toBeNull();
   });
 
   it("offers the status, not a second payment, once this wallet has a Buy under way", async () => {

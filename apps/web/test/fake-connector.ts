@@ -43,6 +43,7 @@ export type FakeHandleOptions = {
   address?: string;
   assets?: WalletAsset[];
   txHashes?: string[];
+  utxos?: { txHash: string; index: number }[];
   /** What `enable` fails with, if anything. */
   enableError?: WalletError;
 };
@@ -53,6 +54,8 @@ export function fakeHandle(options: FakeHandleOptions = {}) {
     address: options.address ?? TEST_ADDRESS,
     assets: options.assets ?? [{ unit: "lovelace", quantity: "200000000" }],
     txHashes: options.txHashes ?? [TX_A],
+    /** The outputs the wallet holds. Left out: output 0 of each transaction above. */
+    utxos: options.utxos,
     enableError: options.enableError,
     /** A locked wallet: every read fails. */
     locked: false,
@@ -68,6 +71,7 @@ export function fakeHandle(options: FakeHandleOptions = {}) {
     usedAddresses: read(() => [state.address]),
     balance: read(() => state.assets),
     utxoTxHashes: read(() => state.txHashes),
+    utxoRefs: read(() => state.utxos ?? state.txHashes.map((txHash) => ({ txHash, index: 0 }))),
     paymentKeyHash: vi.fn((address: string) => KEY_HASHES[address]),
     signTx: vi.fn<WalletHandle["signTx"]>(() => Promise.resolve("a0")),
     signData: vi.fn<WalletHandle["signData"]>(() =>

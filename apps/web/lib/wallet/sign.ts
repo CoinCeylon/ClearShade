@@ -1,8 +1,10 @@
 import { buildBuyTransaction, sendWitness } from "../api/offers";
+import { buildSurrenderTransaction } from "../api/surrender";
 
 import { readChainTitle, type ChainTitle, type ChainTitleRead } from "./chain-title";
 import { checkBuyTx, type BuySummary, type CheckedTx } from "./check-buy-tx";
-import { assertSameAddress } from "./connect";
+import { checkSurrenderTx, type SurrenderSummary } from "./check-surrender-tx";
+import { assertSameAddress, readHoldings } from "./connect";
 import type { Connection } from "./types";
 
 /*
@@ -60,6 +62,35 @@ export async function prepareBuy(
     datum: chain.datum,
     buyerKeyHash: connection.keyHash,
     ownAddresses: [changeAddress, ...usedAddresses],
+    now: Date.now(),
+  });
+  return { transactionId: built.transactionId, checked, source: chain.source };
+}
+
+/**
+ * Steps 1 to 3 for a Surrender. The wallet pays nothing for one, so it is asked what it holds, and
+ * the check refuses a transaction that spends any of it.
+ */
+export async function prepareSurrender(
+  connection: Connection,
+  titleId: string,
+  idempotencyKey: string,
+  onStage: (stage: BuyStage) => void = () => undefined,
+): Promise<Prepared<SurrenderSummary>> {
+  await assertSameAddress(connection);
+  onStage("building");
+  const built = await buildSurrenderTransaction(titleId, idempotencyKey);
+
+  onStage("checking");
+  const chain = await readChainTitle(titleId);
+  if (chain.state !== "ok") throw new ChainTitleError(chain.state);
+  const checked = checkSurrenderTx(built.unsignedTx, {
+    title: chain.title,
+    titleId,
+    utxo: chain.utxo,
+    datum: chain.datum,
+    holderKeyHash: connection.keyHash,
+    walletUtxos: await readHoldings(connection),
     now: Date.now(),
   });
   return { transactionId: built.transactionId, checked, source: chain.source };

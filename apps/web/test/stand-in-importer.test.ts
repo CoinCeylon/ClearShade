@@ -10,7 +10,7 @@ import {
   STAND_IN_CHAIN,
 } from "@/app/mock-api/importer";
 import { findTransaction, listTitles, resetStore, store } from "@/app/mock-api/store";
-import { cancelListing, createListing, listOwnListings } from "@/app/mock-api/trade";
+import { cancelListing, createListing, listBanks, listOwnListings } from "@/app/mock-api/trade";
 import { linkWallet, walletChallenge } from "@/app/mock-api/wallet";
 import { BuyTransactionSchema, OfferSchema } from "@/lib/api/offers";
 import { bytesToHex, decodeCbor, hexToBytes } from "@/lib/cardano/cbor";
@@ -165,6 +165,46 @@ describe("offers", () => {
     // And the organisation's own offers still name theirs.
     link();
     expect(swap().blNumber).toBe(SWAP_BILL);
+  });
+
+  it("has the buyer's bank confirm a moment after a bank-settled listing is on Cardano, and not before", () => {
+    vi.useFakeTimers({ now: Date.now() });
+    link();
+    const mine = listTitles(EXPORTER, "active", null).items[0];
+    expect(mine).toBeDefined();
+    const bank = listBanks("settlement")[0];
+    expect(bank).toBeDefined();
+    const listed = createListing(EXPORTER, mine!.id, {
+      settlement: "bank_confirmed",
+      buyerKeyHash: PAYMENT_KEY,
+      buyerBankOrganisationId: bank!.id,
+      terms: { amount: "48000", currency: "USD" },
+      expiresAt: Date.now() + 5 * 24 * 3_600_000,
+    });
+    expect(listed).toMatchObject({ ok: true });
+    const offered = () => offers().find((offer) => offer.titleId === mine!.id);
+    expect(offered()).toBeUndefined();
+
+    // Step by step: the offer shows once the listing is on Cardano, and the bank has not confirmed yet.
+    let first: ReturnType<typeof offered>;
+    for (let waited = 0; waited < 120_000 && !first; waited += 500) {
+      vi.advanceTimersByTime(500);
+      first = offered();
+    }
+    expect(first).toMatchObject({ settlement: "bank_confirmed", status: "open" });
+    expect(first).not.toHaveProperty("paymentConfirmedAt");
+    expect(first).not.toHaveProperty("price");
+
+    vi.advanceTimersByTime(10_000);
+    const later = offered();
+    expect(later?.paymentConfirmedAt).toBeDefined();
+    expect(Date.parse(later!.paymentConfirmedAt!)).toBeLessThanOrEqual(Date.now());
+    expect(later).not.toHaveProperty("fundsConfirmedAt");
+  });
+
+  it("says nothing of a bank's confirmation for a sale that is paid on Cardano", () => {
+    link();
+    expect(swap()).not.toHaveProperty("paymentConfirmedAt");
   });
 
   it("drops a cancelled listing from the offers", () => {

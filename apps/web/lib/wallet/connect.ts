@@ -93,6 +93,14 @@ export async function connectWallet(
  * this page was working with. CIP-30 has no event for "the user switched account", so this runs
  * when the window gets focus and just before every signature.
  */
+/**
+ * Every output the wallet says it holds now, its collateral included. Asked just before a
+ * transaction the wallet only co-signs is checked: it must spend none of them.
+ */
+export function readHoldings(connection: Connection): Promise<{ txHash: string; index: number }[]> {
+  return ask(() => connection.handle.utxoRefs());
+}
+
 export async function assertSameAddress(connection: Connection): Promise<void> {
   const now = await readIdentity(connection.handle);
   if (now.changeAddress !== connection.changeAddress) throw new WalletError("address-changed");

@@ -20,6 +20,8 @@ import {
   TEST_ADDRESS_HEX,
   TX_A,
   TX_B,
+  utxo,
+  value,
 } from "./fake-cip30";
 
 /*
@@ -108,6 +110,37 @@ describe("reading a connected wallet", () => {
     ]);
     // Each transaction once.
     expect(await handle.utxoTxHashes()).toEqual([TX_A, TX_B]);
+  });
+
+  it("lists every output the wallet holds by transaction and index, its collateral included", async () => {
+    const wallet = fakeWallet({ txHashes: [TX_A, TX_B, TX_A] });
+    // Kept apart by the wallet: not among its spendable outputs.
+    wallet.api.getCollateral.mockResolvedValue([utxo(TX_B, 7, TEST_ADDRESS_HEX, value(5_000_000))]);
+    installWallets({ lace: wallet });
+    const handle = await meshConnector.enable("lace");
+
+    expect(await handle.utxoRefs()).toEqual([
+      { txHash: TX_A, index: 0 },
+      { txHash: TX_B, index: 1 },
+      { txHash: TX_A, index: 2 },
+      { txHash: TX_B, index: 7 },
+    ]);
+  });
+
+  it("lists the spendable outputs alone when the wallet will not say what its collateral is", async () => {
+    const wallet = fakeWallet({ txHashes: [TX_B] });
+    wallet.api.getCollateral.mockRejectedValue({ code: -3, info: "no collateral set" });
+    installWallets({ lace: wallet });
+    const handle = await meshConnector.enable("lace");
+    expect(await handle.utxoRefs()).toEqual([{ txHash: TX_B, index: 0 }]);
+  });
+
+  it("does not answer for a wallet that will not list its outputs as if it held none", async () => {
+    const wallet = fakeWallet();
+    installWallets({ lace: wallet });
+    const handle = await meshConnector.enable("lace");
+    wallet.api.getUtxos.mockRejectedValueOnce({ code: -2, info: "the wallet is locked" });
+    await expect(handle.utxoRefs()).rejects.toBeDefined();
   });
 
   it("reads a mainnet wallet's network number as it is", async () => {

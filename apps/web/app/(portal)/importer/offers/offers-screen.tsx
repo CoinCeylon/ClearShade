@@ -35,6 +35,8 @@ import { LINKED_WALLET_KEY } from "../wallet-screen";
  */
 
 export const payHref = (offerId: string) => `/importer/offers/${encodeURIComponent(offerId)}/pay`;
+/** Mode A: where a sale settled through the bank is followed. */
+export const statusHref = (offerId: string) => `/importer/offers/${encodeURIComponent(offerId)}`;
 
 export function OffersScreen() {
   const { connection } = useWallet();
@@ -141,17 +143,24 @@ function OfferCard({ offer, now }: { offer: Offer; now: number }) {
 }
 
 function OfferAction({ offer, now, name }: { offer: Offer; now: number; name: string }) {
+  const viewStatus = (href: string) => (
+    <p>
+      <Link href={href} className={buttonClass("secondary", "md")}>
+        View status<span className="sr-only">: {name}</span>
+      </Link>
+    </p>
+  );
   if (offer.status === "sold") {
-    return offer.settlement === "atomic_swap" && offer.buyTransactionId ? (
-      <p>
-        <Link href={payHref(offer.id)} className={buttonClass("secondary", "md")}>
-          View status<span className="sr-only">: {name}</span>
-        </Link>
-      </p>
+    if (offer.settlement === "bank_confirmed") return viewStatus(statusHref(offer.id));
+    return offer.buyTransactionId ? (
+      viewStatus(payHref(offer.id))
     ) : (
       <Note>The title is held by your wallet’s key.</Note>
     );
   }
+  // A release that is under way is followed even past the offer's time.
+  if (offer.settlement === "bank_confirmed" && offer.releaseTransactionId)
+    return viewStatus(statusHref(offer.id));
   if (!isOpen(offer, now)) {
     return (
       <Note>
@@ -172,10 +181,13 @@ function OfferAction({ offer, now, name }: { offer: Offer; now: number; name: st
     );
   }
   return (
-    <Note>
-      {offer.paymentConfirmedAt
-        ? "Your bank has confirmed the payment. The title is released once the seller confirms receipt."
-        : "Pay through your bank. Your bank confirms the payment, and the title is then released to this wallet."}
-    </Note>
+    <>
+      <Note>
+        {offer.paymentConfirmedAt
+          ? "Your bank has confirmed the payment. The title is released once the seller confirms receipt."
+          : "Pay through your bank. Your bank confirms the payment, and the title is then released to this wallet."}
+      </Note>
+      {viewStatus(statusHref(offer.id))}
+    </>
   );
 }

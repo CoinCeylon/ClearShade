@@ -19,6 +19,7 @@ import {
 import { PAYMENT_KEY, TEST_ADDRESS_HEX, TX_A } from "./fake-cip30";
 import { fakeConnector, knownTx, type FakeHandle } from "./fake-connector";
 import { json, renderApp } from "./helpers";
+import { surrenderTx } from "./surrender-fixtures";
 
 /* What the tests of the importer's Offers and pay pages share. Every name and figure is made up. */
 
@@ -111,6 +112,66 @@ export function buyTransaction(status: string, change: Record<string, unknown> =
     status,
     txHash: "f9".repeat(32),
     requiredSigners: [{ role: "buyer", signed: status !== "built" }],
+    validTo: new Date(VALID_UNTIL).toISOString(),
+    ...change,
+  };
+}
+
+/* The titles the wallet's key holds, and their surrender */
+
+export const SURRENDER_TX_ID = "tx-surrender-1";
+export const HELD_TITLES = "GET /v1/titles";
+
+/** A title the test wallet's key holds, as the platform states it: bought, active and free. */
+export function heldTitle(change: Record<string, unknown> = {}) {
+  return {
+    id: TITLE_ID,
+    status: "active",
+    pledged: false,
+    listed: false,
+    blNumber: BILL,
+    vessel: { name: "Serendib Pearl" },
+    voyage: "047W",
+    holder: {
+      organisationId: "5e7e0d1b-0003-4000-8000-000000000003",
+      name: "Hanse Tea Import",
+      keyHash: PAYMENT_KEY,
+    },
+    issuedAt: "2026-12-01T06:00:00.000Z",
+    issueTxHash: "aa".repeat(32),
+    acquiredAt: "2026-12-09T09:30:00.000Z",
+    ...change,
+  };
+}
+
+export const REQUESTED = { id: "sr-1", requestedAt: "2026-12-10T07:00:00.000Z" };
+export const APPROVED = { ...REQUESTED, approvedAt: "2026-12-10T07:30:00.000Z" };
+/** The same title once the importer has asked, and once the carrier has approved. */
+export const requestedTitle = (change: Record<string, unknown> = {}) =>
+  heldTitle({ status: "surrender_requested", surrenderRequest: REQUESTED, ...change });
+export const approvedTitle = (change: Record<string, unknown> = {}) =>
+  heldTitle({ status: "surrender_requested", surrenderRequest: APPROVED, ...change });
+
+/** The fixtures' Surrender as the platform answers with it, after `change` has had its way with it. */
+export function builtSurrender(change?: (body: BodyToWrite) => void) {
+  return {
+    transactionId: SURRENDER_TX_ID,
+    unsignedTx: surrenderTx(change),
+    validTo: new Date(VALID_UNTIL).toISOString(),
+  };
+}
+
+export function surrenderTransaction(status: string, change: Record<string, unknown> = {}) {
+  return {
+    id: SURRENDER_TX_ID,
+    purpose: "surrender",
+    status,
+    txHash: "f8".repeat(32),
+    requiredSigners: [
+      { role: "holder", signed: status !== "built" },
+      { role: "carrier", signed: true },
+      { role: "fee sponsor", signed: status !== "built" && status !== "signed" },
+    ],
     validTo: new Date(VALID_UNTIL).toISOString(),
     ...change,
   };

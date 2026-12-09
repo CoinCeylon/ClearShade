@@ -64,7 +64,14 @@ export type StoredTx = {
    * Set for a transaction the importer's own wallet signs (#47). Its clock does not start until the
    * wallet's witness arrives; if none arrives before `validTo`, it expires.
    */
-  wallet?: { unsignedTx: string; validTo: number; organisationId: string; witnessedAt?: number };
+  wallet?: {
+    unsignedTx: string;
+    validTo: number;
+    organisationId: string;
+    /** Which of the signers the wallet is. */
+    role: string;
+    witnessedAt?: number;
+  };
 };
 
 const SIGNERS: Record<TxPurpose, string[]> = {
@@ -95,8 +102,12 @@ function txView(tx: StoredTx, now: number) {
       purpose: tx.purpose,
       status: now >= tx.wallet.validTo ? "expired" : "built",
       txHash: tx.txHash,
-      // The wallet signs last here: the others' part is done when the transaction is offered to it.
-      requiredSigners: signers.map((role, index) => ({ role, signed: index < signers.length - 1 })),
+      // Custody has signed for the others when the transaction is offered to the wallet. The fee
+      // sponsor signs last, after the wallet.
+      requiredSigners: signers.map((role) => ({
+        role,
+        signed: role !== tx.wallet?.role && role !== "fee sponsor",
+      })),
       validTo: new Date(tx.wallet.validTo).toISOString(),
     };
 
@@ -225,7 +236,8 @@ export type StoredTitle = {
   issue: StoredTx;
   pledged: boolean;
   listed: boolean;
-  surrenderRequest?: { id: string; requestedAt: number };
+  /** `approvedAt`: the carrier has approved, and the holder's own wallet has yet to sign (#47). */
+  surrenderRequest?: { id: string; requestedAt: number; approvedAt?: number };
   surrender?: StoredTx;
   /** A transfer that is not final yet. */
   transfer?: { tx: StoredTx; to: Organisation };
@@ -838,7 +850,7 @@ export function statusOf(title: StoredTitle, now: number): string {
   return "active";
 }
 
-function summary(title: StoredTitle, now: number) {
+export function summary(title: StoredTitle, now: number) {
   const status = statusOf(title, now);
   return {
     id: title.id,
@@ -860,6 +872,9 @@ function summary(title: StoredTitle, now: number) {
           surrenderRequest: {
             id: title.surrenderRequest.id,
             requestedAt: new Date(title.surrenderRequest.requestedAt).toISOString(),
+            ...(title.surrenderRequest.approvedAt
+              ? { approvedAt: new Date(title.surrenderRequest.approvedAt).toISOString() }
+              : {}),
           },
         }
       : {}),

@@ -41,8 +41,8 @@ Banks respond by checking slowly, charging more, or refusing small exporters alt
 | --- | --- |
 | **Digital title from an approved carrier** | Only an approved shipping line can issue a title, and each title is a unique token. If the same bill were issued twice, the financing check would still stop a second loan. |
 | **Title held by a smart contract** | The token never sits in an ordinary wallet. A contract holds it and records the current holder, and every action is checked against the contract's rules. |
-| **Pledge lock** | When a bank lends, the title is locked to a one-time key that only that bank holds. It cannot be transferred, sold or surrendered without that key. If the loan is not repaid by the agreed date, the bank can take the title. |
-| **Private financing registry** | Before lending, a bank checks and registers its claim in one step. Other banks learn only that the shipment is already financed, never who lent, to whom, or how much. Claims expire unless renewed, and no claim can last more than a year. |
+| **Pledge lock** | When a bank chooses to secure its loan with the title, the title is locked to a one-time key that only that bank holds. It cannot be transferred, sold or surrendered without that key. If the loan is not repaid by the agreed date, the bank can take the title. |
+| **Private financing registry** | Before lending, a bank checks and registers its claim in one step, called from its own loan system, whether it pledges the title or lends on its usual documents. Other banks learn only that the shipment is already financed, never who lent, to whom, or how much. Claims expire unless renewed, and no claim can last more than a year. |
 | **AI document check** | AI reads the invoice, packing list, bill of lading and letter-of-credit terms, and each value it extracts is checked against the document text. Fixed rules then decide pass or fail. The checker signs its report, and the report's fingerprint (hash) is stored on-chain when the bank pledges. |
 | **Two ways to settle** | **Bank-confirmed release:** the exporter first approves the sale terms, the importer pays through normal banking, and the exporter and both banks then sign the title over. Only a fingerprint of the terms goes on-chain. **Atomic swap:** payment and title move in one transaction, with the lending bank repaid first. |
 
@@ -58,6 +58,8 @@ A tea exporter in Colombo sells one container to an importer in Hamburg. Bank A 
 4. **Second financing is blocked.** The exporter asks Bank B for invoice finance on the same shipment, without showing the title. Bank B computes the shipment's key from the carrier and bill number, and the Midnight registry tells it the shipment is already financed, without saying by whom. The exporter's attempt to move the title to Bank B is also rejected by the Cardano contract.
 5. **Settlement.** The importer pays. Bank A is repaid first, the exporter receives the rest, and the title moves to the importer. Bank A then releases its claim.
 6. **Close-out.** The importer surrenders the title to the shipping line, which co-signs, and the token is retired. Delivery, customs and port release continue as today.
+
+A bank does not have to pledge the title. It can lend on its usual documents and only register its claim. Then Cardano still shows the title as not pledged, and only the Midnight registry stops a second bank. Each bank checks that documents are genuine through its own process, as it does today.
 
 ![Sequence diagram: one shipment from issue to close-out](docs/images/sequence.svg)
 
@@ -157,6 +159,8 @@ This is a hackathon build. The production design would change these points:
 | A bank that lends without checking the registry is not stopped by Midnight; the consortium rule "register before you lend" is a membership obligation | The same, backed by the membership agreement |
 | The atomic swap shows payment amounts publicly | Mode A for private amounts, or confidential payment tokens |
 | The AI check advises the bank; it never approves a loan | The same |
+| A bank lending without a title relies on its own check that the bill of lading is genuine; a forged bill number gives a different key | The same, plus carrier verification through carrier or aggregator APIs |
+| One claim per shipment, so a second legitimate financing (pre- and post-shipment, syndicated loans) is refused | Claims per financing stage, or the first lender's consent |
 
 Everything runs on test networks. The deposit token (tUSD-D) is a test token with no value.
 

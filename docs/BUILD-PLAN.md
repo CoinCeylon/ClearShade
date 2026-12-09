@@ -92,7 +92,7 @@ Shared first task for everyone (Wed morning, about 2 hours): scaffold the monore
 **W2**
 - [ ] `renewClaim`, `addMember`, `removeMember`; audit-commitment test; deploy to Midnight Preview
 - [ ] `packages/midnight`: Midnight.js 6 wrapper; indexer read of `claims`
-- [ ] Bank node: key manager (hardened one-time keys), signing policy, saga steps 1–11 with persisted state and crash recovery
+- [ ] Bank node: key manager (hardened one-time keys), signing policy, saga steps 1–11 with persisted state and crash recovery, for both collateral methods (claim only skips steps 7–10; DESIGN §7.4)
 
 **W3**
 - [ ] Title endpoints; transaction assembly and witness collection; fee sponsor
@@ -113,13 +113,14 @@ Shared first task for everyone (Wed morning, about 2 hours): scaffold the monore
 - [ ] Contract reference in `docs/CONTRACTS.md` (generated from the blueprint plus notes)
 
 **W2**
-- [ ] Bank API for the console: inbox, due diligence, approve, portfolio, listing approval and cancel, Mode A release, enforce, claims
+- [ ] Bank API for the console: inbox, due diligence, approve (with collateral method), portfolio, listing approval and cancel, Mode A release, enforce, claims
+- [ ] Loan-booking API for the bank's own loan system: check a shipment, register a claim-only loan, close it
 - [ ] Reconciliation job with automatic renewal; three bank configurations (Bank A, Bank B, Bank C) sharing one proof server
 
 **W3**
 - [ ] AI check: extraction with structured outputs, grounding, rules R01–R11, signed report
 - [ ] Financing requests (sharing the report and bill-number salt with one bank), B/L lookup, listings, cancel and enforce endpoints
-- [ ] Carrier and bank back-office simulators using API keys
+- [ ] Carrier and bank back-office simulators using API keys; the bank simulator books a claim-only loan through the loan-booking API
 
 **W4**
 - [ ] Exporter: document upload, AI report viewer, financing request, create listing, confirm funds received (Mode A)
@@ -177,6 +178,7 @@ Shared first task for everyone (Wed morning, about 2 hours): scaffold the monore
 - The pledge lock, with the transfer the node rejects.
 - `Enforce`.
 - The Midnight claim, with the second financing refused.
+- A claim-only loan refusing a second bank while Cardano shows the title Active.
 - The saga's compensation rule and automatic claim renewal.
 - The atomic swap paying the lender first.
 - The Mode A redeemer with the exporter's signature.
@@ -194,9 +196,10 @@ Shared first task for everyone (Wed morning, about 2 hours): scaffold the monore
 | 1:00 | Bank A console | Due diligence: live chain status, bill number matches the carrier's commitment, report signature valid, "not financed" from Midnight. Approve: the saga stepper shows the Midnight claim, then the Cardano pledge. The title shows "Pledged", with no lender named |
 | 1:35 | Bank B console | The exporter asks Bank B for invoice finance on the same shipment: "Already financed by a member bank", with no name |
 | 1:50 | Exporter portal | Tries to transfer the title to Bank B: the Cardano node rejects the transaction, and its error is shown |
-| 2:05 | Importer portal + Lace | Atomic swap: one transaction pays 35,000 tUSD-D to Bank A's one-time key and 15,000 to the exporter, and moves the title |
-| 2:30 | Verify page, then Bank A console | Holder = importer, history with explorer links. In Bank A's own console: loan repaid, claim released |
-| 2:45 | Closing slide | What each chain reveals; Mode A and enforcement on default; who pays; the pilot lane |
+| 2:00 | Bank B console (second shipment, seeded) | Bank A booked a traditional loan on another shipment from its own loan system: claim only, no pledge. Bank B is offered that title: Cardano shows it **Active, not pledged**, yet Midnight says "Already financed by a member bank". Only Midnight can catch this |
+| 2:15 | Importer portal + Lace | Atomic swap: one transaction pays 35,000 tUSD-D to Bank A's one-time key and 15,000 to the exporter, and moves the title |
+| 2:40 | Verify page, then Bank A console | Holder = importer, history with explorer links. In Bank A's own console: loan repaid, claim released |
+| 2:55 | Closing slide | What each chain reveals; Mode A and enforcement on default; who pays; the pilot lane |
 
 ## 6. Definition of done
 

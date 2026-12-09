@@ -1,0 +1,120 @@
+# Local infrastructure for ClearShade. Start with `pnpm infra:up` (see docs/SETUP.md).
+# Every port is bound to 127.0.0.1: the proof server receives private witness data and must never
+# be reachable from the network. Every password comes from .env; a missing value stops start-up.
+name: clearshade
+
+services:
+  postgres:
+    image: postgres:16.16 # same tag as the CI service in .github/workflows/ci.yml
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      CLEARSHADE_OWNER_PASSWORD: ${CLEARSHADE_OWNER_PASSWORD:?set CLEARSHADE_OWNER_PASSWORD in .env}
+      CLEARSHADE_APP_PASSWORD: ${CLEARSHADE_APP_PASSWORD:?set CLEARSHADE_APP_PASSWORD in .env}
+      BANK_A_DB_PASSWORD: ${BANK_A_DB_PASSWORD:?set BANK_A_DB_PASSWORD in .env}
+      BANK_B_DB_PASSWORD: ${BANK_B_DB_PASSWORD:?set BANK_B_DB_PASSWORD in .env}
+      BANK_C_DB_PASSWORD: ${BANK_C_DB_PASSWORD:?set BANK_C_DB_PASSWORD in .env}
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"] # set POSTGRES_PORT if 5432 is taken
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d clearshade"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Midnight services below are copied from midnightntwrk/midnight-examples, examples/voting/compose.yml
+  # at commit e8e469d0c8a88eae6b3d37fbf1f9a6471213d0cc (Midnight.js 6.0.0, proof server 9.0.2).
+  proof-server:
+    image: midnightntwrk/proof-server:9.0.2
+    command: ["midnight-proof-server"]
+    ports: ["127.0.0.1:6300:6300"]
+    environment:
+      RUST_BACKTRACE: "full"
+    healthcheck:
+      test: ["CMD-SHELL", "echo > /dev/tcp/127.0.0.1/6300"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # Local Midnight network with network ID "undeployed". Node RPC: ws/http://127.0.0.1:9944.
+  # As upstream, the chain lives in the container: `pnpm infra:down` or a reset starts a fresh chain.
+  midnight-node:
+    image: midnightntwrk/midnight-node:2.1.101
+    ports: ["127.0.0.1:9944:9944"]
+    environment:
+      CFG_PRESET: "dev"
+      SIDECHAIN_BLOCK_BENEFICIARY: "04bcf7ad3be7a5c790460be82a713af570f22e0f801f6659ab8e84a52be6969e"
+    # Healthy only once block 1 exists; the indexer fails if it starts while the chain is at block 0.
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - >-
+          curl -sf -H 'Content-Type: application/json'
+          -d '{"id":1,"jsonrpc":"2.0","method":"chain_getHeader","params":[]}'
+          http://localhost:9944 | grep -q '"number":"0x[1-9a-f]'
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+
+  # Indexer GraphQL: http://127.0.0.1:8088/api/v4/graphql (WebSocket: .../api/v4/graphql/ws).
+  midnight-indexer:
+    image: midnightntwrk/indexer-standalone:4.4.101
+    restart: on-failure # backstop for a start-up race with the node
+    ports: ["127.0.0.1:8088:8088"]
+    environment:
+      RUST_LOG: "indexer=info,chain_indexer=info,indexer_api=info,wallet_indexer=info,indexer_common=info,fastrace_opentelemetry=off,info"
+      APP__INFRA__NODE__URL: "ws://midnight-node:9944"
+      APP__APPLICATION__NETWORK_ID: "undeployed"
+      # Internal storage passwords of the standalone indexer image, as in the upstream example.
+      # Local development only; nothing is exposed beyond 127.0.0.1.
+      APP__INFRA__STORAGE__PASSWORD: "indexer"
+      APP__INFRA__PUB_SUB__PASSWORD: "indexer"
+      APP__INFRA__LEDGER_STATE_STORAGE__PASSWORD: "indexer"
+      APP__INFRA__SECRET: "303132333435363738393031323334353637383930313233343536373839303132"
+      APP__INFRA__SPO_NODE__URL: "ws://midnight-node:9944"
+      APP__INFRA__SPO_NODE__BLOCKFROST_ID: "e2e-test-dummy-id"
+    healthcheck:
+      test: ["CMD-SHELL", "cat /var/run/indexer-standalone/running"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    depends_on:
+      midnight-node:
+        condition: service_healthy
+
+  # Optional local Cardano network (Yaci DevKit 0.12.0, from bloxbean/yaci-devkit scripts/docker-compose.yml
+  # at tag v0.12.0, commit 092380cb5c027f4f7473c72b99cb7f4fc5744b66). Start with `pnpm infra:cardano-local`.
+  yaci-cli:
+    profiles: ["cardano-local"]
+    image: bloxbean/yaci-cli:0.12.0
+    ports:
+      - "127.0.0.1:3001:3001" # node-to-node
+      - "127.0.0.1:3333:3333" # node-to-client (socat)
+      - "127.0.0.1:8090:8090" # submit API
+      - "127.0.0.1:8080:8080" # Yaci Store (Blockfrost-compatible) API
+      - "127.0.0.1:10000:10000" # cluster API
+      - "127.0.0.1:1337:1337" # Ogmios
+    volumes:
+      - yaci-cluster-data:/clusters
+      - ./yaci/node.properties:/app/config/node.properties:ro
+      - ./yaci/plutus-costmodels-v10.json:/app/config/plutus-costmodels-v10.json:ro
+      - ./yaci/plutus-costmodels-v11.json:/app/config/plutus-costmodels-v11.json:ro
+    env_file:
+      - ./yaci/env
+      - ./yaci/node.properties
+    entrypoint: ["sleep", "infinity"]
+
+  yaci-viewer:
+    profiles: ["cardano-local"]
+    image: bloxbean/yaci-viewer:0.12.0
+    ports: ["127.0.0.1:5173:5173"]
+    env_file:
+      - ./yaci/env
+
+volumes:
+  pgdata: {}
+  yaci-cluster-data: {}

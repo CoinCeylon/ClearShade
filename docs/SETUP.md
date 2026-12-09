@@ -1,0 +1,104 @@
+# Setup
+
+First draft (issue #5). Issue #51 completes it and runs the clean-machine test.
+
+ClearShade runs on **test networks only** (Cardano Preprod, Midnight Preview, local networks). Never commit `.env`, keys, seed phrases or API keys.
+
+## 1. Tools
+
+| Tool | Version | Why |
+| --- | --- | --- |
+| Node.js | 22 (22.12 or later), not 23 or 24 | The Midnight toolchain fails on 23 and is untested on 24. `.nvmrc` says 22 |
+| pnpm | 10, via Corepack | Pinned by `packageManager` in `package.json` |
+| Docker Desktop | Current, WSL 2 backend | Postgres, the Midnight proof server and the local networks |
+| gitleaks | 8.30.1 | Pre-commit secret scan; commits are blocked without it |
+| Compact | CLI 0.5.3, toolchain 0.37.0 | Midnight contract (#11, #12). Linux or WSL 2 only |
+| Aiken | 1.1.24 | Cardano validators (#7) |
+
+### Windows
+
+The TypeScript apps run on Windows. The Midnight contract (Compact) runs only on Linux, so Midnight work happens in WSL 2.
+
+1. **WSL 2 with Ubuntu** (admin PowerShell): `wsl --install -d Ubuntu`, then `wsl --set-default-version 2`.
+2. **WSL memory:** proof generation is memory-hungry. Create `%UserProfile%\.wslconfig`:
+   ```ini
+   [wsl2]
+   memory=8GB
+   ```
+   Then run `wsl --shutdown` so it applies.
+3. **Docker Desktop:** Settings, General: "Use the WSL 2 based engine". Settings, Resources, WSL integration: enable Ubuntu.
+4. **Node 22 with fnm** (keeps any other Node version you have):
+   ```powershell
+   winget install Schniz.fnm
+   fnm install 22
+   corepack enable
+   ```
+   To switch to Node 22 automatically in this folder, add fnm to your PowerShell profile once, then open a new terminal:
+   ```powershell
+   Add-Content $PROFILE 'fnm env --use-on-cd --shell powershell | Out-String | Invoke-Expression'
+   ```
+5. **gitleaks:** `winget install Gitleaks.Gitleaks -e --version 8.30.1`. Open a new terminal afterwards so it is on the PATH.
+
+### Inside WSL (Ubuntu), for Midnight work
+
+- Clone the repository into the Linux file system (`~/src/clearshade`), **not** under `/mnt/c` or `/mnt/d`: it is slow there and file watching fails.
+- Node 22 with nvm: `curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/master/install.sh | bash`, then `nvm install 22` and `corepack enable`.
+- gitleaks 8.30.1: download `gitleaks_8.30.1_linux_x64.tar.gz` from the gitleaks GitHub releases, check it against `gitleaks_8.30.1_checksums.txt`, and put the binary in `~/.local/bin`.
+- Do not share one checkout or `node_modules` between Windows and WSL: native modules break. Keep one checkout per environment.
+
+## 2. First run
+
+```bash
+cp .env.example .env
+```
+
+Fill in at least `POSTGRES_PASSWORD`, `CLEARSHADE_OWNER_PASSWORD`, `CLEARSHADE_APP_PASSWORD` and `BANK_A/B/C_DB_PASSWORD` with random values (`openssl rand -base64 24`). Put the same app and owner passwords into `DATABASE_URL` and `DATABASE_MIGRATION_URL`.
+
+```bash
+pnpm install
+pnpm infra:up      # Postgres, proof server, local Midnight node and indexer; waits until healthy
+pnpm build && pnpm test
+```
+
+### Local services
+
+| Service | Address (127.0.0.1 only) | Notes |
+| --- | --- | --- |
+| PostgreSQL 16.16 | `127.0.0.1:5432` | Databases `clearshade`, `clearshade_test`, `bank_a`, `bank_b`, `bank_c` |
+| Midnight proof server 9.0.2 | `http://127.0.0.1:6300` | Sees private inputs: never expose it |
+| Midnight node (network ID `undeployed`) | `http://127.0.0.1:9944` | Chain lives in the container; `infra:down` starts a fresh chain |
+| Midnight indexer | `http://127.0.0.1:8088/api/v4/graphql` | WebSocket: `ws://127.0.0.1:8088/api/v4/graphql/ws` |
+| Yaci DevKit 0.12.0 (optional) | Store API `127.0.0.1:8080`, viewer `127.0.0.1:5173` | `pnpm infra:cardano-local` |
+
+### Infra commands
+
+| Command | What it does |
+| --- | --- |
+| `pnpm infra:up` | Starts the default services and checks each one from the host (180 s timeout) |
+| `pnpm infra:status` | `docker compose ps` plus the same checks |
+| `pnpm infra:logs [service]` | Last 200 log lines |
+| `pnpm infra:down` | Stops everything (data volumes kept) |
+| `pnpm infra:reset` | Deletes all local data and starts again (asks first; `--yes` skips the question) |
+| `pnpm infra:cardano-local` | Starts Yaci DevKit and creates a local Cardano devnet node |
+
+## 3. Troubleshooting
+
+| Problem | Fix |
+| --- | --- |
+| `port is already allocated` or `bind: ... forbidden by its access permissions` on 5432 | A native PostgreSQL (for example the `postgresql-x64-17` Windows service) already uses 5432. Set `POSTGRES_PORT=5433` in `.env` and use port 5433 in the database URLs |
+| Port 6300, 8088 or 9944 in use | Stop the other program using it |
+| Databases or roles missing | The init script runs only on an empty volume. Run `pnpm infra:reset` |
+| `required variable ... is missing` | A password is empty in `.env` |
+| `bad interpreter` or `\r` errors in shell scripts | CRLF line endings. The repository forces LF (`.gitattributes`); run `git add --renormalize .` and check out again |
+| Docker Desktop: "initializing Inference manager ... The file cannot be accessed by the system" | Quit Docker Desktop, delete `%LOCALAPPDATA%\Docker\run\dockerInference` and `userAnalyticsOtlpHttp.sock` (or restart Windows), then start Docker Desktop again |
+| Commit blocked: "gitleaks is not installed" | Install gitleaks 8.30.1 and open a new terminal |
+| `ERR_PNPM_UNSUPPORTED_ENGINE` | Wrong Node version: `fnm use 22` (Windows) or `nvm use 22` (WSL) |
+| Proof server slow or killed | Give WSL more memory in `.wslconfig` |
+
+## 4. Still to write (#51)
+
+- Faucets: Cardano Preprod test ADA, Midnight Preview tNIGHT, and DUST registration (#10, #11).
+- Blockfrost project ID (Preprod) and Anthropic API key.
+- Installing Aiken 1.1.24 and the Compact toolchain.
+- Deploy scripts (#10, #26, #27), seed data (#14) and demo reset.
+- The clean-machine test and timings.

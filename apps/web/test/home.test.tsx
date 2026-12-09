@@ -21,9 +21,19 @@ describe("home page", () => {
     expect(headings.slice(-3)).toEqual(["Issue", "Finance", "Sell and settle"]);
   });
 
+  it("says where on the voyage each step happens", () => {
+    renderApp(<Home />);
+    const steps = within(screen.getByRole("region", { name: /three steps/i })).getAllByRole("listitem");
+    expect(steps.map((step) => step.querySelector("p")?.textContent)).toEqual([
+      "At the port of loading",
+      "While the cargo is at sea",
+      "At the port of discharge",
+    ]);
+  });
+
   it("keeps its pictures out of the way of screen readers", () => {
     renderApp(<Home />);
-    // The 3D form and the floating cards are decoration: no image is announced, and no example
+    // The ship and the floating cards are decoration: no image is announced, and no example
     // figure is read out as if it were live data.
     expect(screen.queryByRole("img")).toBeNull();
     const samples = screen.getAllByText(/BL-2026-0412/);

@@ -2,7 +2,7 @@ import { cn } from "@clearshade/ui";
 import type { ReactNode } from "react";
 
 /*
- * Small pictures of the product for the public pages: cards that float round the 3D form and sit
+ * Small pictures of the product for the public pages: cards that float round the ship and sit
  * inside the feature tiles. They are drawings, not live data, so every one is hidden from screen
  * readers, and the footer says the figures are examples.
  */

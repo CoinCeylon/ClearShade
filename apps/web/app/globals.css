@@ -6,27 +6,27 @@
 @source "../../../packages/ui/src";
 
 @layer components {
-  /* The stage under the home page headline: orbit rings, the 3D form, and cards floating round it. */
+  /* The stage under the home page headline: sea lanes, the ship, and cards floating round it. */
   .stage {
     position: relative;
-    height: clamp(15rem, 36vw, 30rem);
+    height: clamp(13rem, 56vw, 35rem);
     overflow: hidden;
   }
 
-  /* The form stands on the bottom edge of the stage and is cut off by it, as if rising from below. */
+  /* The ship on its disc of water, whole and centred. */
   .stage-form {
     position: absolute;
     left: 50%;
-    bottom: -19%;
-    /* Sized from the stage's height, so the same part of the form shows at every width. */
-    height: 124%;
+    bottom: 4%;
+    /* Sized from the stage's height, so the ship keeps its place among the sea lanes at every width. */
+    height: 96%;
     width: auto;
     max-width: none;
     transform: translateX(-50%);
     user-select: none;
   }
 
-  /* A soft light under the form, so it does not sit on flat white. */
+  /* A soft light under the ship, so it does not sit on flat white. */
   .stage-glow {
     position: absolute;
     inset: 22% 8% -30%;
@@ -56,9 +56,36 @@
     font-weight: 500;
   }
 
-  /* The loading mark: the form seen from above, turning slowly. */
-  .spiral-turn {
-    animation: spiral-turn 16s linear infinite;
+  /* The route joining the three steps of a voyage: a dotted line through the middle of each column. */
+  .voyage {
+    position: relative;
+  }
+
+  @media (min-width: 48rem) {
+    .voyage::before {
+      content: "";
+      position: absolute;
+      top: 0.3125rem;
+      /* From the middle of the first column to the middle of the last; 2.5rem is the two gaps between them. */
+      inset-inline: calc((100% - 2.5rem) / 6);
+      border-top: 2px dotted color-mix(in srgb, var(--color-ink) 35%, transparent);
+    }
+  }
+
+  /* A place on that route. The white ring breaks the line on either side of it. */
+  .voyage-stop {
+    position: relative;
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 999px;
+    background-color: var(--color-ink);
+    box-shadow: 0 0 0 0.375rem var(--color-canvas);
+  }
+
+  /* The loading mark: a container on a crane's cables, swinging a little from where they leave the picture. */
+  .cargo-sway {
+    transform-origin: 50% 0;
+    animation: cargo-sway 2.6s ease-in-out infinite alternate;
   }
 }
 
@@ -72,15 +99,18 @@
   }
 }
 
-@keyframes spiral-turn {
+@keyframes cargo-sway {
+  from {
+    transform: rotate(-2.4deg);
+  }
   to {
-    transform: rotate(1turn);
+    transform: rotate(2.4deg);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .float-card,
-  .spiral-turn {
+  .cargo-sway {
     animation: none;
   }
 }

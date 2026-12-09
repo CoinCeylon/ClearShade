@@ -18,7 +18,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { PageMasthead } from "@/components/page-masthead";
-import { SpiralLoading } from "@/components/spiral";
+import { CargoLoading } from "@/components/cargo";
 import { Wordmark } from "@/components/wordmark";
 import { explainError } from "@/lib/api/problem";
 import { canOpen, currentItem, homeFor, navFor, PORTALS, roleForPath, type Role } from "@/lib/nav";
@@ -72,7 +72,7 @@ export function PortalShell({ children }: { children: ReactNode }) {
     const label = switching ? "Changing role" : signedOut ? "Taking you to sign-in" : "Checking your session";
     return (
       <main className="grid min-h-dvh place-items-center p-6">
-        <SpiralLoading label={label} />
+        <CargoLoading label={label} />
       </main>
     );
   }

@@ -1,0 +1,20 @@
+{
+  "name": "@clearshade/financing-registry",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Compact financing_registry contract and simulator tests.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  }
+}

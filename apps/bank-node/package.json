@@ -1,0 +1,14 @@
+{
+  "name": "@clearshade/bank-node",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Bank API, console host, financing saga, signing policy and Midnight client.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  }
+}

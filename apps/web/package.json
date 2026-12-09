@@ -1,0 +1,14 @@
+{
+  "name": "@clearshade/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Next.js portals for carriers, exporters, importers and admins, and the public verify page.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  }
+}

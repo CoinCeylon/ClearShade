@@ -1,0 +1,20 @@
+{
+  "name": "@clearshade/midnight",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Midnight.js providers and the financing_registry contract wrapper.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  }
+}

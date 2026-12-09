@@ -1,0 +1,14 @@
+{
+  "name": "@clearshade/worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "AI checks, Cardano indexer and confirmation tracker.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  }
+}

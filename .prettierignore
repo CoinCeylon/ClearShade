@@ -1,0 +1,10 @@
+pnpm-lock.yaml
+dist
+.next
+.turbo
+coverage
+contracts/midnight/managed
+contracts/cardano/plutus.json
+# Hand-formatted design documents; their wide tables are kept as written.
+docs/**/*.md
+README.md

@@ -1,3 +1,29 @@
 # contracts/cardano
 
-The Aiken project for the `registry`, `title` and `deposit` validators lives here. It is created with `aiken new` in issue #7 and is not an npm workspace package.
+The Aiken project for the `registry`, `deposit` and `title` validators (DESIGN §5). It is not an npm workspace package.
+
+- Aiken **1.1.24**, stdlib **4.0.0**, Plutus V3, inline datums only (pinned in `aiken.toml`; `aiken.lock` is committed).
+- `plutus.json` is committed. CI rebuilds it and fails if it differs, so always rebuild with the exact command below before committing.
+
+## Commands
+
+```sh
+aiken fmt          # format (CI runs aiken fmt --check)
+aiken check        # type-check and run every test
+aiken build        # writes plutus.json; use exactly this, with no trace-level flags
+```
+
+A different trace level changes `plutus.json` and every script hash.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `lib/clearshade/types.ak` | Datums: `RegistryDatum`, `TitleDatum`, `TitleStatus`, `Pledge`, `SaleTerms`, `Settlement`, with the constructor-index table |
+| `lib/clearshade/redeemers.ak` | `RegistryMint`, `RegistryAction`, `TitleMint`, `TitleAction` (separate module: the redeemer `Pledge` would clash with the record `Pledge`) |
+| `lib/clearshade/utils.ak` | Shared helpers: `find_registry`, `signed_by`, validity-range checks, value and address checks |
+| `lib/clearshade/fixtures.ak` | Made-up test values reused by every test and by the golden CBOR tests (#24) |
+| `lib/clearshade/<name>_rules.ak` | Validator logic as pure `Bool` functions (from #8 on) |
+| `validators/` | Thin validator files: each handler unpacks its arguments and calls the matching rules function |
+
+Field order and constructor order in `types.ak` and `redeemers.ak` are the on-chain data format. Never reorder them.

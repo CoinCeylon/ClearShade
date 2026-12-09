@@ -5,23 +5,24 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { ExplorerLink } from "@/components/explorer-link";
 import { PageMasthead, PortalPage } from "@/components/page-masthead";
 import { TITLES_REFRESH_MS, useTitles } from "@/components/title-list";
 import { TitleStatusBadges } from "@/components/title-status";
-import {
-  listChecks,
-  listFinancingRequests,
-  listOwnListings,
-  listRecentEvents,
-  type ActivityEvent,
-} from "@/lib/api/exporter";
+import { listChecks } from "@/lib/api/checks";
+import { listRecentEvents } from "@/lib/api/exporter";
+import { bankLabel, listFinancingRequests } from "@/lib/api/financing";
+import { listOwnListings } from "@/lib/api/listings";
 import { explainError } from "@/lib/api/problem";
-import { config } from "@/lib/config";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, shortId } from "@/lib/format";
 
-import { CheckBadge, FinancingBadge, ListingBadge, MODE_LABEL } from "./exporter-labels";
-import { FINANCING_REQUESTS_KEY } from "./titles/[id]/title-detail";
+import { ActivityList, knownEvents } from "./activity";
+import {
+  CheckBadge,
+  FINANCING_REQUESTS_KEY,
+  FinancingBadge,
+  ListingBadge,
+  SETTLEMENT_LABEL,
+} from "./exporter-labels";
 
 /*
  * The exporter's dashboard: titles, checks, financing requests and sales, then recent activity
@@ -33,15 +34,15 @@ import { FINANCING_REQUESTS_KEY } from "./titles/[id]/title-detail";
 const PANEL_ROWS = 5;
 
 const titleHref = (titleId: string) => `/exporter/titles/${titleId}`;
-const linkClass = "rounded-sm font-medium text-ink underline underline-offset-4";
+export const linkClass = "rounded-sm font-medium text-ink underline underline-offset-4";
 
-type PanelState =
+export type PanelState =
   | { state: "loading" }
   | { state: "error"; error: unknown; retry: () => void }
   | { state: "empty" }
   | { state: "rows" };
 
-function panelState(
+export function panelState(
   query: { isError: boolean; error: unknown; refetch: () => unknown },
   rows: unknown[] | undefined,
 ): PanelState {
@@ -53,7 +54,7 @@ function panelState(
   return rows.length === 0 ? { state: "empty" } : { state: "rows" };
 }
 
-function Panel({
+export function Panel({
   id,
   heading,
   privacy,
@@ -125,9 +126,9 @@ function PanelError({ noun, error, retry }: { noun: string; error: unknown; retr
   );
 }
 
-const rowClass = "flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line/70 py-3";
+export const rowClass = "flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line/70 py-3";
 
-function BillLink({ titleId, blNumber }: { titleId: string; blNumber: string }) {
+export function BillLink({ titleId, blNumber }: { titleId: string; blNumber: string }) {
   return (
     <Link href={titleHref(titleId)} className={`${linkClass} type-figures`}>
       {/* The space sits outside the hidden word, so every screen reader keeps it. */}
@@ -189,7 +190,7 @@ function Titles() {
 function Checks() {
   const checks = useQuery({
     queryKey: ["exporter", "checks"],
-    queryFn: ({ signal }) => listChecks(signal),
+    queryFn: ({ signal }) => listChecks(undefined, signal),
     refetchInterval: TITLES_REFRESH_MS,
   });
   return (
@@ -204,7 +205,7 @@ function Checks() {
       <ul>
         {checks.data?.slice(0, PANEL_ROWS).map((check) => (
           <li key={check.id} className={rowClass}>
-            <BillLink titleId={check.titleId} blNumber={check.blNumber} />
+            <BillLink titleId={check.titleId} blNumber={check.blNumber ?? shortId(check.titleId)} />
             <CheckBadge check={check} />
             <time dateTime={check.createdAt} className="text-sm text-muted">
               {formatDateTime(check.createdAt)}
@@ -235,7 +236,7 @@ function Financing() {
         {requests.data?.slice(0, PANEL_ROWS).map((request) => (
           <li key={request.id} className={rowClass}>
             <BillLink titleId={request.titleId} blNumber={request.blNumber} />
-            <span>{request.bank.name}</span>
+            <span>{bankLabel(request.bank)}</span>
             <FinancingBadge status={request.status} />
           </li>
         ))}
@@ -251,7 +252,7 @@ function Financing() {
 function Sales() {
   const listings = useQuery({
     queryKey: ["exporter", "listings"],
-    queryFn: ({ signal }) => listOwnListings(signal),
+    queryFn: ({ signal }) => listOwnListings(undefined, signal),
     refetchInterval: TITLES_REFRESH_MS,
   });
   return (
@@ -269,8 +270,8 @@ function Sales() {
             <BillLink titleId={listing.titleId} blNumber={listing.blNumber} />
             <ListingBadge status={listing.status} />
             <span className="basis-full text-sm text-muted">
-              {MODE_LABEL[listing.mode]}
-              {listing.buyer ? `. Buyer: ${listing.buyer.name}` : ""}
+              {SETTLEMENT_LABEL[listing.settlement]}
+              {listing.buyer.name ? `. Buyer: ${listing.buyer.name}` : ""}
               {listing.status === "open" && listing.expiresAt
                 ? `. Open until ${formatDateTime(listing.expiresAt)}`
                 : ""}
@@ -284,38 +285,13 @@ function Sales() {
   );
 }
 
-/** What happened, in a sentence. An event type that is not here is left out of the list. */
-const SENTENCE: Record<string, (bill: string) => string> = {
-  "title.issued": (bill) => `Title issued for ${bill}`,
-  "title.transferred": (bill) => `Title for ${bill} transferred to a new holder`,
-  "title.pledged": (bill) => `Title for ${bill} pledged to a lender`,
-  "title.pledge_released": (bill) => `Pledge released on the title for ${bill}`,
-  "title.enforced": (bill) => `The lender enforced the pledge on the title for ${bill}`,
-  "title.listed": (bill) => `Title for ${bill} listed for sale`,
-  "title.listing_cancelled": (bill) => `Listing cancelled for ${bill}`,
-  "title.sold": (bill) => `Title for ${bill} sold`,
-  "title.surrender_requested": (bill) => `Surrender requested for ${bill}`,
-  "title.surrendered": (bill) => `Title for ${bill} surrendered to the carrier`,
-  "check.completed": (bill) => `Document check completed for ${bill}`,
-  "financing_request.sent": (bill) => `Financing request sent for ${bill}`,
-  "financing_request.approved": (bill) => `Financing request approved for ${bill}`,
-  "financing_request.declined": (bill) => `Financing request declined for ${bill}`,
-};
-
-function sentenceFor(event: ActivityEvent): string | undefined {
-  return SENTENCE[event.type]?.(event.blNumber ? `bill ${event.blNumber}` : "a title");
-}
-
 function Activity() {
   const events = useQuery({
     queryKey: ["exporter", "events"],
-    queryFn: ({ signal }) => listRecentEvents(signal),
+    queryFn: ({ signal }) => listRecentEvents(undefined, signal),
     refetchInterval: TITLES_REFRESH_MS,
   });
-  const known = events.data?.flatMap((event) => {
-    const sentence = sentenceFor(event);
-    return sentence ? [{ event, sentence }] : [];
-  });
+  const known = events.data ? knownEvents(events.data) : undefined;
 
   return (
     <Panel
@@ -326,34 +302,7 @@ function Activity() {
       noun="recent activity"
       empty="Nothing has happened yet. Issues, checks, pledges and sales appear here."
     >
-      <ol>
-        {known?.map(({ event, sentence }) => (
-          <li
-            key={event.id}
-            className="grid gap-x-6 gap-y-1 border-t border-line/70 py-3 sm:grid-cols-[13rem_minmax(0,1fr)_auto]"
-          >
-            <time dateTime={event.at} className="text-muted">
-              {formatDateTime(event.at)}
-            </time>
-            <p>
-              {event.titleId ? (
-                <Link href={titleHref(event.titleId)} className={linkClass}>
-                  {sentence}
-                </Link>
-              ) : (
-                sentence
-              )}
-            </p>
-            {event.txHash ? (
-              <ExplorerLink href={config.cardanoTxUrl(event.txHash)}>
-                On Cardano<span className="sr-only">: view the transaction for “{sentence}”</span>
-              </ExplorerLink>
-            ) : (
-              <span className="text-sm text-muted">Off-chain</span>
-            )}
-          </li>
-        ))}
-      </ol>
+      <ActivityList events={known ?? []} linkToTitle />
     </Panel>
   );
 }

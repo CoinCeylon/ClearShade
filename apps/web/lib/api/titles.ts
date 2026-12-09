@@ -198,7 +198,7 @@ export async function transferTitle(
  * title. Without one: every organisation that can hold a title, for a transfer.
  */
 export async function listOrganisations(
-  role: "exporter" | undefined,
+  role: "exporter" | "importer" | undefined,
   signal?: AbortSignal,
 ): Promise<Organisation[]> {
   const suffix = role ? `?role=${role}` : "";

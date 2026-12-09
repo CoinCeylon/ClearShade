@@ -75,7 +75,10 @@ export function useTransaction(id: string | undefined, label?: string) {
   const status = query.data?.status;
   const final = status !== undefined && FINAL_TX_STATUSES.includes(status);
   useEffect(() => {
-    if (final) void queryClient.invalidateQueries({ queryKey: ["titles"] });
+    if (!final) return;
+    void queryClient.invalidateQueries({ queryKey: ["titles"] });
+    // The exporter's own records of its titles: listings and activity move with the transaction.
+    void queryClient.invalidateQueries({ queryKey: ["exporter"] });
   }, [final, queryClient]);
 
   return { ...query, progress: query.data ? progressOf(query.data, label) : undefined };

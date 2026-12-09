@@ -31,7 +31,13 @@ const BY_KEY = "key";
  */
 export function transferBlock(
   title: Pick<TitleDetail, "status" | "pledged" | "listed">,
-  context: { isHolder: boolean; demoMode: boolean; inProgress: boolean },
+  context: {
+    isHolder: boolean;
+    demoMode: boolean;
+    inProgress: boolean;
+    /** A sale waiting for the lender: not on Cardano yet, so the title itself does not show it. */
+    saleProposed?: boolean;
+  },
 ): string | null {
   if (!context.isHolder) return "Your organisation does not hold this title.";
   if (title.status === "issuing") return "The title is still being issued.";
@@ -39,6 +45,8 @@ export function transferBlock(
   if (context.inProgress) return "Another transaction for this title is in progress.";
   if (title.status === "surrender_requested") return "A surrender has been requested for this title.";
   if (title.listed) return "The title is listed for sale. Cancel the listing before transferring it.";
+  if (context.saleProposed)
+    return "A sale of this title is waiting for your lender. Cancel the sale before transferring the title.";
   if (title.pledged && !context.demoMode)
     return "This title is pledged. The title contract rejects a transfer while a lender holds the pledge.";
   return null;

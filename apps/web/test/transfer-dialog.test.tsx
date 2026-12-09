@@ -30,6 +30,11 @@ function page(title: Record<string, unknown> = {}, session: Record<string, unkno
     [`GET /v1/titles/${TITLE_ID}`]: json(200, titleDetail({ holder, ...title })),
     "GET /v1/financing-requests": json(200, { items: [] }),
     "GET /v1/organisations": json(200, ORGANISATIONS),
+    // What else the title's page reads: its documents, checks, sales and activity.
+    [`GET /v1/titles/${TITLE_ID}/documents`]: json(200, { items: [] }),
+    "GET /v1/checks": json(200, { items: [] }),
+    "GET /v1/listings": json(200, { items: [] }),
+    "GET /v1/events": json(200, { items: [] }),
     ...more,
   });
 }
@@ -347,15 +352,15 @@ describe("the exporter's title page", () => {
             id: "fr-1",
             titleId: TITLE_ID,
             blNumber: "SOLU2612040017",
-            bank: { id: "bank-a", name: "Bank A (Colombo)" },
-            status: "approved",
+            bank: { id: "bank-a", name: "Bank A", city: "Colombo" },
+            status: "pledged",
             createdAt: "2026-12-04T11:00:00.000Z",
           },
           {
             id: "fr-2",
             titleId: `72${"00".repeat(31)}`,
             blNumber: "SOLU2611300042",
-            bank: { id: "bank-b", name: "Bank B (Colombo)" },
+            bank: { id: "bank-b", name: "Bank B", city: "Colombo" },
             status: "declined",
             createdAt: "2026-12-01T11:00:00.000Z",
           },
@@ -379,7 +384,7 @@ describe("the exporter's title page", () => {
     const financing = within(screen.getByRole("region", { name: "Financing requests" }));
     expect(financing.getByText("Off-chain")).toBeVisible();
     expect(await financing.findByText("You asked Bank A (Colombo) for financing")).toBeVisible();
-    expect(financing.getByText("Approved")).toBeVisible();
+    expect(financing.getByText("Financed: title pledged")).toBeVisible();
     // A request about another title is not shown here.
     expect(financing.queryByText(/Bank B/)).toBeNull();
 

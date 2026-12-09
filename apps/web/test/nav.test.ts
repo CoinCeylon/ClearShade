@@ -15,7 +15,8 @@ describe("navFor", () => {
   });
 
   it.each(ROLES)("every %s link stays inside that role's part of the site", (role) => {
-    for (const item of navFor(role)) expect(canOpen(role, item.href)).toBe(true);
+    for (const item of navFor(role))
+      for (const path of [item.href, ...(item.also ?? [])]) expect(canOpen(role, path)).toBe(true);
     expect(navFor(role)[0]?.href).toBe(homeFor(role));
   });
 
@@ -53,6 +54,13 @@ describe("currentItem", () => {
     expect(currentItem("exporter", "/exporter")?.label).toBe("Dashboard");
     expect(currentItem("exporter", "/exporter/titles")?.label).toBe("Titles");
     expect(currentItem("exporter", "/exporter/titles/abc123")?.label).toBe("Titles");
+  });
+
+  it("marks Sales on a sale's own pages, which live at another path", () => {
+    expect(currentItem("exporter", "/exporter/listings/abc123/confirm")?.label).toBe("Sales");
+    expect(currentItem("exporter", "/exporter/sales")?.label).toBe("Sales");
+    // Not a path that only starts with the same letters.
+    expect(currentItem("exporter", "/exporter/listings-archive")?.label).toBe("Dashboard");
   });
 
   it("marks nothing on another role's page", () => {

@@ -6,30 +6,46 @@ import { NextResponse, type NextRequest } from "next/server";
 import { config } from "@/lib/config";
 import type { Role } from "@/lib/nav";
 
+import { isSampleName, sampleDocument } from "../sample-documents";
 import {
   approveSurrender,
   createApiKey,
+  findStoredTitle,
   findTitle,
   findTransaction,
   issueTitle,
   listApiKeys,
-  listChecks,
-  listEvents,
-  listFinancingRequests,
-  listOwnListings,
   listTitles,
   once,
   ORGANISATIONS,
   organisationsWithRole,
   resetStore,
   revokeApiKey,
+  sampleTitleOf,
   transferTitle,
 } from "../store";
+import {
+  cancelListing,
+  confirmFunds,
+  createFinancingRequest,
+  createListing,
+  findCheck,
+  findListing,
+  isDocumentType,
+  listBanks,
+  listChecks,
+  listDocuments,
+  listEvents,
+  listFinancingRequests,
+  listOwnListings,
+  startCheck,
+  uploadDocument,
+} from "../trade";
 
 /*
  * STAND-IN for the platform API: sessions (#15), the title, transaction and API-key endpoints the
- * carrier and exporter portals use (#32), and the exporter's dashboard lists (#32, #43). Delete this
- * folder when those are merged.
+ * carrier and exporter portals use (#32), and the exporter's documents, checks, financing requests
+ * and listings (#41, #42, #43). Delete this folder when those are merged.
  *
  * It exists so the screens can be built and shown before the API exists. It answers only when
  * no API URL is configured (`NEXT_PUBLIC_API_URL` unset); with a real API configured every path
@@ -131,6 +147,13 @@ function route(request: NextRequest): string | undefined {
 const TITLE = /^\/v1\/titles\/([0-9a-f]{64})$/;
 const TITLE_SURRENDER = /^\/v1\/titles\/([0-9a-f]{64})\/surrender$/;
 const TITLE_TRANSFER = /^\/v1\/titles\/([0-9a-f]{64})\/transfer$/;
+const TITLE_DOCUMENTS = /^\/v1\/titles\/([0-9a-f]{64})\/documents$/;
+const TITLE_CHECKS = /^\/v1\/titles\/([0-9a-f]{64})\/checks$/;
+const TITLE_LISTINGS = /^\/v1\/titles\/([0-9a-f]{64})\/listings$/;
+const CHECK = /^\/v1\/checks\/([\w-]{1,64})$/;
+const LISTING = /^\/v1\/listings\/([\w-]{1,64})$/;
+const LISTING_ACTION = /^\/v1\/listings\/([\w-]{1,64})\/(cancel|confirm-funds)$/;
+const SAMPLE_DOCUMENT = /^\/v1\/demo\/sample-documents\/([0-9a-f]{64})\/([a-z-]{1,40})\.pdf$/;
 const KEY_HASH = /^[0-9a-f]{56}$/;
 const TRANSACTION = /^\/v1\/transactions\/([\w-]{1,64})$/;
 const API_KEY_REVOKE = /^\/v1\/api-keys\/([\w-]{1,64})\/revoke$/;
@@ -184,20 +207,78 @@ export function GET(request: NextRequest): NextResponse {
   if (path === "/v1/organisations") return NextResponse.json(organisationsWithRole(query.get("role")));
   if (path === "/v1/api-keys") return NextResponse.json(listApiKeys(user.organisation.id));
 
-  // The exporter's dashboard. Each list holds only the caller's own organisation's records.
-  if (path === "/v1/checks") return NextResponse.json(listChecks(viewerOf(user)));
-  if (path === "/v1/financing-requests") return NextResponse.json(listFinancingRequests(viewerOf(user)));
-  if (path === "/v1/listings") return NextResponse.json(listOwnListings(viewerOf(user)));
+  // The exporter's trade. Each list holds only the caller's own organisation's records.
+  const viewer = viewerOf(user);
+  const notFound = () => problem(404, "not-found", "Not found", request);
+  if (path === "/v1/checks") return NextResponse.json(listChecks(viewer, query.get("titleId")));
+  if (path === "/v1/financing-requests") return NextResponse.json(listFinancingRequests(viewer));
+  if (path === "/v1/listings") return NextResponse.json(listOwnListings(viewer, query.get("titleId")));
+  if (path === "/v1/banks") return NextResponse.json(listBanks(query.get("purpose")));
   if (path === "/v1/events") {
     const limit = Number.parseInt(query.get("limit") ?? "10", 10) || 10;
-    return NextResponse.json(listEvents(viewerOf(user), limit));
+    return NextResponse.json(listEvents(viewer, limit, query.get("titleId")));
+  }
+  const documents = TITLE_DOCUMENTS.exec(path);
+  if (documents) {
+    const found = listDocuments(viewer, documents[1]!);
+    return found ? NextResponse.json(found) : notFound();
+  }
+  const check = CHECK.exec(path);
+  if (check) {
+    const found = findCheck(viewer, check[1]!);
+    return found ? NextResponse.json(found) : notFound();
+  }
+  const listing = LISTING.exec(path);
+  if (listing) {
+    const found = findListing(viewer, listing[1]!);
+    return found ? NextResponse.json(found) : notFound();
   }
 
-  return problem(404, "not-found", "Not found", request);
+  // Fictional documents to try the upload with, made for the title asked about. Stand-in only.
+  const sample = SAMPLE_DOCUMENT.exec(path);
+  if (sample) {
+    const stored = findStoredTitle(viewer, sample[1]!);
+    const name = sample[2]!;
+    if (!stored || !isSampleName(name)) return notFound();
+    return new NextResponse(Buffer.from(sampleDocument(name, sampleTitleOf(stored))), {
+      headers: {
+        "content-type": "application/pdf",
+        "content-disposition": `attachment; filename="${name}.pdf"`,
+        "cache-control": "no-store",
+      },
+    });
+  }
+
+  return notFound();
 }
 
 const MAX_BL_PDF_BYTES = 10 * 1024 * 1024;
 const PDF_MAGIC = "%PDF-";
+
+/** `POST /v1/titles/{id}/documents`: multipart, `type` and `document` (the PDF). */
+async function upload(request: NextRequest, user: StandInUser, titleId: string): Promise<NextResponse> {
+  const key = request.headers.get("idempotency-key");
+  if (!key) return problem(400, "idempotency-key-required", "Idempotency-Key is required", request);
+
+  const form = await request.formData().catch(() => undefined);
+  const type = form?.get("type");
+  const document = form?.get("document");
+  if (!isDocumentType(type) || !(document instanceof File))
+    return problem(400, "validation-error", "Expected the parts type and document", request);
+  if (document.size > MAX_BL_PDF_BYTES)
+    return problem(413, "payload-too-large", "The PDF is larger than 10 MB", request);
+  const bytes = Buffer.from(await document.arrayBuffer());
+  if (!bytes.subarray(0, 1024).includes(PDF_MAGIC))
+    return problem(415, "unsupported-media-type", "The document is not a PDF", request);
+
+  const outcome = once(user.organisation.id, key, () =>
+    uploadDocument(viewerOf(user), titleId, type, { name: document.name, bytes }),
+  );
+  if (outcome.ok) return NextResponse.json(outcome.answer, { status: 201 });
+  return outcome.reason === "not-found"
+    ? problem(404, "not-found", "Not found", request)
+    : problem(403, "forbidden", "Only the holder uploads documents for a title", request);
+}
 
 /** `POST /v1/titles`: multipart, `data` (the bill as JSON) and `document` (the PDF). */
 async function issue(request: NextRequest, user: StandInUser): Promise<NextResponse> {
@@ -247,13 +328,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const path = route(request);
   if (path === undefined) return problem(404, "not-found", "Not found", request);
 
-  // The one multipart call is handled before the body is read as JSON.
-  if (path === "/v1/titles") {
-    const issuer = currentUser(request);
-    if (!issuer) return problem(401, "unauthenticated", "Not signed in", request);
-    if (request.headers.get("x-csrf-token") !== csrfFor(issuer))
+  // The two multipart calls are handled before the body is read as JSON.
+  const documents = TITLE_DOCUMENTS.exec(path);
+  if (path === "/v1/titles" || documents) {
+    const sender = currentUser(request);
+    if (!sender) return problem(401, "unauthenticated", "Not signed in", request);
+    if (request.headers.get("x-csrf-token") !== csrfFor(sender))
       return problem(403, "csrf-failed", "CSRF check failed", request);
-    return issue(request, issuer);
+    return documents ? upload(request, sender, documents[1]!) : issue(request, sender);
   }
 
   const body: unknown = await request.json().catch(() => undefined);
@@ -353,6 +435,74 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           "Only an active title that is not listed can be transferred.",
         );
     }
+  }
+
+  const viewer = viewerOf(user);
+  const record = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
+  /** The answer to an action the stand-in refused. */
+  const refused = (what: string, outcome: { reason: string; detail?: string }): NextResponse => {
+    switch (outcome.reason) {
+      case "not-found":
+        return problem(404, "not-found", "Not found", request);
+      case "not-holder":
+        return problem(403, "forbidden", "Only the holder of the title can do this", request);
+      case "invalid":
+      case "unknown-bank":
+        return problem(400, "validation-error", what, request, outcome.detail ?? "Unknown bank.");
+      case "documents-missing":
+        return problem(422, "documents-missing", what, request, outcome.detail);
+      case "busy":
+        return problem(409, "conflict", what, request, "Another transaction for this title is in progress.");
+      default:
+        return problem(409, "conflict", what, request, outcome.detail);
+    }
+  };
+  const idempotent = <T>(action: () => T): T | NextResponse => {
+    const key = request.headers.get("idempotency-key");
+    if (!key) return problem(400, "idempotency-key-required", "Idempotency-Key is required", request);
+    return once(user.organisation.id, key, action);
+  };
+
+  const checks = TITLE_CHECKS.exec(path);
+  if (checks) {
+    const outcome = idempotent(() => startCheck(viewer, checks[1]!));
+    if (outcome instanceof NextResponse) return outcome;
+    return outcome.ok
+      ? NextResponse.json(outcome.answer, { status: 202 })
+      : refused("The check could not be started", outcome);
+  }
+  if (path === "/v1/financing-requests") {
+    const outcome = idempotent(() => createFinancingRequest(viewer, record));
+    if (outcome instanceof NextResponse) return outcome;
+    return outcome.ok
+      ? NextResponse.json(outcome.answer, { status: 201 })
+      : refused("The financing request could not be sent", outcome);
+  }
+  const listings = TITLE_LISTINGS.exec(path);
+  if (listings) {
+    const outcome = idempotent(() => createListing(viewer, listings[1]!, record));
+    if (outcome instanceof NextResponse) return outcome;
+    return outcome.ok
+      ? NextResponse.json(outcome.answer, { status: 202 })
+      : refused("The title could not be listed", outcome);
+  }
+  const listingAction = LISTING_ACTION.exec(path);
+  if (listingAction) {
+    const [, listingId, action] = listingAction;
+    if (action === "cancel") {
+      const outcome = idempotent(() => cancelListing(viewer, listingId!));
+      if (outcome instanceof NextResponse) return outcome;
+      return outcome.ok
+        ? NextResponse.json(outcome.answer, { status: outcome.answer.transactionId ? 202 : 200 })
+        : refused("The listing could not be cancelled", outcome);
+    }
+    if (record.confirmed !== true)
+      return problem(400, "validation-error", "The confirmation is required", request);
+    const outcome = idempotent(() => confirmFunds(viewer, listingId!));
+    if (outcome instanceof NextResponse) return outcome;
+    return outcome.ok
+      ? NextResponse.json(outcome.answer)
+      : refused("The confirmation could not be recorded", outcome);
   }
 
   if (path === "/v1/api-keys") {

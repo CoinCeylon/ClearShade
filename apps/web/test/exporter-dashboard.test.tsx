@@ -6,7 +6,7 @@ import { ExporterDashboard } from "@/app/(portal)/exporter/dashboard";
 import { TitleList } from "@/components/title-list";
 
 import { json, problem, renderApp, seriousViolations, stubApi } from "./helpers";
-import { OTHER_TITLE_ID, TITLE_ID, titleSummary, TX_HASH, urlOf } from "./title-fixtures";
+import { NEW_HOLDER_KEY, OTHER_TITLE_ID, TITLE_ID, titleSummary, TX_HASH, urlOf } from "./title-fixtures";
 
 const items = (rows: unknown[]) => json(200, { items: rows });
 
@@ -22,17 +22,18 @@ const REQUEST = {
   id: "fr-1",
   titleId: TITLE_ID,
   blNumber: "SOLU2612040017",
-  bank: { id: "bank-a", name: "Bank A (Colombo)" },
-  status: "approved",
+  bank: { id: "bank-a", name: "Bank A", city: "Colombo" },
+  instrument: "title",
+  status: "pledged",
   createdAt: "2026-12-04T11:00:00.000Z",
 };
 const LISTING = {
   id: "ls-1",
   titleId: OTHER_TITLE_ID,
   blNumber: "SOLU2611300042",
-  mode: "A",
+  settlement: "bank_confirmed",
   status: "open",
-  buyer: { name: "Hanse Tea Import" },
+  buyer: { name: "Hanse Tea Import", keyHash: NEW_HOLDER_KEY },
   expiresAt: "2026-12-14T09:00:00.000Z",
 };
 const EVENTS = [
@@ -98,7 +99,7 @@ describe("the exporter's dashboard", () => {
 
     const financing = panel("Financing requests");
     expect(await financing.findByText("Bank A (Colombo)")).toBeVisible();
-    expect(financing.getByText("Approved")).toBeVisible();
+    expect(financing.getByText("Financed: title pledged")).toBeVisible();
     expect(financing.getByText("Off-chain")).toBeVisible();
     // The bank is named only here, never beside the public status.
     expect(titles.queryByText(/Bank/)).toBeNull();
@@ -120,13 +121,14 @@ describe("the exporter's dashboard", () => {
     const rows = activity.getAllByRole("listitem");
     // An event type the app does not know is left out.
     expect(rows).toHaveLength(2);
-    expect(within(rows[0]!).getByRole("link", { name: /On Cardano/ })).toHaveAttribute(
+    expect(within(rows[0]!).getByText("Public on Cardano")).toBeVisible();
+    expect(within(rows[0]!).getByRole("link", { name: /View transaction/ })).toHaveAttribute(
       "href",
       `https://preprod.cardanoscan.io/transaction/${TX_HASH}`,
     );
     expect(within(rows[1]!).getByText("Document check completed for bill SOLU2612040017")).toBeVisible();
     expect(within(rows[1]!).getByText("Off-chain")).toBeVisible();
-    expect(within(rows[1]!).queryByRole("link", { name: /On Cardano/ })).toBeNull();
+    expect(within(rows[1]!).queryByRole("link", { name: /View transaction/ })).toBeNull();
 
     // The newest events are asked for, not the whole feed.
     const asked = fetchStub.mock.calls.map((call) => urlOf(call));
@@ -220,9 +222,10 @@ describe("the exporter's dashboard", () => {
   });
 
   it.each([
-    [{ status: "running" }, "Running"],
+    [{ status: "queued" }, "Running"],
+    [{ status: "extracting" }, "Running"],
     [{ status: "completed", outcome: "fail" }, "Failed"],
-    [{ status: "completed", outcome: "review" }, "Needs review"],
+    [{ status: "completed", outcome: "needs_review" }, "Needs review"],
     [{ status: "failed" }, "Could not be run"],
   ])("words a check %o", async (overrides, word) => {
     stubApi({ ...FULL, "GET /v1/checks": items([{ ...CHECK, outcome: undefined, ...overrides }]) });
@@ -233,7 +236,9 @@ describe("the exporter's dashboard", () => {
   it("marks a listing that waits for the lender as an off-chain draft", async () => {
     stubApi({
       ...FULL,
-      "GET /v1/listings": items([{ ...LISTING, status: "awaiting_lender", buyer: undefined }]),
+      "GET /v1/listings": items([
+        { ...LISTING, status: "awaiting_lender", pledged: true, buyer: { keyHash: NEW_HOLDER_KEY } },
+      ]),
     });
     renderApp(<ExporterDashboard />);
     const sales = panel("Sales");

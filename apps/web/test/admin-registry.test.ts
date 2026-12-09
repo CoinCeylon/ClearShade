@@ -53,7 +53,7 @@ describe("with a platform API: read from Cardano", () => {
     expect(result).toMatchObject({
       state: "ok",
       source: "cardano",
-      token: REGISTRY_TOKEN,
+      token: f.DEPLOYED.registry,
       utxo: { txHash: "5e".repeat(32), index: 0 },
       datum: registry(),
       chain: { blockHeight: f.BLOCK },

@@ -1,5 +1,10 @@
-import { bytesToHex } from "@/lib/cardano/cbor";
-import { encodeRegistryDatum } from "@/lib/cardano/write";
+import { blake2b224 } from "@clearshade/shared";
+
+import { writeWitnessSet } from "@/lib/admin/witness";
+import { bech32Encode } from "@/lib/cardano/address";
+import { bytesToHex, hexToBytes } from "@/lib/cardano/cbor";
+import { preprodSlotAt } from "@/lib/cardano/slots";
+import { encodeRegistryDatum, encodeTransaction, type BodyToWrite } from "@/lib/cardano/write";
 import type { RegistryDatum } from "@/lib/chain/registry-datum";
 
 import * as f from "./chain-fixtures";
@@ -21,10 +26,12 @@ export const registry = (change: Partial<RegistryDatum> = {}): RegistryDatum => 
 });
 
 export const REGISTRY_UTXO = { txHash: "5e".repeat(32), index: 0 };
+/** The registry script's own address on a test network: type 7, then the script's hash. */
+export const REGISTRY_ADDRESS_HEX = `70${f.REGISTRY_POLICY}`;
 export const REGISTRY_TOKEN = {
   policyId: f.REGISTRY_POLICY,
   assetName: f.REGISTRY_NAME,
-  address: f.REGISTRY_ADDRESS,
+  address: bech32Encode("addr_test", hexToBytes(REGISTRY_ADDRESS_HEX)),
 };
 
 /** What the stand-in says Cardano holds of the registry. */
@@ -99,3 +106,109 @@ export const auditEntry = (number: number, change: Record<string, unknown> = {})
   redacted: [],
   ...change,
 });
+
+/* A registry update (part 2 of #57). */
+
+/**
+ * Made-up verification keys: 32 bytes each, with no private key behind them. Their key hashes are
+ * worked out as Cardano does, so a witness "from" one of them names an admin of `signedRegistry`.
+ */
+export const VKEYS = ["a1", "a2", "a3"].map((byte) => byte.repeat(32)) as [string, string, string];
+export const [SIGNER_1, SIGNER_2, SIGNER_3] = VKEYS.map((vkey) =>
+  bytesToHex(blake2b224(hexToBytes(vkey))),
+) as [string, string, string];
+/** A key that is no admin, with its key hash. */
+export const STRANGER_VKEY = "ee".repeat(32);
+export const STRANGER = bytesToHex(blake2b224(hexToBytes(STRANGER_VKEY)));
+
+/** The registry of the update tests: its admins are the three signers above, two of whom must sign. */
+export const signedRegistry = (change: Partial<RegistryDatum> = {}): RegistryDatum =>
+  registry({ admins: [SIGNER_1, SIGNER_2, SIGNER_3], ...change });
+
+export const signerNames = () => ({
+  items: [
+    { keyHash: f.CARRIER, kind: "carrier", name: "Serendib Ocean Lines" },
+    { keyHash: f.LENDER, kind: "bank", name: "Bank A (Colombo)" },
+    { keyHash: f.BANK_C, kind: "bank", name: "Bank C (Hamburg)" },
+    { keyHash: SIGNER_1, kind: "admin", name: "Admin key 1" },
+    { keyHash: SIGNER_2, kind: "admin", name: "Admin key 2" },
+    { keyHash: SIGNER_3, kind: "admin", name: "Admin key 3" },
+  ],
+});
+
+/** A witness set holding one made-up signature for each given verification key. */
+export const witnessFor = (...vkeys: string[]) =>
+  writeWitnessSet(vkeys.map((vkey) => ({ vkey, signature: "5a".repeat(64) })));
+
+export const UPDATE_SPONSOR = "c7".repeat(28);
+export const UPDATE_VALID_TO = NOW + 30 * 60_000;
+export const AUTH_NFT = { policyId: f.REGISTRY_POLICY, assetName: f.REGISTRY_NAME, quantity: 1n };
+
+/** The registry with a carrier added: what the usual update puts in place. */
+export const NEXT_CARRIER = { key: NEW_KEY, codeHex: "4e455731", code: "NEW1" };
+export const nextRegistry = (): RegistryDatum =>
+  signedRegistry({ carriers: [...signedRegistry().carriers, NEXT_CARRIER] });
+
+/** The `Update` transaction the platform is expected to build. Each call gives a fresh one to change. */
+export function updateBody(
+  next: RegistryDatum = nextRegistry(),
+  signers = [SIGNER_1, SIGNER_2],
+): BodyToWrite {
+  const sponsor = `60${UPDATE_SPONSOR}`;
+  return {
+    inputs: [REGISTRY_UTXO, { txHash: "d8".repeat(32), index: 0 }],
+    outputs: [
+      {
+        address: REGISTRY_ADDRESS_HEX,
+        lovelace: 2_500_000n,
+        assets: [{ ...AUTH_NFT }],
+        inlineDatum: encodeRegistryDatum(next),
+      },
+      { address: sponsor, lovelace: 41_587_655n },
+    ],
+    fee: 412_345n,
+    validUntil: BigInt(preprodSlotAt(UPDATE_VALID_TO)),
+    scriptDataHash: "d6".repeat(32),
+    collateral: [{ txHash: "d8".repeat(32), index: 1 }],
+    collateralReturn: { address: sponsor, lovelace: 4_381_482n },
+    totalCollateral: 618_518n,
+    requiredSigners: [...signers],
+    referenceInputs: [{ txHash: "e7".repeat(32), index: 0 }],
+  };
+}
+
+export function updateTx(
+  change?: (body: BodyToWrite) => void,
+  next?: RegistryDatum,
+  signers?: string[],
+): string {
+  const body = updateBody(next, signers);
+  change?.(body);
+  return encodeTransaction(body);
+}
+
+export const UPDATE_ID = "ru-0001";
+export const UPDATE_TX_ID = "tx-update-1";
+export const UPDATES = "GET /v1/admin/registry-updates";
+export const UPDATE = `GET /v1/admin/registry-updates/${UPDATE_ID}`;
+export const BUILD_UPDATE = "POST /v1/admin/registry-updates";
+export const UPDATE_WITNESSES = `POST /v1/transactions/${UPDATE_TX_ID}/witnesses`;
+export const UPDATE_TX = `GET /v1/transactions/${UPDATE_TX_ID}`;
+export const PRACTICE_WITNESS = "GET /v1/demo/admin/practice-witness";
+
+export const registryUpdate = (change: Record<string, unknown> = {}) => ({
+  id: UPDATE_ID,
+  createdAt: new Date(NOW - 5 * 60_000).toISOString(),
+  createdBy: "Dilini Jayasuriya",
+  transactionId: UPDATE_TX_ID,
+  status: "built",
+  unsignedTx: updateTx(),
+  validTo: new Date(UPDATE_VALID_TO).toISOString(),
+  basedOn: REGISTRY_UTXO,
+  signers: [SIGNER_1, SIGNER_2],
+  signatures: [],
+  ...change,
+});
+
+export const signedBy = (...keys: string[]) =>
+  keys.map((keyHash, index) => ({ keyHash, signedAt: new Date(NOW - (4 - index) * 60_000).toISOString() }));

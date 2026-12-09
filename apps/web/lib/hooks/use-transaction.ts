@@ -22,6 +22,7 @@ const PURPOSE_LABEL: Record<string, string> = {
   cancel_listing: "Cancel listing",
   buy: "Buy",
   confirm_release: "Release",
+  registry_update: "Registry update",
 };
 
 const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

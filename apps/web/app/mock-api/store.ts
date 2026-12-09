@@ -50,7 +50,15 @@ export const BANKS = {
 
 /* Transactions */
 
-type TxPurpose = "issue" | "surrender" | "transfer" | "list" | "cancel_listing" | "confirm_release" | "buy";
+type TxPurpose =
+  | "issue"
+  | "surrender"
+  | "transfer"
+  | "list"
+  | "cancel_listing"
+  | "confirm_release"
+  | "buy"
+  | "registry_update";
 type Refusal = { title: string; detail: string; nodeMessage: string };
 export type StoredTx = {
   id: string;
@@ -71,6 +79,11 @@ export type StoredTx = {
     organisationId: string;
     /** Which of the signers the wallet is. */
     role: string;
+    /**
+     * A registry update (#57) waits for several admins. Then this lists the signers whose witness
+     * has arrived, and the clock starts when the last one has.
+     */
+    signed?: string[];
     witnessedAt?: number;
   };
 };
@@ -84,6 +97,8 @@ const SIGNERS: Record<TxPurpose, string[]> = {
   confirm_release: ["importer's bank", "holder", "fee sponsor"],
   // The importer's wallet pays the fee of a Buy itself (DESIGN §5.5).
   buy: ["buyer"],
+  // Always replaced by the admins the update names: see `admin.ts`.
+  registry_update: ["admins", "fee sponsor"],
 };
 
 const SIGNED_AFTER = 1500;
@@ -107,7 +122,9 @@ function txView(tx: StoredTx, now: number) {
       // sponsor signs last, after the wallet.
       requiredSigners: signers.map((role) => ({
         role,
-        signed: role !== tx.wallet?.role && role !== "fee sponsor",
+        signed: tx.wallet?.signed
+          ? tx.wallet.signed.includes(role)
+          : role !== tx.wallet?.role && role !== "fee sponsor",
       })),
       validTo: new Date(tx.wallet.validTo).toISOString(),
     };

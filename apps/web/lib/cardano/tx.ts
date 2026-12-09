@@ -75,6 +75,8 @@ export type TxBody = {
   totalCollateral: bigint | undefined;
   /** Token names minted or burned, with the quantity: below zero for a burn. Empty when nothing is. */
   mint: TxAsset[];
+  /** Key hashes that must sign beside the owners of the inputs. Empty when none is named. */
+  requiredSigners: string[];
 };
 
 function input(item: Cbor): TxInput {
@@ -170,5 +172,9 @@ export function decodeTransaction(hex: string): TxBody {
     collateralReturn: optional(BODY.collateralReturn, output),
     totalCollateral: optional(BODY.totalCollateral, (item) => asUint(item, "total collateral")),
     mint: optional(BODY.mint, (item) => assets(item, "mint", true)) ?? [],
+    requiredSigners:
+      optional(BODY.requiredSigners, (item) =>
+        asSet(item, "required signers").map((key) => bytesToHex(asBytes(key, "required signer", 28))),
+      ) ?? [],
   };
 }

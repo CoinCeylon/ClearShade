@@ -124,6 +124,8 @@ export type OutputToWrite = {
   assets?: TxAsset[];
   /** Plutus data, already written. */
   inlineDatum?: Bytes;
+  /** Only the hash of a datum, when no inline datum is given: for tests of what a check refuses. */
+  datumHash?: string;
   scriptRef?: boolean;
 };
 
@@ -171,6 +173,8 @@ export function outputBytes(output: OutputToWrite): Bytes {
   ];
   if (output.inlineDatum)
     entries.push([cbor.uint(2), cbor.array([cbor.uint(1), cbor.tag(24, cbor.bytes(output.inlineDatum))])]);
+  else if (output.datumHash)
+    entries.push([cbor.uint(2), cbor.array([cbor.uint(0), cbor.bytes(output.datumHash)])]);
   // A one-byte "script" of language 3, for tests: the check refuses any stored script.
   if (output.scriptRef)
     entries.push([cbor.uint(3), cbor.tag(24, cbor.bytes(cbor.array([cbor.uint(3), cbor.bytes("00")])))]);

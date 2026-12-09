@@ -6,7 +6,19 @@ import { NextResponse, type NextRequest } from "next/server";
 import { config } from "@/lib/config";
 import type { Role } from "@/lib/nav";
 
-import { chainRegistry, health, listAudit, listMemberNames, midnightMembers } from "../admin";
+import {
+  addRegistryWitness,
+  buildRegistryUpdate,
+  chainRegistry,
+  findRegistryUpdate,
+  health,
+  isRegistryUpdateTx,
+  listAudit,
+  listMemberNames,
+  listRegistryUpdates,
+  midnightMembers,
+  practiceWitness,
+} from "../admin";
 import {
   addWitness,
   approveSurrenderFor,
@@ -172,6 +184,7 @@ const CHAIN_TITLE = /^\/v1\/demo\/chain\/titles\/([0-9a-f]{64})$/;
 const SAMPLE_DOCUMENT = /^\/v1\/demo\/sample-documents\/([0-9a-f]{64})\/([a-z-]{1,40})\.pdf$/;
 const KEY_HASH = /^[0-9a-f]{56}$/;
 const TRANSACTION = /^\/v1\/transactions\/([\w-]{1,64})$/;
+const REGISTRY_UPDATE = /^\/v1\/admin\/registry-updates\/([\w-]{1,64})$/;
 const API_KEY_REVOKE = /^\/v1\/api-keys\/([\w-]{1,64})\/revoke$/;
 
 const viewerOf = (user: StandInUser) => ({ organisationId: user.organisation.id, role: user.role });
@@ -254,9 +267,20 @@ export function GET(request: NextRequest): NextResponse {
   // What Cardano would hold of the stand-in's registry. Stand-in only: the real one is read from Cardano.
   if (path === "/v1/demo/chain/registry") return NextResponse.json(chainRegistry());
   // The consortium admin's reads (issue #57). Every other role gets the same refusal for all of them.
-  if (path.startsWith("/v1/admin/")) {
+  if (path.startsWith("/v1/admin/") || path === "/v1/demo/admin/practice-witness") {
     if (user.role !== "admin")
       return problem(403, "forbidden", "Only a consortium admin reads this", request);
+    if (path === "/v1/admin/registry-updates") return NextResponse.json(listRegistryUpdates());
+    const update = REGISTRY_UPDATE.exec(path);
+    if (update) {
+      const found = findRegistryUpdate(update[1]!);
+      return found ? NextResponse.json(found) : notFound();
+    }
+    // A made-up witness for a made-up admin key. Stand-in only: the platform has no such call.
+    if (path === "/v1/demo/admin/practice-witness") {
+      const found = practiceWitness(query.get("update"), query.get("keyHash"));
+      return found ? NextResponse.json(found) : notFound();
+    }
     if (path === "/v1/admin/members") return NextResponse.json(listMemberNames());
     if (path === "/v1/admin/midnight-members") return NextResponse.json(midnightMembers());
     if (path === "/v1/admin/health") return NextResponse.json(health());
@@ -598,7 +622,27 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       ? problem(404, "not-found", "Not found", request)
       : problem(409, "conflict", "The surrender could not be prepared", request, outcome.detail);
   }
+  // The consortium admin's registry update (issue #57).
+  if (path.startsWith("/v1/admin/")) {
+    if (user.role !== "admin") return problem(403, "forbidden", "Only a consortium admin does this", request);
+    if (path !== "/v1/admin/registry-updates") return problem(404, "not-found", "Not found", request);
+    const outcome = idempotent(() => buildRegistryUpdate(user.name, body));
+    if (outcome instanceof NextResponse) return outcome;
+    return outcome.ok
+      ? NextResponse.json(outcome.answer, { status: 201 })
+      : refused("The registry update could not be built", outcome);
+  }
   const witnesses = WITNESSES.exec(path);
+  // An admin's witness for a registry update. To anyone else the transaction does not exist.
+  if (witnesses && isRegistryUpdateTx(witnesses[1]!)) {
+    if (user.role !== "admin") return problem(404, "not-found", "Not found", request);
+    const outcome = idempotent(() => addRegistryWitness(witnesses[1]!, record));
+    if (outcome instanceof NextResponse) return outcome;
+    if (outcome.ok) return NextResponse.json(outcome.answer, { status: 202 });
+    return outcome.reason === "not-a-signer"
+      ? problem(422, "witness-not-a-signer", "The signature was not accepted", request, outcome.detail)
+      : refused("The signature was not accepted", outcome);
+  }
   if (witnesses) {
     const outcome = idempotent(() => addWitness(viewer, witnesses[1]!, record));
     if (outcome instanceof NextResponse) return outcome;

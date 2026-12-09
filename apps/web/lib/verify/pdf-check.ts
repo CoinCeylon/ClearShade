@@ -1,4 +1,6 @@
-import { docCommitment, fromHex, hex, sha256 } from "@clearshade/shared";
+import { docCommitment, fromHex, hex } from "@clearshade/shared";
+
+import { hashPdf, PdfError, type PdfFailure } from "../pdf";
 
 /*
  * Checks a PDF against a title's on-chain document commitment, entirely in the browser:
@@ -21,33 +23,9 @@ export function normaliseDocSalt(input: string): string | null {
   return DOC_SALT.test(salt) ? salt : null;
 }
 
-export type PdfCheckFailure = "too-large" | "not-pdf" | "empty";
-
-export class PdfCheckError extends Error {
-  override name = "PdfCheckError";
-  constructor(readonly reason: PdfCheckFailure) {
-    super(`the file cannot be checked: ${reason}`);
-  }
-}
-
-const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
-
-/** PDF readers accept the marker anywhere in the first 1024 bytes, so this does too. */
-function hasPdfMarker(bytes: Uint8Array): boolean {
-  const last = Math.min(bytes.length, 1024) - PDF_MAGIC.length;
-  for (let start = 0; start <= last; start++) {
-    if (PDF_MAGIC.every((byte, offset) => bytes[start + offset] === byte)) return true;
-  }
-  return false;
-}
-
-async function sha256Of(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
-  // The browser's own hashing is used when it is offered. It is not offered on a plain http page
-  // that is not localhost, so the shared pure-JavaScript hash is the fallback; both give the same answer.
-  const subtle = globalThis.crypto?.subtle as SubtleCrypto | undefined;
-  if (subtle) return new Uint8Array(await subtle.digest("SHA-256", bytes));
-  return sha256(bytes);
-}
+/** Why a file could not be checked. The reading and hashing are shared with the carrier's issue form. */
+export { PdfError as PdfCheckError };
+export type PdfCheckFailure = PdfFailure;
 
 export type PdfCheckResult = { matches: boolean; /** The file's SHA-256, in hexadecimal. */ sha256: string };
 
@@ -58,15 +36,9 @@ export async function checkPdf(
 ): Promise<PdfCheckResult> {
   const salt = normaliseDocSalt(docSaltHex);
   if (!salt) throw new TypeError("checkPdf needs a 64-character hexadecimal document salt");
-  if (file.size > MAX_PDF_BYTES) throw new PdfCheckError("too-large");
-  if (file.size === 0) throw new PdfCheckError("empty");
-
-  const pdf = new Uint8Array(await file.arrayBuffer());
-  if (!hasPdfMarker(pdf)) throw new PdfCheckError("not-pdf");
-
-  const digest = await sha256Of(pdf);
+  const { digest, sha256 } = await hashPdf(file, MAX_PDF_BYTES);
   return {
-    sha256: hex(digest),
+    sha256,
     matches: hex(docCommitment(fromHex(salt), digest)) === docCommitmentHex.toLowerCase(),
   };
 }

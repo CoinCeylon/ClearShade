@@ -7,30 +7,14 @@ import { PageMasthead } from "@/components/page-masthead";
 import { navFor, type Role } from "@/lib/nav";
 
 /*
- * Stands in for each portal screen until its own issue builds it (#34 carrier, #35 and #45
- * exporter, #47 importer, #57 admin). Replace a route's page with the real screen; delete this file
+ * Stands in for each portal screen until its own issue builds it (#35 and #45 exporter, #47
+ * importer, #57 admin). Replace a route's page with the real screen; delete this file
  * when the last one is gone.
  */
 
 type Outline = { summary: string; privacy: PrivacyKind[] };
 
 const OUTLINES: Record<string, Outline> = {
-  "/carrier": {
-    summary: "Every bill of lading your line has issued as a title, with its current status on Cardano.",
-    privacy: ["public-cardano", "off-chain"],
-  },
-  "/carrier/issue": {
-    summary: "Enter the bill of lading details and attach its PDF to issue the title.",
-    privacy: ["public-cardano", "off-chain"],
-  },
-  "/carrier/surrenders": {
-    summary: "Holders who want to hand a title back and collect their cargo wait here for your approval.",
-    privacy: ["public-cardano"],
-  },
-  "/carrier/api-keys": {
-    summary: "Keys that let your own systems issue titles for your organisation.",
-    privacy: ["off-chain"],
-  },
   "/exporter": {
     summary: "Your titles, document checks, financing requests and sales in one view.",
     privacy: ["public-cardano", "private-bank", "off-chain"],

@@ -22,6 +22,11 @@ export const SessionSchema = z.object({
   csrfToken: z.string(),
   /** Decided by the API (`DEMO_MODE`), never by a public env flag. */
   demoMode: z.boolean(),
+  /**
+   * Whether this user administers their organisation (DESIGN §8.3: only an organisation admin
+   * manages its API keys). Absent while the API does not say; the API decides either way.
+   */
+  orgAdmin: z.boolean().optional(),
 });
 export type Session = z.infer<typeof SessionSchema>;
 

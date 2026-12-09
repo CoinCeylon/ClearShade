@@ -20,10 +20,10 @@ export type Portal = {
 export const PORTALS: Record<Role, Portal> = {
   carrier: {
     title: "Carrier",
-    home: "/carrier",
+    home: "/carrier/titles",
     items: [
-      { label: "Titles", href: "/carrier" },
-      { label: "Issue title", href: "/carrier/issue" },
+      { label: "Titles", href: "/carrier/titles" },
+      { label: "Issue title", href: "/carrier/titles/new" },
       { label: "Surrender requests", href: "/carrier/surrenders" },
       { label: "API keys", href: "/carrier/api-keys" },
     ],

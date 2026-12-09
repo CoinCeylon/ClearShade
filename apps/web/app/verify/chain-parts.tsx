@@ -1,8 +1,8 @@
 "use client";
 
 import { Button, cn, ErrorState } from "@clearshade/ui";
-import type { ReactNode } from "react";
 
+import { Hex } from "@/components/facts";
 import { ChainError } from "@/lib/chain/koios";
 import type { ChainSource } from "@/lib/chain/read";
 
@@ -27,29 +27,6 @@ export function ChainSourceNote({ source, className }: { source: ChainSource; cl
       ClearShade&rsquo;s read-only proxy.
     </p>
   );
-}
-
-/** A key hash, policy ID or other long hexadecimal value: wraps anywhere, selected whole on click. */
-export function Hex({ children, className }: { children: string; className?: string }) {
-  return (
-    <code className={cn("type-figures text-[0.875rem] break-all text-ink select-all", className)}>
-      {children}
-    </code>
-  );
-}
-
-/** One fact on a card: what it is on the left, the value and any note on the right. */
-export function Fact({ term, children }: { term: string; children: ReactNode }) {
-  return (
-    <div className="grid gap-1.5 border-t border-line/70 py-4 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-6">
-      <dt className="text-sm font-medium text-muted">{term}</dt>
-      <dd className="grid min-w-0 justify-items-start gap-1.5">{children}</dd>
-    </div>
-  );
-}
-
-export function Note({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-muted">{children}</p>;
 }
 
 /** Everything that was decoded, for anyone who wants to check the summary against the datum. */
@@ -104,19 +81,8 @@ const dateTime = new Intl.DateTimeFormat("en-GB", {
 });
 export const when = (milliseconds: number) => `${dateTime.format(milliseconds)} UTC`;
 
-/** A link to one transaction on the block explorer. The explorer is told nothing about this page. */
-export function ExplorerLink({ href, children }: { href: string; children: ReactNode }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="rounded-sm font-medium text-ink underline underline-offset-4"
-    >
-      {children}
-    </a>
-  );
-}
+export { ExplorerLink } from "@/components/explorer-link";
+export { Fact, Hex, Note } from "@/components/facts";
 
 /** Retry once, and only when the chain was unreachable: a limit or a bad answer will not improve. */
 export function retryChainRead(failureCount: number, error: unknown): boolean {

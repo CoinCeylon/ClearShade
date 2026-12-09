@@ -63,6 +63,22 @@ const BY_TYPE: Record<ProblemSlug, Entry> = {
   },
 };
 
+/**
+ * Problem types that later API issues name (#32) and `@clearshade/shared` does not list yet. Move
+ * each one into `BY_TYPE` when its slug is added to the shared list.
+ */
+const BY_OTHER_TYPE: Record<string, Entry> = {
+  "urn:clearshade:problem:carrier-not-in-registry": {
+    message:
+      "Your carrier key is not in the consortium registry, so no title can be issued with it. Ask the consortium admin to add it.",
+    retry: "never",
+  },
+  "urn:clearshade:problem:sponsor-pool-exhausted": {
+    message: "The platform is busy sending other transactions. Nothing was changed. Try again in a minute.",
+    retry: "safe",
+  },
+};
+
 const BY_STATUS: Record<number, Entry> = {
   400: { message: "The request was not valid. Check what you entered and try again.", retry: "never" },
   401: BY_TYPE.unauthenticated,
@@ -113,7 +129,7 @@ export function explainProblem(problem: Problem, retryAfterSeconds?: number): Ex
   const slug = SLUG_BY_TYPE.get(problem.type);
   const serverFault = problem.status >= 500;
   const entry =
-    (slug ? BY_TYPE[slug] : undefined) ??
+    (slug ? BY_TYPE[slug] : BY_OTHER_TYPE[problem.type]) ??
     BY_STATUS[problem.status] ??
     (serverFault ? SERVER_FAULT : BY_STATUS[400]!);
 

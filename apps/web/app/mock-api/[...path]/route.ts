@@ -1,14 +1,34 @@
+import { createHash } from "node:crypto";
+
+import { TitleIssueRequest } from "@clearshade/shared";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { config } from "@/lib/config";
 import type { Role } from "@/lib/nav";
 
+import {
+  approveSurrender,
+  createApiKey,
+  findTitle,
+  findTransaction,
+  issueTitle,
+  listApiKeys,
+  listTitles,
+  once,
+  ORGANISATIONS,
+  organisationsWithRole,
+  resetStore,
+  revokeApiKey,
+} from "../store";
+
 /*
- * STAND-IN for the platform API's session endpoints. Delete this folder when #15 is merged.
+ * STAND-IN for the platform API: sessions (#15) and the title, transaction and API-key endpoints
+ * the carrier portal uses (#32). Delete this folder when those are merged.
  *
- * It exists so the shell can be built and shown before the API has sign-in. It answers only when
+ * It exists so the screens can be built and shown before the API exists. It answers only when
  * no API URL is configured (`NEXT_PUBLIC_API_URL` unset); with a real API configured every path
- * here is a 404. It protects nothing: the users are fictional and the cookie is just a user ID.
+ * here is a 404. It protects nothing: the users and titles are fictional (see `../store.ts`), the
+ * cookie is just a user ID, and nothing reaches a chain.
  * It copies the API's contract (httpOnly cookie, CSRF header on POST, problem details) so that the
  * client code written against it works unchanged against the real thing.
  */
@@ -26,28 +46,28 @@ const USERS: StandInUser[] = [
     id: "demo-carrier",
     name: "Nimal Perera",
     email: "nimal@serendib-lines.example",
-    organisation: { id: "org-carrier", name: "Serendib Ocean Lines" },
+    organisation: ORGANISATIONS.carrier,
     role: "carrier",
   },
   {
     id: "demo-exporter",
     name: "Ayesha Fernando",
     email: "ayesha@ceylon-leaf.example",
-    organisation: { id: "org-exporter", name: "Ceylon Leaf Exports" },
+    organisation: ORGANISATIONS.exporter,
     role: "exporter",
   },
   {
     id: "demo-importer",
     name: "Jonas Weber",
     email: "jonas@hanse-tea.example",
-    organisation: { id: "org-importer", name: "Hanse Tea Import" },
+    organisation: ORGANISATIONS.importer,
     role: "importer",
   },
   {
     id: "demo-admin",
     name: "Dilini Jayasuriya",
     email: "dilini@clearshade.example",
-    organisation: { id: "org-consortium", name: "ClearShade Consortium" },
+    organisation: ORGANISATIONS.admin,
     role: "admin",
   },
 ];
@@ -102,37 +122,123 @@ function route(request: NextRequest): string | undefined {
   return request.nextUrl.pathname.replace(/^\/mock-api/, "");
 }
 
+const TITLE = /^\/v1\/titles\/([0-9a-f]{64})$/;
+const TITLE_SURRENDER = /^\/v1\/titles\/([0-9a-f]{64})\/surrender$/;
+const TRANSACTION = /^\/v1\/transactions\/([\w-]{1,64})$/;
+const API_KEY_REVOKE = /^\/v1\/api-keys\/([\w-]{1,64})\/revoke$/;
+
+const viewerOf = (user: StandInUser) => ({ organisationId: user.organisation.id, role: user.role });
+
 export function GET(request: NextRequest): NextResponse {
-  switch (route(request)) {
-    case "/v1/auth/session": {
-      const user = currentUser(request);
-      if (!user) return problem(401, "unauthenticated", "Not signed in", request);
-      const { organisation, role, ...person } = user;
-      return NextResponse.json({
-        user: person,
-        organisation,
-        role,
-        csrfToken: csrfFor(user),
-        demoMode: true,
-      });
-    }
-    case "/v1/auth/demo-users":
-      return NextResponse.json(
-        USERS.map((user) => ({
-          id: user.id,
-          name: user.name,
-          organisation: user.organisation.name,
-          role: user.role,
-        })),
-      );
-    default:
-      return problem(404, "not-found", "Not found", request);
+  const path = route(request);
+  if (path === undefined) return problem(404, "not-found", "Not found", request);
+
+  const user = currentUser(request);
+  if (path === "/v1/auth/session") {
+    if (!user) return problem(401, "unauthenticated", "Not signed in", request);
+    const { organisation, role, ...person } = user;
+    return NextResponse.json({
+      user: person,
+      organisation,
+      role,
+      csrfToken: csrfFor(user),
+      demoMode: true,
+      orgAdmin: true,
+    });
   }
+  if (path === "/v1/auth/demo-users")
+    return NextResponse.json(
+      USERS.map((candidate) => ({
+        id: candidate.id,
+        name: candidate.name,
+        organisation: candidate.organisation.name,
+        role: candidate.role,
+      })),
+    );
+
+  // Everything below is for a signed-in user.
+  if (!user) return problem(401, "unauthenticated", "Not signed in", request);
+  const query = request.nextUrl.searchParams;
+
+  if (path === "/v1/titles")
+    return NextResponse.json(listTitles(viewerOf(user), query.get("status"), query.get("cursor")));
+  const title = TITLE.exec(path);
+  if (title) {
+    const found = findTitle(viewerOf(user), title[1]!);
+    // An unrelated organisation gets the same answer as for a title that does not exist.
+    return found ? NextResponse.json(found) : problem(404, "not-found", "Not found", request);
+  }
+  const transaction = TRANSACTION.exec(path);
+  if (transaction) {
+    const found = findTransaction(transaction[1]!);
+    return found ? NextResponse.json(found) : problem(404, "not-found", "Not found", request);
+  }
+  if (path === "/v1/organisations") return NextResponse.json(organisationsWithRole(query.get("role")));
+  if (path === "/v1/api-keys") return NextResponse.json(listApiKeys(user.organisation.id));
+
+  return problem(404, "not-found", "Not found", request);
+}
+
+const MAX_BL_PDF_BYTES = 10 * 1024 * 1024;
+const PDF_MAGIC = "%PDF-";
+
+/** `POST /v1/titles`: multipart, `data` (the bill as JSON) and `document` (the PDF). */
+async function issue(request: NextRequest, user: StandInUser): Promise<NextResponse> {
+  if (user.role !== "carrier") return problem(403, "forbidden", "Only a carrier issues titles", request);
+  const key = request.headers.get("idempotency-key");
+  if (!key) return problem(400, "idempotency-key-required", "Idempotency-Key is required", request);
+
+  const form = await request.formData().catch(() => undefined);
+  const data = form?.get("data");
+  const document = form?.get("document");
+  if (typeof data !== "string" || !(document instanceof File))
+    return problem(400, "validation-error", "Expected the parts data and document", request);
+
+  let json: unknown;
+  try {
+    json = JSON.parse(data);
+  } catch {
+    return problem(400, "validation-error", "The data part is not JSON", request);
+  }
+  const parsed = TitleIssueRequest.safeParse(json);
+  if (!parsed.success) {
+    const response = problem(400, "validation-error", "The bill of lading details are not valid", request);
+    const body = (await response.json()) as Record<string, unknown>;
+    return NextResponse.json(
+      {
+        ...body,
+        errors: parsed.error.issues.map((item) => ({ path: item.path.join("."), message: item.message })),
+      },
+      { status: 400, headers: response.headers },
+    );
+  }
+
+  if (document.size > MAX_BL_PDF_BYTES)
+    return problem(413, "payload-too-large", "The PDF is larger than 10 MB", request);
+  const bytes = Buffer.from(await document.arrayBuffer());
+  if (!bytes.subarray(0, 1024).includes(PDF_MAGIC))
+    return problem(415, "unsupported-media-type", "The document is not a PDF", request);
+
+  const answer = once(user.organisation.id, key, () =>
+    issueTitle(viewerOf(user), parsed.data, createHash("sha256").update(bytes).digest("hex")),
+  );
+  if (!answer) return problem(400, "validation-error", "Unknown holder organisation", request);
+  return NextResponse.json(answer, { status: 202 });
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const path = route(request);
   if (path === undefined) return problem(404, "not-found", "Not found", request);
+
+  // The one multipart call is handled before the body is read as JSON.
+  if (path === "/v1/titles") {
+    const issuer = currentUser(request);
+    if (!issuer) return problem(401, "unauthenticated", "Not signed in", request);
+    if (request.headers.get("x-csrf-token") !== csrfFor(issuer))
+      return problem(403, "csrf-failed", "CSRF check failed", request);
+    return issue(request, issuer);
+  }
+
   const body: unknown = await request.json().catch(() => undefined);
   const field = (name: string): string | undefined => {
     const value =
@@ -160,11 +266,52 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     response.cookies.delete(COOKIE);
     return response;
   }
+  if (!user) return problem(401, "unauthenticated", "Not signed in", request);
+  if (request.headers.get("x-csrf-token") !== csrfFor(user))
+    return problem(403, "csrf-failed", "CSRF check failed", request);
+
   if (path === "/v1/demo/reset") {
-    if (!user) return problem(401, "unauthenticated", "Not signed in", request);
-    if (request.headers.get("x-csrf-token") !== csrfFor(user))
-      return problem(403, "csrf-failed", "CSRF check failed", request);
+    resetStore();
     return new NextResponse(null, { status: 204 });
+  }
+
+  const surrender = TITLE_SURRENDER.exec(path);
+  if (surrender) {
+    if (user.role !== "carrier")
+      return problem(403, "forbidden", "Only the carrier approves a surrender", request);
+    const key = request.headers.get("idempotency-key");
+    if (!key) return problem(400, "idempotency-key-required", "Idempotency-Key is required", request);
+    const outcome = once(user.organisation.id, key, () =>
+      approveSurrender(viewerOf(user), surrender[1]!, field("requestId")),
+    );
+    if (outcome.ok) return NextResponse.json(outcome.answer, { status: 202 });
+    if (outcome.reason === "not-found") return problem(404, "not-found", "Not found", request);
+    return problem(
+      409,
+      "conflict",
+      "The title cannot be surrendered",
+      request,
+      outcome.reason === "not-free"
+        ? "Only an active, unpledged title can be surrendered."
+        : "There is no open surrender request with this ID.",
+    );
+  }
+
+  if (path === "/v1/api-keys") {
+    const name = field("name")?.trim();
+    const scopes =
+      typeof body === "object" && body !== null ? (body as Record<string, unknown>).scopes : undefined;
+    if (!name || !Array.isArray(scopes) || !scopes.length || !scopes.every((s) => typeof s === "string"))
+      return problem(400, "validation-error", "A key needs a name and at least one scope", request);
+    return NextResponse.json(createApiKey(user.organisation.id, name.slice(0, 80), scopes), {
+      status: 201,
+    });
+  }
+  const revoke = API_KEY_REVOKE.exec(path);
+  if (revoke) {
+    return revokeApiKey(user.organisation.id, revoke[1]!)
+      ? new NextResponse(null, { status: 204 })
+      : problem(404, "not-found", "Not found", request);
   }
   return problem(404, "not-found", "Not found", request);
 }

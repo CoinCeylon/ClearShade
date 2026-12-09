@@ -56,18 +56,18 @@ describe("currentItem", () => {
   });
 
   it("marks nothing on another role's page", () => {
-    expect(currentItem("exporter", "/carrier/issue")).toBeUndefined();
+    expect(currentItem("exporter", "/carrier/titles/new")).toBeUndefined();
   });
 });
 
 describe("landingFor", () => {
   it("goes to the page asked for when the role may open it", () => {
-    expect(landingFor("carrier", "/carrier/issue")).toBe("/carrier/issue");
+    expect(landingFor("carrier", "/carrier/titles/new")).toBe("/carrier/titles/new");
   });
 
   it("goes home when nothing was asked for, or the page is another role's", () => {
-    expect(landingFor("carrier", null)).toBe("/carrier");
-    expect(landingFor("carrier", "/exporter/financing")).toBe("/carrier");
+    expect(landingFor("carrier", null)).toBe("/carrier/titles");
+    expect(landingFor("carrier", "/exporter/financing")).toBe("/carrier/titles");
   });
 
   // `next` comes from the address bar, so an attacker can set it in a link they send.
@@ -76,8 +76,8 @@ describe("landingFor", () => {
     "//evil.example/carrier",
     "/\\evil.example",
     "javascript:alert(1)",
-    "carrier/issue",
+    "carrier/titles/new",
   ])("never leaves the site for %s", (next) => {
-    expect(landingFor("carrier", next)).toBe("/carrier");
+    expect(landingFor("carrier", next)).toBe("/carrier/titles");
   });
 });

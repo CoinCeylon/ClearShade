@@ -16,7 +16,7 @@ import {
   TrendCard,
 } from "@/components/illustrations";
 import { SiteHeader } from "@/components/site-header";
-import { OrbitRings, SPIRAL_HERO } from "@/components/spiral";
+import { CargoArt, SeaLanes, SHIP_HERO, type CargoKind } from "@/components/cargo";
 import { Wordmark } from "@/components/wordmark";
 
 export const metadata: Metadata = { title: "ClearShade: one cargo, pledged once" };
@@ -50,20 +50,27 @@ const FEATURES: { title: string; text: string; icon: ReactNode; art: ReactNode }
   },
 ];
 
-const STEPS = [
+/* The same container in each picture: with its bill, under a lock, and leaving the quay. */
+const STEPS: { title: string; text: string; art: CargoKind; where: string }[] = [
   {
     title: "Issue",
     text: "The carrier enters the bill of lading and issues its title. A document check compares the PDF with what was entered.",
+    art: "issue",
+    where: "At the port of loading",
   },
   {
     title: "Finance",
     text: "The exporter asks a member bank to lend. The bank checks the private registry, then the title is locked as its pledge.",
+    art: "lock",
+    where: "While the cargo is at sea",
   },
   {
     title: "Sell and settle",
     text: "The importer pays and receives the title in one transaction, then surrenders it to the carrier to collect the cargo.",
+    art: "lift",
+    where: "At the port of discharge",
   },
-] as const;
+];
 
 export default function Home() {
   return (
@@ -71,7 +78,7 @@ export default function Home() {
       <SiteHeader />
 
       <main>
-        {/* Headline, then the form rising from the bottom of the stage with cards floating round it. */}
+        {/* Headline, then the ship on its disc of water with cards floating round it. */}
         <section aria-labelledby="hero-title">
           <div className="mx-auto grid max-w-[64rem] justify-items-center gap-6 px-5 pt-8 text-center sm:pt-12">
             <h1 id="hero-title" className="type-display text-[clamp(2.5rem,6.6vw,5.25rem)]">
@@ -93,18 +100,18 @@ export default function Home() {
 
           <div className="stage mx-auto mt-6 max-w-[90rem]">
             <div aria-hidden className="stage-glow" />
-            <OrbitRings />
+            <SeaLanes />
             <img
               alt=""
-              src={SPIRAL_HERO.src}
-              width={SPIRAL_HERO.width}
-              height={SPIRAL_HERO.height}
+              src={SHIP_HERO.src}
+              width={SHIP_HERO.width}
+              height={SHIP_HERO.height}
               fetchPriority="high"
               draggable={false}
               className="stage-form"
             />
-            <TitlesCard className="top-[7%] left-[15%] -rotate-6 max-lg:hidden" />
-            <PledgeCard className="top-[54%] left-[8%] -rotate-12 max-xl:hidden" />
+            <TitlesCard className="top-[5%] left-[9%] -rotate-6 max-lg:hidden" />
+            <PledgeCard className="top-[60%] left-[6%] -rotate-12 max-xl:hidden" />
             <StagesCard className="top-[10%] right-[13%] max-lg:hidden" />
             <SettlementCard className="top-[58%] right-[7%] -rotate-[16deg] max-xl:hidden" />
           </div>
@@ -224,14 +231,24 @@ export default function Home() {
             </Link>
           </div>
 
-          <ol className="mt-14 grid gap-5 md:grid-cols-3">
+          {/* The steps follow the voyage: a dotted route joins the three places on wide screens. */}
+          <ol className="voyage mt-14 grid gap-x-5 gap-y-8 md:grid-cols-3">
             {STEPS.map((step, index) => (
-              <li key={step.title} className="tile grid content-start gap-3 p-7">
-                <span className="type-figures grid size-11 place-items-center rounded-full bg-surface text-[0.9375rem] font-semibold shadow-card">
-                  {index + 1}
-                </span>
-                <h3 className="type-title mt-6 text-[1.5rem]">{step.title}</h3>
-                <p className="text-[0.9375rem] text-muted">{step.text}</p>
+              <li key={step.title} className="grid content-start gap-4">
+                <p className="relative grid gap-3 text-sm font-medium text-muted md:justify-items-center">
+                  <span aria-hidden className="voyage-stop max-md:hidden" />
+                  {step.where}
+                </p>
+                <div className="tile relative grid h-full content-start overflow-hidden">
+                  <span className="type-figures absolute top-6 left-6 grid size-11 place-items-center rounded-full bg-surface text-[0.9375rem] font-semibold shadow-card">
+                    {index + 1}
+                  </span>
+                  <CargoArt kind={step.art} className="mx-auto mt-4 h-60 w-auto" />
+                  <div className="grid gap-3 px-7 pb-8">
+                    <h3 className="type-title text-[1.5rem]">{step.title}</h3>
+                    <p className="text-[0.9375rem] text-muted">{step.text}</p>
+                  </div>
+                </div>
               </li>
             ))}
           </ol>

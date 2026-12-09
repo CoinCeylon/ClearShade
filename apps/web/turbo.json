@@ -1,0 +1,16 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      "inputs": ["$TURBO_DEFAULT$", "../../deployments/preprod.json"],
+      "env": ["KOIOS_URL"]
+    },
+    "typecheck": {
+      "inputs": ["$TURBO_DEFAULT$", "../../deployments/preprod.json"]
+    },
+    "test": {
+      "inputs": ["$TURBO_DEFAULT$", "../../deployments/preprod.json"]
+    }
+  }
+}

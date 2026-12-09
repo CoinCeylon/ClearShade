@@ -13,7 +13,9 @@ export function proxy(request: NextRequest): NextResponse {
   const csp = buildCsp({
     nonce,
     development: process.env.NODE_ENV === "development",
-    connect: [originOf(publicConfig.apiUrl), originOf(publicConfig.koiosUrl)],
+    // The verify page reads the chain through this site's own relay (/api/chain), so the only
+    // other origin a page may call is the platform API.
+    connect: [originOf(publicConfig.apiUrl)],
   });
 
   const requestHeaders = new Headers(request.headers);

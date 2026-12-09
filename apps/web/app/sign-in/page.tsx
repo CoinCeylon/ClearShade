@@ -3,7 +3,7 @@ import { Suspense } from "react";
 
 import { SettlementCard, TitlesCard } from "@/components/illustrations";
 import { SiteHeader } from "@/components/site-header";
-import { OrbitRings, SpiralTop } from "@/components/spiral";
+import { CargoArt } from "@/components/cargo";
 
 import { SignInPanel } from "./sign-in-panel";
 
@@ -31,8 +31,7 @@ export default function SignInPage() {
 
         {/* A picture beside the form on wide screens. It says nothing the page does not say in words. */}
         <div aria-hidden className="tile relative min-h-[34rem] overflow-hidden max-lg:hidden">
-          <OrbitRings className="top-[12%]" />
-          <SpiralTop className="absolute top-[26%] left-1/2 w-[46rem] -translate-x-1/2" />
+          <CargoArt kind="stack" className="absolute bottom-[3%] left-1/2 w-[35rem] -translate-x-1/2" />
           <p className="type-display absolute inset-x-10 top-10 max-w-[12ch] text-[2.75rem]">
             One cargo, pledged once.
           </p>

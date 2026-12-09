@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { SiteHeader } from "@/components/site-header";
-import { SpiralTop } from "@/components/spiral";
+import { CargoArt } from "@/components/cargo";
 
 export const metadata: Metadata = { title: "Page not found" };
 
@@ -14,7 +14,8 @@ export default function NotFound() {
 
       <main className="mx-auto w-full max-w-[82rem] flex-1 px-5 pt-4 pb-12 sm:px-10">
         <div className="tile relative grid min-h-[30rem] content-center overflow-hidden px-6 py-14 sm:px-14">
-          <SpiralTop className="absolute top-1/2 -right-56 w-[44rem] -translate-y-1/2 max-lg:hidden" />
+          {/* A container being carried off: whatever was here has gone. */}
+          <CargoArt kind="hook" className="absolute top-0 right-[7%] h-[25rem] w-auto max-lg:hidden" />
           <div className="relative grid max-w-[36rem] justify-items-start gap-5">
             <p className="type-figures font-medium text-muted">Error 404</p>
             <h1 className="type-display text-[clamp(2.5rem,6vw,4.25rem)]">This page does not exist</h1>

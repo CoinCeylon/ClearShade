@@ -35,7 +35,12 @@ export const BANK_C: ConsoleConfig = {
   roles: ["importer-bank"],
 };
 
-export const OFFICER = { id: "officer-bank-a", name: "Nimali Perera", email: "officer@bank-a.example" };
+export const OFFICER = {
+  id: "officer-bank-a",
+  name: "Nimali Perera",
+  email: "officer@bank-a.example",
+  role: "approver" as const,
+};
 export const SESSION = { officer: OFFICER, csrfToken: "csrf-for-this-test" };
 
 /** A stand-in answer from the bank node. */

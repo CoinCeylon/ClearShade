@@ -17,7 +17,7 @@ import {
 
 const signedIn = (config = BANK_A) => ({
   "GET /api/config": json(200, config),
-  "GET /api/auth/session": json(200, SESSION),
+  "GET /api/me": json(200, SESSION),
 });
 
 const menu = () =>
@@ -95,7 +95,7 @@ describe("the shell", () => {
       expect(screen.getByText(/This screen is built in issue #46/)).toBeVisible();
     }
     // Moving between pages asks the node nothing new, and nothing at all outside /api/.
-    expect(calls.map((call) => call.url)).toEqual(["/api/config", "/api/auth/session"]);
+    expect(calls.map((call) => call.url)).toEqual(["/api/config", "/api/me"]);
   });
 
   it("can be walked with the keyboard, starting at the skip link", async () => {
@@ -118,7 +118,7 @@ describe("the shell", () => {
   });
 
   it("sends an officer who is not signed in to sign-in, and remembers the page", async () => {
-    stubNode({ "GET /api/config": json(200, BANK_A), "GET /api/auth/session": problem(401) });
+    stubNode({ "GET /api/config": json(200, BANK_A), "GET /api/me": problem(401) });
     renderConsole("/claims?tab=expiring");
 
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible();
@@ -131,7 +131,7 @@ describe("the shell", () => {
     let signedOut = false;
     const { calls } = stubNode({
       "GET /api/config": json(200, BANK_A),
-      "GET /api/auth/session": () => (signedOut ? problem(401) : json(200, SESSION)),
+      "GET /api/me": () => (signedOut ? problem(401) : json(200, SESSION)),
       "POST /api/auth/sign-out": () => {
         signedOut = true;
         return new Response(null, { status: 204 });
@@ -162,7 +162,7 @@ describe("the shell", () => {
     let answer: (response: Response) => void = () => {};
     stubNode({
       "GET /api/config": json(200, BANK_A),
-      "GET /api/auth/session": () => new Promise<Response>((resolve) => (answer = resolve)),
+      "GET /api/me": () => new Promise<Response>((resolve) => (answer = resolve)),
     });
     renderConsole("/inbox");
 
@@ -178,7 +178,7 @@ describe("the shell", () => {
     let broken = true;
     stubNode({
       "GET /api/config": json(200, BANK_A),
-      "GET /api/auth/session": () => (broken ? problem(500) : json(200, SESSION)),
+      "GET /api/me": () => (broken ? problem(500) : json(200, SESSION)),
     });
     renderConsole("/inbox");
 
@@ -223,7 +223,7 @@ describe("starting the console", () => {
     let answer: (response: Response) => void = () => {};
     stubNode({
       "GET /api/config": () => new Promise<Response>((resolve) => (answer = resolve)),
-      "GET /api/auth/session": json(200, SESSION),
+      "GET /api/me": json(200, SESSION),
     });
     renderConsole("/inbox");
 
@@ -239,7 +239,7 @@ describe("starting the console", () => {
     let down = true;
     stubNode({
       "GET /api/config": () => (down ? Promise.reject(new TypeError("Failed to fetch")) : json(200, BANK_A)),
-      "GET /api/auth/session": json(200, SESSION),
+      "GET /api/me": json(200, SESSION),
     });
     renderConsole("/inbox");
 
@@ -262,7 +262,7 @@ describe("starting the console", () => {
   ])("does not start on a configuration with %s", async (_, change) => {
     const { calls } = stubNode({
       "GET /api/config": json(200, { ...BANK_A, ...change }),
-      "GET /api/auth/session": json(200, SESSION),
+      "GET /api/me": json(200, SESSION),
     });
     renderConsole("/inbox");
 

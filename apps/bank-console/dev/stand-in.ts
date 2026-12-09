@@ -23,19 +23,34 @@ export const STAND_IN_BANKS = {
     displayName: "Bank A (Colombo)",
     roles: "lender",
     port: 4101,
-    officer: { id: "officer-bank-a", name: "Nimali Perera", email: "officer@bank-a.example" },
+    officer: {
+      id: "officer-bank-a",
+      name: "Nimali Perera",
+      email: "officer@bank-a.example",
+      role: "approver",
+    },
   },
   "bank-b": {
     displayName: "Bank B (Colombo)",
     roles: "lender",
     port: 4102,
-    officer: { id: "officer-bank-b", name: "Ruwan Jayasuriya", email: "officer@bank-b.example" },
+    officer: {
+      id: "officer-bank-b",
+      name: "Ruwan Jayasuriya",
+      email: "officer@bank-b.example",
+      role: "approver",
+    },
   },
   "bank-c": {
     displayName: "Bank C (Hamburg)",
     roles: "importer-bank",
     port: 4103,
-    officer: { id: "officer-bank-c", name: "Katrin Vogel", email: "officer@bank-c.example" },
+    officer: {
+      id: "officer-bank-c",
+      name: "Katrin Vogel",
+      email: "officer@bank-c.example",
+      role: "approver",
+    },
   },
 } as const;
 export type StandInBankId = keyof typeof STAND_IN_BANKS;
@@ -124,7 +139,7 @@ export async function buildStandIn(options: StandInOptions): Promise<FastifyInst
 
   const answer = (session: Session) => ({ officer: bank.officer, csrfToken: session.csrfToken });
 
-  app.get("/api/auth/session", (request, reply) => {
+  app.get("/api/me", (request, reply) => {
     const session = sessionOf(request);
     reply.header("cache-control", "no-store");
     return session ? answer(session) : problem(reply, 401, "Not signed in");

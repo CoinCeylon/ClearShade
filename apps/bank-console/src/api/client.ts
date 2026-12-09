@@ -8,7 +8,7 @@ import { ApiError, NetworkError, ProblemSchema, type Problem } from "./problem";
  * other host by mistake (threat T24). The node's Content-Security-Policy refuses it a second time.
  *
  * The session is an httpOnly cookie that the node sets, so this file never sees it. The CSRF token
- * comes from `GET /api/auth/session` and is kept in memory only.
+ * comes from `GET /api/me` and is kept in memory only.
  */
 
 let csrfToken: string | undefined;

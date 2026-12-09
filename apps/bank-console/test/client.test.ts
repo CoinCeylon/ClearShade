@@ -8,7 +8,7 @@ import { makeQueryClient } from "../src/providers";
 import { json, problem, stubNode } from "./helpers";
 
 describe("isOwnApiPath", () => {
-  it.each(["/api/config", "/api/auth/session", "/api/financing-requests?status=open", "/api/loans/8f2c-11"])(
+  it.each(["/api/config", "/api/me", "/api/financing-requests?status=open", "/api/loans/8f2c-11"])(
     "accepts %s",
     (path) => expect(isOwnApiPath(path)).toBe(true),
   );

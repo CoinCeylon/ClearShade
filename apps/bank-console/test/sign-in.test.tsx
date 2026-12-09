@@ -22,7 +22,7 @@ function node(signIn: Routes[string], config = BANK_A) {
   let session: unknown;
   return stubNode({
     "GET /api/config": json(200, config),
-    "GET /api/auth/session": () => (session ? json(200, session) : problem(401)),
+    "GET /api/me": () => (session ? json(200, session) : problem(401)),
     "POST /api/auth/sign-in": async (request) => {
       const response = await (typeof signIn === "function" ? signIn(request) : signIn);
       if (response.ok) session = SESSION;
@@ -194,7 +194,7 @@ describe("sign-in", () => {
   );
 
   it("skips the form for an officer who is already signed in", async () => {
-    stubNode({ "GET /api/config": json(200, BANK_C), "GET /api/auth/session": json(200, SESSION) });
+    stubNode({ "GET /api/config": json(200, BANK_C), "GET /api/me": json(200, SESSION) });
     renderConsole("/sign-in");
 
     expect(await screen.findByRole("heading", { name: "Mode A releases" })).toBeVisible();

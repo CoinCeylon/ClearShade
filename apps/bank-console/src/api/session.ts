@@ -7,14 +7,20 @@ import { ApiError } from "./problem";
 
 /*
  * The signed-in officer, as the bank node reports them. The session itself is an httpOnly cookie
- * that this code cannot read; all it holds is the answer to `GET /api/auth/session`.
+ * that this code cannot read; all it holds is the answer to `GET /api/me`.
  *
  * TODO(#39): these paths and shapes are the ones proposed on issue #36. Confirm them against the
  * console API's OpenAPI when it lands.
  */
 
+/**
+ * What an officer may do (#39): an `officer` reads, an `approver` also decides. The console hides
+ * what a role cannot do; the node is what refuses it.
+ */
+export const OFFICER_ROLES = ["officer", "approver"] as const;
+
 export const SessionSchema = z.object({
-  officer: z.object({ id: z.string(), name: z.string(), email: z.string() }),
+  officer: z.object({ id: z.string(), name: z.string(), email: z.string(), role: z.enum(OFFICER_ROLES) }),
   csrfToken: z.string(),
 });
 export type Session = z.infer<typeof SessionSchema>;
@@ -34,7 +40,7 @@ function isOfficerData(query: { queryKey: readonly unknown[] }): boolean {
 
 async function fetchSession(): Promise<Session | null> {
   try {
-    const session = SessionSchema.parse(await api<unknown>("/api/auth/session"));
+    const session = SessionSchema.parse(await api<unknown>("/api/me"));
     setCsrfToken(session.csrfToken);
     return session;
   } catch (error) {

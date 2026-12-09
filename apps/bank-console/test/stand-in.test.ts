@@ -71,7 +71,7 @@ describe("the stand-in bank node", () => {
 
     const session = await app.inject({
       method: "GET",
-      url: "/api/auth/session",
+      url: "/api/me",
       headers: { cookie: cookie.pair },
     });
     expect(session.statusCode).toBe(200);
@@ -112,7 +112,7 @@ describe("the stand-in bank node", () => {
     for (const sent of [cookie.pair, `${cookieName("bank-b")}=${value}`]) {
       const response = await bankB.inject({
         method: "GET",
-        url: "/api/auth/session",
+        url: "/api/me",
         headers: { cookie: sent },
       });
       expect(response.statusCode).toBe(401);
@@ -123,17 +123,16 @@ describe("the stand-in bank node", () => {
     let time = 1_800_000_000_000;
     const app = await nodeOf("bank-a", { now: () => time });
 
-    expect((await app.inject({ method: "GET", url: "/api/auth/session" })).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: "/api/me" })).statusCode).toBe(401);
     const forged = await app.inject({
       method: "GET",
-      url: "/api/auth/session",
+      url: "/api/me",
       headers: { cookie: `${cookieName("bank-a")}=made-up` },
     });
     expect(forged.statusCode).toBe(401);
 
     const cookie = cookieOf(await signIn(app, STAND_IN_BANKS["bank-a"].officer.email, PASSWORD["bank-a"]));
-    const read = () =>
-      app.inject({ method: "GET", url: "/api/auth/session", headers: { cookie: cookie.pair } });
+    const read = () => app.inject({ method: "GET", url: "/api/me", headers: { cookie: cookie.pair } });
     time += 8 * 60 * 60 * 1000 - 1;
     expect((await read()).statusCode).toBe(200);
     time += 1;
@@ -150,16 +149,12 @@ describe("the stand-in bank node", () => {
 
     expect((await signOut({})).statusCode).toBe(403);
     expect((await signOut({ "x-csrf-token": "guessed" })).statusCode).toBe(403);
-    expect(
-      (await app.inject({ method: "GET", url: "/api/auth/session", headers: { cookie } })).statusCode,
-    ).toBe(200);
+    expect((await app.inject({ method: "GET", url: "/api/me", headers: { cookie } })).statusCode).toBe(200);
 
     const done = await signOut({ "x-csrf-token": csrfToken });
     expect(done.statusCode).toBe(204);
     expect(cookieOf(done).attributes).toContain("Max-Age=0");
-    expect(
-      (await app.inject({ method: "GET", url: "/api/auth/session", headers: { cookie } })).statusCode,
-    ).toBe(401);
+    expect((await app.inject({ method: "GET", url: "/api/me", headers: { cookie } })).statusCode).toBe(401);
   });
 
   it("stops answering after five wrong attempts in a minute, and says how long to wait", async () => {

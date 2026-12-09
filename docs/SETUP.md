@@ -112,10 +112,43 @@ The passwords are made afresh on every start and printed once in that terminal; 
 | `ERR_PNPM_UNSUPPORTED_ENGINE` | Wrong Node version: `fnm use 22` (Windows) or `nvm use 22` (WSL) |
 | Proof server slow or killed | Give WSL more memory in `.wslconfig` |
 
-## 4. Still to write (#51)
+## 4. Cardano Preprod wallets (#10)
 
-- Faucets: Cardano Preprod test ADA, Midnight Preview tNIGHT, and DUST registration (#10, #11).
-- Blockfrost project ID (Preprod) and Anthropic API key.
+Test networks only. Every key lives in `.keys/<network>/`, which git ignores; the scripts refuse to write a key if it is not ignored, and never print a mnemonic. Never paste a mnemonic anywhere, and never use these keys on mainnet.
+
+The chain is reached through Koios (`https://preprod.koios.rest/api/v1`), which needs no account. A free Koios token in `KOIOS_API_TOKEN` only raises the request limits. Blockfrost is not used: it took no new accounts after 1 December 2026 and closes Preprod on 30 December 2026.
+
+1. **Create the wallets**, one per role (DESIGN §12.2):
+   ```powershell
+   corepack pnpm keys:generate --network preprod
+   ```
+   It writes `.keys/preprod/<role>.json` for `deployer`, `fee-sponsor`, `admin-1`, `admin-2`, `admin-3`, `carrier` and `bank-c-member`, and prints each address and key hash. Running it again keeps existing files. The `carrier` key is temporary until custody (#16) generates its own; swap it in with a registry update and delete the file. The importer is never generated here: they use Lace or Eternl with their own Preprod wallet.
+2. **Fund the deployer and the fee sponsor** from the Cardano Preprod faucet (https://docs.cardano.org/cardano-testnets/tools/faucet), one request per address; the faucet limits how often you may ask. Other roles need no ADA: the sponsor pays their fees. The deploy locks roughly 15 to 80 tADA per reference script, plus fees.
+   The faucet limits requests and its network dropdown may default to Preview, whose addresses look the same as Preprod ones. If only one role got tADA, move some to the other:
+   ```powershell
+   corepack pnpm cardano:send --network preprod --from fee-sponsor --to deployer --ada 1000
+   ```
+3. **Check the balances:**
+   ```powershell
+   corepack pnpm cardano:balances
+   ```
+4. **Deploy** the registry and the tUSD-D policy, and write `deployments/preprod.json` (committed):
+   ```powershell
+   corepack pnpm deploy:cardano --network preprod
+   ```
+   A second run submits nothing and prints "already deployed" with explorer links. If a validator changed since it was deployed, it stops with the freeze message (#26). `--only registry` or `--only deposit` deploys one part.
+5. **Update the registry** with a threshold of admin signatures (2 of 3). Write the new datum to a JSON file `{ "version", "carriers": [{ "keyHash", "code" }], "banks", "admins", "threshold" }`, then:
+   ```powershell
+   corepack pnpm registry:update --network preprod --datum registry-v2.json --admin admin-1 --admin admin-2
+   ```
+   `--dry-run` builds and evaluates without submitting. With fewer admin signatures than the threshold, evaluation fails and nothing is submitted.
+
+For local runs, `--network devnet` uses the Yaci DevKit (`pnpm infra:cardano-local`): the deploy tops the deployer up from the local faucet, and writes `deployments/devnet.json`, which git ignores.
+
+## 5. Still to write (#51)
+
+- Faucets: Midnight Preview tNIGHT and DUST registration (#11).
+- Anthropic API key.
 - Installing Aiken 1.1.24 and the Compact toolchain.
 - Deploy scripts (#10, #26, #27), seed data (#14) and demo reset.
 - The clean-machine test and timings.

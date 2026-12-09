@@ -40,7 +40,8 @@ This document is the single source of truth for how ClearShade is built. The [RE
 | Settlement privacy | Mode B (atomic swap) amounts are public by design. Mode A stores only a **salted hash of the sale terms**, and **the exporter must sign** every Mode A release | Banks that need private amounts use Mode A, and nobody can release the title without the exporter |
 | Fees | A **platform fee sponsor** pays Cardano fees and collateral; bank nodes pay Midnight fees with **DUST** | No user holds ADA or NIGHT; a bank's own wallet never appears in a pledge transaction |
 | Midnight contract | One Compact contract: `financing_registry` with a **member Merkle tree**, a **claims map** keyed by a peppered shipment key, ownership by secret, **block-time expiry with a one-year lifetime cap**, and an **audit commitment** the consortium auditor can test | Proves "an approved bank registered this" without saying which; a claim cannot block a shipment for ever; abuse can be traced |
-| Cross-chain link | **Saga run by the lending bank's node**: Midnight claim first, then a Cardano pledge **valid for 10 minutes**; compensation only after the chain shows the pledge did not happen; claims **renewed automatically** while the title is pledged | No trustless bridge exists; the bank is the party with the incentive and the keys; a pledge must never outlive its claim |
+| Financing check | **Bank-first.** Every loan is checked and registered on Midnight when the bank books it, called from the bank's own loan system, **whatever the collateral**. Pledging the title on Cardano is an option the bank chooses per loan ([§7.4](#74-claim-only-loans)) | Banks keep their own document examination and collateral process, so ClearShade plugs into how they already lend. Midnight then records loans that Cardano never sees, instead of mirroring every pledge |
+| Cross-chain link | **Saga run by the lending bank's node**: Midnight claim first, then, for a loan secured by the title, a Cardano pledge **valid for 10 minutes**; compensation only after the chain shows the pledge did not happen; claims **renewed automatically** while the title is pledged | No trustless bridge exists; the bank is the party with the incentive and the keys; a pledge must never outlive its claim |
 | Bank data | Loan amounts, terms and clients live **only in each bank node's own database**, and **each bank node serves its own console** | The platform never holds loan data, and never serves the code that reads it |
 | Off-chain stack | TypeScript everywhere: Fastify API, Next.js web app, Mesh SDK, Midnight.js, PostgreSQL, pg-boss jobs | One language, shared types, matches the workshop toolkit |
 | AI | Claude Opus 5.5 via the Anthropic TypeScript SDK with **structured outputs**; every extracted value must be **grounded** in the document text; **deterministic rules decide**; report signed and hashed | Repeatable, auditable, resistant to prompt injection |
@@ -55,11 +56,11 @@ This document is the single source of truth for how ClearShade is built. The [RE
 ### 2.1 Goals
 
 1. A shipment's bill of lading becomes one on-chain title that only an approved carrier can issue.
-2. A financed title cannot move, be sold or be surrendered without the lender, and the lender can enforce it if the loan is not repaid.
-3. Once a member bank has financed a shipment, no other member bank can register a claim on it, whatever instrument the shipment is presented under, and no bank learns who financed it. This binds banks that follow the consortium rule "register before you lend"; Midnight cannot stop a bank that lends without checking.
+2. A title pledged as collateral cannot move, be sold or be surrendered without the lender, and the lender can enforce it if the loan is not repaid.
+3. Once a member bank has financed a shipment, no other member bank can register a claim on it, whatever instrument the shipment is presented under and whatever collateral the first bank took (its own documents or a pledged title), and no bank learns who financed it. This binds banks that follow the consortium rule "register before you lend"; Midnight cannot stop a bank that lends without checking.
 4. Payment and title change hands together (atomic swap), or through a bank-confirmed release that matches how documents-against-payment works today.
 5. Documents are checked by AI with deterministic, auditable rules.
-6. Banks and carriers integrate through an API; ordinary users never handle crypto.
+6. Banks and carriers integrate through an API; ordinary users never handle crypto. A bank can start with the financing check alone, called from its own loan booking, without changing how it examines documents or takes collateral.
 
 ### 2.2 What "production quality" means for this build
 
@@ -80,7 +81,9 @@ This is a hackathon build, but it is engineered like a product. Every item below
 
 **In scope for 14 December:** everything in sections 5 to 11, on Cardano Preprod and Midnight Preview, with simulated bank and carrier back-office systems calling the API.
 
-**Out of scope (production roadmap):** real money and real tokenised deposits, hardware security modules, a governed pepper-rotation ceremony, DCSA PINT interoperability with other eBL platforms, customs (ASYCUDA) integration, mobile apps.
+**The bank's job, not ClearShade's:** examining documents, detecting forged or altered documents, credit decisions, and taking collateral other than a pledged title. In particular, before a claim-only loan the bank confirms through its own process that the bill of lading is genuine; if a title exists, its node checks the bill number against it. ClearShade detects double financing across banks; it does not replace document examination.
+
+**Out of scope (production roadmap):** more than one legitimate financing of the same shipment (pre- and post-shipment finance, syndicated loans, a letter of credit plus discounting), which the one-claim-per-shipment rule refuses today; real money and real tokenised deposits, hardware security modules, a governed pepper-rotation ceremony, DCSA PINT interoperability with other eBL platforms, customs (ASYCUDA) integration, mobile apps.
 
 ---
 
@@ -92,7 +95,7 @@ This is a hackathon build, but it is engineered like a product. Every item below
 | --- | --- | --- | --- |
 | Carrier | Shipping line or NVOCC issuing the bill of lading | Carrier member key (custodial in demo) | Carrier portal, API |
 | Exporter | Seller and first holder | Holder key (custodial) | Exporter portal |
-| Lending bank | Bank financing the exporter (Bank A) | Bank node: Midnight wallet, member secret, one-time pledge keys | Bank console (served by its own node) |
+| Lending bank | Bank financing the exporter (Bank A) | Bank node: Midnight wallet, member secret, one-time pledge keys | Bank console (served by its own node); its own loan system through the node's loan-booking API |
 | Other bank | Bank asked to finance the same shipment (Bank B) | Bank node | Bank console |
 | Importer | Buyer and next holder | CIP-30 wallet key | Importer portal + Lace or Eternl |
 | Importer's bank | Pays for the importer; issues tUSD-D | Bank node: Cardano member key | Bank console |
@@ -104,7 +107,7 @@ This is a hackathon build, but it is engineered like a product. Every item below
 | Party | Trusts | Does not need to trust |
 | --- | --- | --- |
 | Lending bank | Cardano and Midnight consensus; its own node | The platform operator, other banks, the exporter |
-| Other banks | That members follow the consortium rule "register before you lend" | The lending bank's identity or terms (never revealed) |
+| Other banks | That members follow the consortium rule "register before you lend", and that a bank lending without a title confirmed the bill of lading is genuine | The lending bank's identity, terms or collateral method (never revealed) |
 | Exporter, carrier (demo) | The platform's custody service | — (production: own keys or a regulated custodian) |
 | Importer | Cardano consensus; its own wallet | The platform: the atomic swap cannot pay without delivering the title |
 | Public verifier | Cardano consensus | The platform database: the verify page reads the chain directly |
@@ -128,7 +131,7 @@ The platform operator is trusted only for liveness and for custodial users in th
 | `postgres` | Docker | Platform database (one schema) and bank node databases (one database per bank) |
 | `object-store` | Local encrypted volume (S3-compatible interface) | Uploaded trade documents, encrypted at rest |
 | `simulators` | Scripts | Carrier and bank back-office systems calling the API with API keys |
-| Cardano Preprod | External, via Blockfrost (Koios or Demeter as fallback) | Titles, registry, settlement, tUSD-D |
+| Cardano Preprod | External, via Koios (no account needed; Blockfrost closes Preprod on 30 Dec 2026) | Titles, registry, settlement, tUSD-D |
 | Midnight Preview | External, via the public node RPC and the indexer's GraphQL API (v4) | Financing registry |
 
 ### 4.2 Deployment view
@@ -141,7 +144,7 @@ The platform operator is trusted only for liveness and for custodial users in th
    │                     │                       │  └─ object store (encrypted documents)              │
    │                     │  worker ──────────────┤  (AI check, indexer, confirmations)                 │
    │                     └───────────────────────┼─────────────────────────────────────────────────────┘
-   │                                             │ Blockfrost (Preprod)          │ Anthropic API
+   │                                             │ Koios (Preprod)               │ Anthropic API
    │                                             ▼                                ▼
    │                                       Cardano Preprod                    Claude Opus 5.5
    │
@@ -162,7 +165,7 @@ The bank console is a separate static app that **each bank node serves from its 
 | Trade documents | Platform object store, encrypted | Parties to the trade |
 | AI reports | Platform DB; hash on Cardano at pledge | Parties to the trade, the bank the exporter shares them with |
 | Financing claim existence | Midnight public ledger | Member banks (only they can compute the key) |
-| Loan amount, client, terms, one-time key path, claim secret | Bank node DB | That bank only |
+| Loan amount, client, terms, collateral method, one-time key path, claim secret | Bank node DB | That bank only |
 | Which bank an exporter asked for finance | Platform DB (`financing_requests`) | The platform operator and that bank |
 | Custodial keys | Platform DB, envelope-encrypted | Custody module only |
 | Audit log | Platform DB and bank node DB (append-only tables) | Operators, auditors |
@@ -364,7 +367,7 @@ A new title can only be minted **straight into the title contract**, at its ente
 
 | Concern | Approach |
 | --- | --- |
-| Library | Mesh SDK 1.9.2 (`MeshTxBuilder`), the API taught in the Cardano workshop; Blockfrost provider with Koios as a fallback |
+| Library | Mesh SDK 1.9.2 (`MeshTxBuilder`), the API taught in the Cardano workshop; its Koios provider for reads, evaluation and submission |
 | Script data | `plutus.json` blueprint from `aiken build`; parameters applied with Mesh's blueprint helpers; hashes checked against `deployments/preprod.json` at start-up |
 | Datum codecs | Hand-written TypeScript codecs in `packages/cardano`, with **golden tests**: Aiken tests print the CBOR of fixed datums, and the TypeScript tests must produce identical bytes |
 | Multi-party signing | The API builds the unsigned transaction; the bank node checks it and adds its witness; custody adds holder or carrier witnesses only for an approved intent ([§8.4](#84-custody-demo)); the fee sponsor signs last; the worker submits. Each step uses partial signing |
@@ -403,9 +406,9 @@ key = HMAC-SHA-256(pepper, "clearshade:shipment:v1" || carrier_code || 0x00 || n
 | Part | Rule |
 | --- | --- |
 | `pepper` | 32-byte secret shared only by member banks; distributed off-chain by the consortium |
-| `carrier_code` | The code recorded for the title's carrier in the Cardano registry (SCAC or the registry's own code), upper case |
+| `carrier_code` | The code recorded for the carrier in the Cardano registry (SCAC or the registry's own code), upper case. For a carrier outside the registry, its official SCAC, normalised by `normaliseCarrierCode` |
 | `normalise(bl_number)` | See the exact rule below |
-| Where the inputs come from | The carrier code from the registry. The bill number from the financing request, **checked against the title's `bl_commitment` on Cardano** before use |
+| Where the inputs come from | The carrier code from the registry. The bill number from the financing request or the bank's own loan file. If a title exists, the bill number is **checked against the title's `bl_commitment` on Cardano** before use; if not, the bank's own document examination stands behind it ([§2.3](#23-scope)) |
 
 **Bill-number normalisation** (`normaliseBlNumber` in `packages/shared`, frozen by `test-vectors/v1.json`), in this order:
 
@@ -419,9 +422,9 @@ So `DEMO 000123`, `dem-123` and `DEM.0123` all become `DEM123`. The rule deliber
 
 Using only the carrier and bill number keeps the key stable. Every extra field (voyage, containers) is one more place where a fraudster could change a character to get a "new" shipment. The circuit receives only the 32-byte key, so the pepper never enters a proof.
 
-Because the key contains only the carrier and bill number, a bank can compute it for **any** presentation of the shipment: the title, a paper copy, an invoice-finance request naming the bill, or another platform's eBL. That is what Midnight adds beyond Cardano's public "pledged" status.
+Because the key contains only the carrier and bill number, a bank can compute it for **any** presentation of the shipment: the title, a paper copy, an invoice-finance request naming the bill, or another platform's eBL. That is what Midnight adds beyond Cardano's public "pledged" status, and it is why every loan is registered, not only loans secured by a pledge ([§7.4](#74-claim-only-loans)).
 
-**Presentations without the title.** When a bank is asked to finance against an invoice or a paper copy, it first looks the bill up with the member-only B/L lookup (`GET /v1/bl-lookup`). If a title exists, the bank computes the key and checks the registry. If none exists, the bill is unverified and goes to carrier confirmation, as paper bills do today. A changed digit therefore cannot pass as an unknown new shipment.
+**Presentations without the title.** When a bank is asked to finance against an invoice or a paper copy, it first looks the bill up with the member-only B/L lookup (`GET /v1/bl-lookup`). If a title exists, the bank computes the key and checks the registry. If none exists, the bill is confirmed through the bank's own process (for example with the carrier), as paper bills are today, and the key is computed from the confirmed bill number. A changed digit therefore cannot pass as an unknown new shipment.
 
 **Known limit.** A house bill from a freight forwarder and a master bill from the ocean carrier for the same cargo give two keys. Extra keys per container number (ISO 6346, which has a check digit) would close this; it is on the roadmap.
 
@@ -499,23 +502,23 @@ The compiled output of the deployed version (verifier keys and circuit files) is
 
 ## 7. Cross-chain protocol
 
-There is no trustless bridge between Cardano and Midnight: the Midnight node's bridge module ships switched off. The lending bank's node therefore runs each cross-chain operation as a **saga**: a sequence of steps with recorded state, retries and compensation. The rule the saga protects is simple: **a live pledge always has a live claim**.
+There is no trustless bridge between Cardano and Midnight: the Midnight node's bridge module ships switched off. The lending bank's node therefore runs each cross-chain operation as a **saga**: a sequence of steps with recorded state, retries and compensation. The saga protects two rules: **every open loan has a live claim**, and **a live pledge always has a live claim**. The bank chooses the collateral method per loan: **claim only** (the bank relies on its own collateral process) or **claim and pledge** (the title is also locked on Cardano). Both start the same way; only the second touches Cardano.
 
 ### 7.1 Financing saga (run by the lending bank's node)
 
 | Step | Action | On failure |
 | --- | --- | --- |
-| 1 | Poll the platform's event feed for financing requests addressed to this bank; record each with an idempotency key | — |
-| 2 | **Verify independently.** Read the title from Cardano by its policy token, not from the platform DB. Check that its status is Active, its carrier is in the registry, and its holder matches the request. Check the AI report's signature and hash. Check the bill number against `bl_commitment`, using the salt the exporter shared | Reject with reason |
+| 1 | Receive the case and record it with an idempotency key: from the bank's own loan system through the node's loan-booking API, or from the platform's event feed when the exporter asked through ClearShade | — |
+| 2 | **Verify independently.** If a title exists, read it from Cardano by its policy token, not from the platform DB. Check that its status is Active, its carrier is in the registry, and its holder matches the request. Check the bill number against `bl_commitment`, using the salt the exporter shared. If an AI report was shared, check its signature and hash. Without a title (claim only), the bank's own examination has confirmed the bill of lading before this step | Reject with reason |
 | 3 | Compute the shipment key (carrier code from the registry, normalised bill number, pepper); read `claims` from the Midnight indexer | If an active claim exists, refuse ("already financed") |
-| 4 | Officer approves the loan in the bank console (amount, tenor, terms stored only in the bank DB) | Stop |
-| 5 | Generate `claim_secret`, a nonce and the next one-time key (hardened derivation); persist them **before** submitting anything | Retry |
+| 4 | Officer approves the loan and chooses the collateral method, in the bank console or the bank's own loan system (amount, tenor, terms and method stored only in the bank DB). A claim-and-pledge loan needs an Active title | Stop |
+| 5 | Generate `claim_secret` and, for a pledge, a nonce and the next one-time key (hardened derivation); persist them **before** submitting anything | Retry |
 | 6 | Midnight `registerClaim`; wait for finality | If a claim now exists, refuse; other errors retry with backoff |
-| 7 | Request the Pledge transaction from the platform with `lender` = the one-time key, `claim_commitment = blake2b_256("clearshade:claim" ‖ key ‖ nonce)`, `report_hash` and `enforceable_after`. The transaction is valid for 10 minutes | — |
+| 7 | **Claim and pledge only (steps 7 to 10).** Request the Pledge transaction from the platform with `lender` = the one-time key, `claim_commitment = blake2b_256("clearshade:claim" ‖ key ‖ nonce)`, `report_hash` and `enforceable_after`. The transaction is valid for 10 minutes | — |
 | 8 | **Check the unsigned transaction** before signing. It must spend the expected title UTxO, its output datum must be exactly the expected Pledged datum, nothing else may be paid or minted, and its validity must end within 10 minutes | Refuse to sign; compensate (step 10) |
 | 9 | Sign with the one-time key. The platform adds the holder witness (custody, against the open financing request) and the fee sponsor's witness, then submits. Wait for 3 confirmations | Retry within the validity window |
 | 10 | **Compensation**, only when both are true: the transaction's validity window has passed, and the chain shows the title UTxO still unspent or spent by a different transaction. Then call `releaseClaim(key)` so the shipment is not blocked | Alert the operator |
-| 11 | Disburse the loan through the bank's own core system (simulated), only after step 9 is confirmed | — |
+| 11 | Disburse the loan through the bank's own core system (simulated): for claim only, after step 6 is final; for claim and pledge, after step 9 is confirmed | — |
 
 **Crash safety.** Saga state is persisted after every step. After a restart, the node rebuilds each open saga from its own DB and the two chains before it continues: is the claim on Midnight, and did the pledge land on Cardano? A crash between submitting and recording therefore never leaves a pledge without a claim, or a claim without a decision.
 
@@ -526,14 +529,41 @@ There is no trustless bridge between Cardano and Midnight: the Midnight node's b
 | Mode B (atomic swap) | The lender approves listing terms with `lender_amount` = the outstanding loan. The `Buy` transaction pays the lender's one-time address first. The bank node sees the payment, burns the tUSD-D in place (sponsored), marks the loan repaid and calls `releaseClaim` once the title is no longer pledged to its key. |
 | Mode A (bank-confirmed) | The lender agrees the sale terms with the exporter, as it does today. Its node computes `terms_hash` and sends the terms straight to the importer's bank node, so the platform receives only the hash. (For an unpledged title the exporter enters the terms in the portal, and the operator sees them.) The exporter lists the title with that `terms_hash`. The importer pays through normal banking. The lender keeps its loan amount and remits the remainder to the exporter. Then the exporter (confirming receipt), the importer's bank (confirming payment) and the lender's one-time key all sign `ConfirmRelease`. The lender then calls `releaseClaim`. |
 | Early repayment | The exporter repays off-chain; the lender signs `ReleasePledge`, then calls `releaseClaim`. |
-| Default | If the loan is not repaid by `enforceable_after`, the lender cancels any open listing, signs `Enforce` and moves the title to a key it controls. It realises the goods through its normal process and releases the claim when done. |
+| Claim-only loan | When the bank's loan system reports the loan repaid or written off, the node calls `releaseClaim`. Default is handled by the bank's own collateral process; ClearShade has nothing to enforce. If the title is sold meanwhile, it moves without the lender, because the bank chose not to lock it ([§7.4](#74-claim-only-loans)) |
+| Default | If a pledged loan is not repaid by `enforceable_after`, the lender cancels any open listing, signs `Enforce` and moves the title to a key it controls. It realises the goods through its normal process and releases the claim when done. |
 
 ### 7.3 Consistency checks
 
 A reconciliation job in each bank node runs every 10 minutes. It compares the bank's open loans, its Midnight claims and the Cardano pledges, and then:
-- It **renews** any claim whose pledge would outlast it, well before expiry.
-- It alerts on any mismatch, such as a claim with no pledge after the saga window, or a pledge with no claim.
+- It **renews** any claim whose loan or pledge would outlast it, well before expiry.
+- It alerts on any mismatch: an open loan with no claim, a pledged loan whose pledge is missing after the saga window, a pledge with no claim, or a claim with no open loan.
 - It alerts 30 days before a claim reaches its lifetime cap.
+
+### 7.4 Claim-only loans
+
+**What changed.** The first design assumed every financing went through ClearShade end to end: the exporter asked through the platform, and the lending bank always pledged the title. Now each bank keeps its own intake, document examination and fraud checks, and ClearShade comes in at one point, when the bank books the loan: "is this shipment already financed?", then "register my claim". Pledging the title is optional.
+
+| | Before | Now |
+| --- | --- | --- |
+| Where a case starts | Exporter's financing request on the platform | The bank's own loan system (the platform request still works) |
+| Collateral | Always a pledged title | The bank's choice: claim only, or claim and pledge |
+| Title needed to lend | Yes | No; if one exists, the bill number is checked against it |
+| Who confirms the documents are genuine | ClearShade (title and AI report) | The bank's own process; the title and the AI check are aids |
+| What Midnight knows that Cardano does not | Almost nothing: every claim matched a public "Pledged" title | Every loan booked without a pledge |
+| A second bank asked on the same shipment | Refused | Refused, whatever the first bank's method |
+
+**Why.**
+
+1. **Midnight gets its own job.** When every loan was a pledge, a second bank could already see "Pledged" on Cardano; the claim only repeated it. With claim-only loans, a second bank can find the title **Active** on Cardano and still be refused by Midnight. That is the case Cardano alone cannot catch, and the one behind real double-financing frauds.
+2. **It fits how banks lend.** A bank can adopt the check without accepting a digital title as collateral, changing its documents or onboarding its exporters. This is the first adoption level in [ADOPTION.md](ADOPTION.md), and it matches how Singapore's Trade Finance Registry started: a duplicate check first, authenticity checks later.
+3. **It keeps the privacy.** Midnight still reveals only that a shipment is financed. The collateral method is not on any chain.
+4. **It costs little.** The Midnight contract does not change, because the shipment key never depended on the title. The bank node gains a path that skips the Cardano steps, a loan-booking API for the bank's own system, and a collateral method on each loan.
+
+**What it depends on.**
+
+- **A genuine bill number.** A forged or altered bill number gives a different key and passes the check. Without a title, the bank's own examination must confirm the bill of lading, as it does today ([§2.3](#23-scope), T7). With a title, the bill number is checked against Cardano.
+- **"Register before you lend."** A bank that lends without registering is invisible, as before.
+- **The title is not locked.** In a claim-only loan the exporter can still transfer or sell the title. That is the bank's risk decision: the claim stops other member banks lending on the shipment, but only a pledge gives the bank control of the goods. ClearShade does not enforce loan agreements.
 
 ---
 
@@ -624,7 +654,7 @@ Every rule is enforced in the API by organisation and role, and checked again on
 | Job | Trigger | Notes |
 | --- | --- | --- |
 | `ai-check` | New check | Retries twice on transient API errors |
-| `tx-submit` | Transaction fully witnessed | Submits to Blockfrost after local evaluation; idempotent by tx hash |
+| `tx-submit` | Transaction fully witnessed | Submits through Koios after evaluation; idempotent by tx hash |
 | `cardano-indexer` | Every 20 s | Finds titles by the title policy token (never by address alone) and the registry by its auth NFT; stores the block hash of each title's latest transaction and re-syncs the title if that block is rolled back |
 | `tx-confirmations` | Every 20 s | Moves transactions from submitted to confirmed, expired (validity window passed) or failed |
 | `webhook-delivery` | Outbox rows (stretch) | Exponential backoff, signed payloads, dead-letter after 10 attempts |
@@ -642,8 +672,8 @@ Each bank runs its own node. In the demo, three instances of the same image run 
 | Module | Responsibility |
 | --- | --- |
 | Console host | Serves the bank console (static app) from the node's own origin, with a strict Content Security Policy |
-| Bank API | Officer sign-in, financing inbox, loan approval, portfolio, listing approval, release and enforcement actions, claims view |
-| Bank DB | Loans (client, amount, tenor, terms), claim secrets, nonces, one-time key paths, saga state, audit log |
+| Bank API | Officer sign-in, financing inbox, loan approval, portfolio, listing approval, release and enforcement actions, claims view. A **loan-booking API** for the bank's own loan system, with its own API key: check a shipment, register a claim-only loan, and close it (release the claim) |
+| Bank DB | Loans (client, amount, tenor, terms, collateral method), claim secrets, nonces, one-time key paths, saga state, audit log |
 | Event intake | Polls the platform's event feed for financing requests and listing approvals |
 | Key manager | One-time pledge keys by **hardened** derivation (no extended public key ever leaves the node); the Cardano member key (Bank C, for Mode A release and tUSD-D minting); the Midnight member secret |
 | Midnight client | Midnight.js providers (wallet, indexer, proof server, private state) and the contract wrapper; headless wallet with tNIGHT registered for DUST |
@@ -723,7 +753,7 @@ The design system uses Tailwind CSS with shadcn/ui components, an accessible pal
 | **Sign-in** | Email and password; demo role picker when `DEMO_MODE=true` |
 | **Carrier** | Title list with status filters · Issue title form (B/L number, vessel, voyage, ports, parties, containers, B/L PDF) · Title detail with timeline · Surrender requests queue (approve and co-sign) · API keys |
 | **Exporter** | Dashboard (titles, checks, financing, sales) · Title detail · Document upload · AI report viewer (each field beside its source quote, rule results, discrepancies) · Request financing (choose bank, share report) · Create listing (Mode A or B, buyer, price, expiry) · Confirm funds received (Mode A) · Activity timeline |
-| **Bank console** (served by each bank node) | Financing inbox · Due-diligence panel (live Cardano status, carrier membership, bill number checked against the chain, AI report signature, Midnight "already financed?" result) · Approve loan (amount, tenor) with saga progress stepper · Portfolio of pledged titles · Approve or cancel listing terms · Mode A release (importer's bank) · Enforce on default · Claims (expiry, renewal, release) · Reconciliation alerts |
+| **Bank console** (served by each bank node) | Financing inbox · Due-diligence panel (live Cardano status, carrier membership, bill number checked against the chain, AI report signature, Midnight "already financed?" result) · Approve loan (amount, tenor, collateral method: claim only, or claim and pledge) with saga progress stepper · Check a shipment by carrier and bill number, with or without a title · Portfolio of loans and pledged titles · Approve or cancel listing terms · Mode A release (importer's bank) · Enforce on default · Claims (expiry, renewal, release) · Reconciliation alerts |
 | **Importer** | Connect wallet (Lace or Eternl, CIP-30) · Offers addressed to me · Pay and receive title (Mode B, wallet signs) · Mode A status · My titles · Surrender to carrier |
 | **Verify (public)** | Reads the chain through Koios, **never the platform's database or API**. Koios does not answer browsers (see [§17](#17-open-items-to-verify)), so the reads go through the web app's read-only relay `/api/chain`, which forwards only `tip`, `asset_utxos`, `asset_txs` and `tx_info`, holds no key and reads no session · Search by title ID, or scan the QR code on the bill (it carries the title ID and the document salt) · Status, carrier, holder (pseudonymous), pledged or not · History with explorer links · Drop the PDF to check it against the on-chain commitment; it is hashed locally and never uploaded |
 | **Admin (consortium)** | Stretch goal; scripts otherwise. Members on Cardano and Midnight · Registry updates (multisig) · System health · Audit log |
@@ -750,7 +780,7 @@ The design system uses Tailwind CSS with shadcn/ui components, an accessible pal
 | T4 | Fake member registry | Registry found only via the one-shot auth NFT | All validators |
 | T5 | One payment settles two titles | One title input per transaction, counted by payment credential; payments tagged with the title's out-ref | `title` spend |
 | T6 | Junk tokens, redirection or staking-part tricks lock or steal a title | Continuing output at exactly the input address with title + ADA only; titles minted only to the enterprise address; forged UTxOs unspendable | `title` spend |
-| T7 | Second loan on an altered bill number | Bill number checked against the carrier's `bl_commitment` on Cardano; member B/L lookup for presentations without the title; normalisation; minimal key fields | Bank node, platform |
+| T7 | Second loan on an altered bill number | Bill number checked against the carrier's `bl_commitment` on Cardano; member B/L lookup for presentations without the title; normalisation; minimal key fields. For a claim-only loan with no title, the bank's own document examination confirms the bill (stated assumption, [§2.3](#23-scope)) | Bank node, platform, bank |
 | T8 | Carrier issues two titles for one bill | Midnight key is per bill, so the second claim is refused; carriers are accountable members. Limit: house and master bills give two keys (roadmap: container keys) | Midnight registry |
 | T9 | Bank registers a claim without lending, to block a rival | Block-time expiry; one-year lifetime cap; audit commitment the auditor can test without the bank's help | Midnight contract |
 | T10 | Cardano reveals the lender | One-time keys; fee sponsor; claim commitment instead of the Midnight key; tUSD-D burned in place. The operator still knows which bank an exporter approached (stated) | Bank node, platform |
@@ -768,6 +798,7 @@ The design system uses Tailwind CSS with shadcn/ui components, an accessible pal
 | T22 | Lender cannot enforce on default | `Enforce` after `enforceable_after`; the lender can cancel listings | `title` spend |
 | T23 | Custody signs a pledge the exporter never asked for | Pledge witness only against an open financing request from this exporter to that bank for this title | Custody |
 | T24 | Platform-served code reads a bank's loan data | Bank console served by the bank node from its own origin | Bank node |
+| T25 | Exporter sells or transfers a title while a claim-only loan is open | Not prevented, by design: the bank chose not to lock the title. The claim still stops other member banks lending on the shipment. A bank that needs control of the goods pledges the title | Bank's choice ([§7.4](#74-claim-only-loans)) |
 
 ### 12.2 Keys
 
@@ -792,7 +823,7 @@ The design system uses Tailwind CSS with shadcn/ui components, an accessible pal
 | --- | --- |
 | Configuration | Every service validates its environment with zod at start-up and refuses to start if anything is missing; `.env.example` documents each variable |
 | Logging | pino JSON logs, request IDs propagated to bank nodes, redaction of keys, tokens and document content |
-| Health | `/healthz` (process) and `/readyz` (database, Blockfrost, proof server, Midnight indexer reachable) |
+| Health | `/healthz` (process) and `/readyz` (database, Koios, proof server, Midnight indexer reachable) |
 | Audit | Append-only `audit_log` in the platform and each bank node: who did what, when, with which transaction |
 | Reliability | Idempotency keys on transaction endpoints; job retries with backoff; saga compensation and crash recovery from the chain; graceful shutdown that finishes in-flight jobs |
 | Data | Migrations with Drizzle; seed script; daily backup command documented |
@@ -810,10 +841,10 @@ The judging rules ask for a credible payer and a realistic path to use. The figu
 
 | Question | Answer |
 | --- | --- |
-| Who pays | **Banks**, per financed shipment (registry check, pledge and release). Banks already spend staff time checking documents and absorb fraud losses, so a per-shipment fee is easy to compare. Carriers pay a small issuance fee, or nothing during a pilot to drive adoption. Exporters pay nothing directly. |
+| Who pays | **Banks**, per financed shipment (the registry check and claim, plus the pledge and release when the title is pledged). Banks already spend staff time checking documents and absorb fraud losses, so a per-shipment fee is easy to compare. Carriers pay a small issuance fee, or nothing during a pilot to drive adoption. Exporters pay nothing directly. |
 | Assumed pricing | US$10–25 per financed shipment for banks; US$1–3 per title for carriers (to validate) |
 | Who runs it | ClearShade operates the platform. A **consortium of member banks** governs membership and the pepper through the registry admin multisig. |
-| First pilot | One trade lane (Colombo tea or apparel exports to the EU), two banks, one carrier or freight forwarder, Mode A only, so no tokenised money is needed |
+| First pilot | One trade lane (Colombo tea or apparel exports to the EU), two banks, one carrier or freight forwarder. Start with the financing check on claim-only loans called from the banks' own loan systems; then titles with Mode A, so no tokenised money is needed. Phases in [ADOPTION.md](ADOPTION.md) |
 | Next steps | Tokenised deposits for Mode B when a regulator allows it; DCSA PINT interoperability with other eBL platforms; more lanes and banks |
 | Legal basis | Electronic transferable records are recognised in jurisdictions that adopted the UNCITRAL MLETR (for example Singapore and the UK). Sri Lanka's position needs checking ([§17](#17-open-items-to-verify)). |
 
@@ -852,7 +883,7 @@ clearshade/
 | Layer | Technology |
 | --- | --- |
 | Smart contracts | Aiken (Plutus V3); Compact |
-| Off-chain chain access | Mesh SDK, Blockfrost (Koios fallback); Midnight.js, Midnight wallet SDK, proof server, indexer |
+| Off-chain chain access | Mesh SDK with Koios; Midnight.js, Midnight wallet SDK, proof server, indexer |
 | Backend | Node.js LTS, TypeScript (strict), Fastify, zod, Drizzle ORM, PostgreSQL, pg-boss, pino |
 | AI | Anthropic TypeScript SDK, Claude Opus 5.5, structured outputs; pdf.js for the text layer |
 | Frontend | Next.js (App Router) for the platform, Vite for the bank console; React, Tailwind CSS, shadcn/ui, TanStack Query, react-hook-form; importer wallet through Mesh's `BrowserWallet` (CIP-30) in a small hook of our own |
@@ -869,7 +900,7 @@ Checked against the npm registry, GitHub releases and Docker Hub on 9 December 2
 | Node.js | 22 LTS (22.12 or later) | Node 23 fails with the Midnight toolchain |
 | Aiken | 1.1.24; stdlib 4.0.0; fuzz 3.0.0 | stdlib 4 renamed `Value` to `Assets` (`cardano/assets`) |
 | Mesh SDK | 1.9.2 for `@meshsdk/core` and its packages | The workshop's API (`MeshTxBuilder`). Mesh 2.0 shipped on 2 December with breaking changes and has no stable React package; upgrading is a roadmap item |
-| Blockfrost | `@blockfrost/blockfrost-js` 6.2.0 | Cardano Preprod |
+| Koios | Public API `https://preprod.koios.rest/api/v1` through Mesh `KoiosProvider`; optional free token | Cardano Preprod. Replaces Blockfrost, which took no new accounts after 1 Dec 2026 and closes Preprod on 30 Dec 2026 |
 | Yaci DevKit | 0.12.0 | Local Cardano network for integration tests |
 | Compact | Toolchain 0.37.0, language 0.29 (`pragma language_version 0.29;`), CLI 0.5.3 | Install with `compact update 0.37.0`; Midnight.js 6 rejects 0.36 output |
 | Compact runtime | `@midnight-ntwrk/compact-runtime` 0.22.0 | Keeps the old npm scope |
@@ -901,6 +932,7 @@ Checked against the npm registry, GitHub releases and Docker Hub on 9 December 2
 | 9 Dec 2026 | Loan data held only in bank nodes; bank console calls its node directly | Bank data passing through the platform API |
 | 9 Dec 2026 | Demo shows the second-financing attempt as an invoice-finance request to Bank B | Bank B asked against the same title only |
 | 9 Dec 2026 | Midnight Preview for the live demo, local network for development | Midnight Preprod (now Blockfrost-only, slow first sync) |
+| 9 Dec 2026 | Koios for Cardano Preprod reads, evaluation and submission (#10) | Blockfrost: in maintenance since 1 Dec 2026, no new accounts, Preprod closes 30 Dec 2026; Demeter needs an account |
 | 9 Dec 2026 | Claim expiry checked in the circuit against block time, with a sealed one-year lifetime cap (`max_claim_life`) | Expiry enforced by bank nodes and a consortium `pruneExpired` circuit; uncapped renewal |
 | 9 Dec 2026 | Member set as a plain `MerkleTree` with hashed member secrets, as in the official `voting` example | Member public keys as leaves |
 | 9 Dec 2026 | Mesh pinned to 1.9.2; importer wallet through `BrowserWallet` | Mesh 2.0 and the Mesh React package |
@@ -917,6 +949,7 @@ Checked against the npm registry, GitHub releases and Docker Hub on 9 December 2
 | 9 Dec 2026 | Shipment key computed with HMAC-SHA-256 in the bank node; the circuit sees only the key | Key hashed inside the circuit |
 | 9 Dec 2026 | Licence: Apache 2.0, as in the workshop slides (team decision) | MIT, mentioned in a Project Catalyst proposal |
 | 9 Dec 2026 | Bill-number normalisation fixed as NFKC, separator removal, O/I/L folding, A-Z0-9 only and leading-zero stripping of the trailing digits; Mode A terms are exactly `price`, `lender_amount`, `currency`, `remittance_account` in RFC 8785 canonical JSON. Both frozen by `packages/shared/test-vectors/v1.json` | Informal normalisation rule; terms format left open |
+| 9 Dec 2026 | Bank-first financing check: every loan is registered on Midnight at booking, whatever the collateral; pledging the title is optional; the bank's own process confirms documents are genuine ([§7.4](#74-claim-only-loans)) | Every financing pledged the title, and requests always came through the platform |
 | 9 Dec 2026 | Build in the private repository `JaninduRSD/BlockChainHack`; push the full history to the submission repository `CoinCeylon/ClearShade` before the deadline | Building in the public team repository or a public fork from day one |
 
 ---

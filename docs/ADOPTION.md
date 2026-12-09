@@ -38,7 +38,7 @@ The blockchain parts are how ClearShade delivers this. What customers buy is fas
 | Keeping financing details confidential | Commitments and salted hashes instead of plain data on chain |
 | Uncertainty about settlement | Release of the title tied to payment (Mode A bank-confirmed, or Mode B atomic swap) |
 
-A bank does not need the full title workflow to get value. It can start with document checks and the duplicate-financing check while keeping its existing lending process ([phase 1](#4-rollout-in-three-phases)).
+A bank does not need the full title workflow to get value. It keeps its own document examination, fraud checks and collateral, and calls ClearShade once, when it books a loan: is this shipment already financed at another member bank? If not, it registers its claim. A second bank is refused whatever collateral the first bank took ([phase 1](#4-rollout-in-three-phases); DESIGN [§7.4](DESIGN.md#74-claim-only-loans)).
 
 There is precedent for this need. In June 2023 the Association of Banks in Singapore launched its Trade Finance Registry so that banks could detect duplicate financing. In February 2025 it added a real-time bill of lading genuineness check that matches bank-submitted data against carrier data. Market commentary also shows the main weakness of such registries: a duplicate check is only as good as the share of transactions submitted to it.
 
@@ -114,14 +114,14 @@ So ClearShade cannot ask everyone to move at once. It has to be useful to one pa
 
 | Phase | What is used | Who must take part | Needs digital titles |
 | --- | --- | --- | --- |
-| **1. Financing verification** | AI document checks on existing paper and PDF documents; verification against carrier records; the private financing registry on Midnight | Member banks, plus access to carrier records (a carrier or aggregator API) | No |
+| **1. Financing check** | The private financing registry on Midnight, called from each bank's own loan booking (claim-only loans). The bank confirms documents are genuine through its own process; the AI check and carrier records are optional aids | Member banks | No |
 | **2. Digital titles** | Carrier-issued title tokens on Cardano, digital transfer, the pledge lock, Mode A release confirmed through existing bank payments | Member banks and at least one carrier or forwarder | Yes |
 | **3. Full digital lifecycle** | Mode B atomic settlement with tokenised deposits where a regulator allows it; digital surrender and cargo release; DCSA PINT interoperability with other platforms | Banks, carriers, importers, and a regulator for tokenised money | Yes |
 
 Notes:
 
 - The hackathon demo shows all three phases. Phases 2 and 3 are presented as capabilities institutions adopt step by step, not as a single migration.
-- Phase 1 still needs participating banks and trusted carrier data. The duplicate-financing check grows more useful with each bank that joins, as the Singapore registry's experience shows.
+- Phase 1 needs participating banks that register before they lend, and it relies on each bank's own check that the bill of lading is genuine: a forged bill number gives a different key. The duplicate-financing check grows more useful with each bank that joins, as the Singapore registry's experience shows.
 - Phase 1 uses the same shipment key and commitments as the later phases (DESIGN [§6.1](DESIGN.md#61-the-shipment-key)), so claims registered in phase 1 carry forward when titles arrive.
 
 ## 5. Primary customer and who pays

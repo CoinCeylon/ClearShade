@@ -40,7 +40,9 @@ function record(value: unknown, what: string): Record<string, unknown> {
 export function readConstr(value: unknown, constructor: number, arity: number, what: string): unknown[] {
   const node = record(value, what);
   // Read as an own property: every object inherits a `constructor` function.
-  const tag = Object.hasOwn(node, "constructor") ? (node.constructor as unknown) : undefined;
+  const raw = Object.hasOwn(node, "constructor") ? (node.constructor as unknown) : undefined;
+  // Koios sends a number; Mesh's CBOR decoder gives a bigint.
+  const tag = typeof raw === "bigint" ? Number(raw) : raw;
   if (tag !== constructor || !Array.isArray(node.fields) || node.fields.length !== arity)
     throw new PlutusJsonError(`${what}: expected constructor ${constructor} with ${arity} fields`);
   return node.fields as unknown[];

@@ -1,0 +1,164 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request: {}
+  workflow_dispatch: {}
+
+# A new push to a PR cancels the older run; pushes to main always finish.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Nothing in this workflow writes to the repository. No secrets are used.
+permissions:
+  contents: read
+
+env:
+  AIKEN_VERSION: v1.1.24
+  COMPACT_CLI_VERSION: 0.5.3
+  COMPACT_TOOLCHAIN_VERSION: 0.37.0
+  GITLEAKS_VERSION: 8.30.1 # same version as the pre-commit hook (#3)
+
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16.16 # keep in step with infra/docker-compose.yml (#5)
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: clearshade_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, reads packageManager
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm turbo run typecheck lint test build
+        env:
+          DATABASE_URL: postgres://postgres:ci@localhost:5432/clearshade_test
+      - name: Secret-scan rules catch generated fakes
+        run: |
+          curl -sSfL -o /tmp/gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          PATH="/tmp:$PATH" bash scripts/test-secret-scan.sh
+
+  aiken:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: contracts/cardano
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A job-level `if` cannot use hashFiles, so each step checks this output. The job passes
+      # with its steps skipped until #7 adds the Aiken project.
+      - id: guard
+        working-directory: .
+        run: |
+          if [ -f contracts/cardano/aiken.toml ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.guard.outputs.present == 'true'
+        uses: aiken-lang/setup-aiken@1728a4be43be099752e22d8b841706caaa6fdd88 # v1.0.4
+        with:
+          version: ${{ env.AIKEN_VERSION }}
+      - if: steps.guard.outputs.present == 'true'
+        name: Aiken version
+        run: aiken --version | tee /dev/stderr | grep -q "1.1.24"
+      - if: steps.guard.outputs.present == 'true'
+        run: aiken fmt --check
+      - if: steps.guard.outputs.present == 'true'
+        run: aiken check
+      # Use exactly the build command documented in contracts/cardano/README.md (#7): a different
+      # trace level changes plutus.json and every script hash.
+      - if: steps.guard.outputs.present == 'true'
+        run: aiken build
+      - if: steps.guard.outputs.present == 'true'
+        name: Committed blueprint matches the source
+        run: git diff --exit-code -- plutus.json
+
+  compact:
+    runs-on: ubuntu-latest # Compact does not run on Windows runners
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Passes with its steps skipped until #12 adds the contract.
+      - id: guard
+        run: |
+          if [ -f contracts/midnight/financing_registry.compact ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.guard.outputs.present == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.compact
+            ~/.local/bin/compact
+          key: compact-${{ runner.os }}-${{ env.COMPACT_CLI_VERSION }}-${{ env.COMPACT_TOOLCHAIN_VERSION }}
+      - if: steps.guard.outputs.present == 'true'
+        name: Install compact CLI and toolchain
+        run: |
+          mkdir -p ~/.local/bin
+          if [ ! -x ~/.local/bin/compact ]; then
+            base="https://github.com/midnightntwrk/compact/releases/download/compact-v${COMPACT_CLI_VERSION}"
+            asset="compact-x86_64-unknown-linux-musl.tar.xz"
+            curl -sSfL -o "/tmp/$asset" "$base/$asset"
+            curl -sSfL -o "/tmp/$asset.sha256" "$base/$asset.sha256"
+            (cd /tmp && echo "$(cut -d' ' -f1 "$asset.sha256")  $asset" | sha256sum -c -)
+            tar -xJf "/tmp/$asset" -C /tmp
+            install -m 755 "$(find /tmp -maxdepth 2 -type f -name compact | head -n 1)" ~/.local/bin/compact
+          fi
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          ~/.local/bin/compact update "$COMPACT_TOOLCHAIN_VERSION"
+      - if: steps.guard.outputs.present == 'true'
+        name: Check versions
+        run: |
+          compact --version | tee /dev/stderr | grep -q "$COMPACT_CLI_VERSION"
+          compact compile --version | tee /dev/stderr | grep -q "$COMPACT_TOOLCHAIN_VERSION"
+      # Compile into a temporary directory: the committed managed/ holds the deployed version's
+      # verifier keys (#12, #27) and is never overwritten or diffed here.
+      - if: steps.guard.outputs.present == 'true'
+        name: Compile financing_registry
+        run: compact compile --skip-zk contracts/midnight/financing_registry.compact "$RUNNER_TEMP/managed"
+      - if: steps.guard.outputs.present == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: steps.guard.outputs.present == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.guard.outputs.present == 'true'
+        name: Simulator tests
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @clearshade/financing-registry test
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # Release binary, checksum-verified. gitleaks-action v2 needs a licence key for organisation repos.
+      - name: Install gitleaks
+        run: |
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          asset="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "/tmp/$asset" "$base/$asset"
+          curl -sSfL -o /tmp/checksums.txt "$base/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          (cd /tmp && grep " $asset\$" checksums.txt | sha256sum -c -)
+          tar -xzf "/tmp/$asset" -C /tmp gitleaks
+          sudo install -m 755 /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+      - name: Scan full history
+        run: gitleaks git --redact --no-banner --config .gitleaks.toml

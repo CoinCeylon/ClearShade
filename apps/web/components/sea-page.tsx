@@ -22,7 +22,7 @@ export function SeaPage({
 }) {
   return (
     <div className="relative isolate min-h-dvh">
-      <Sea view={ship ? "hero" : "open-sea"} eager className="sea-hero" />
+      <Sea mode={ship ? "passage" : "open-sea"} focusX={0.24} className="sea-hero" />
       <div aria-hidden className="scrim-left fixed inset-0 -z-10 max-lg:hidden" />
 
       <div className="mx-auto flex min-h-dvh w-full max-w-[90rem] flex-col px-5 py-6 sm:px-10 sm:py-8">

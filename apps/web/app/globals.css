@@ -16,9 +16,9 @@
     background: linear-gradient(
       90deg,
       color-mix(in srgb, var(--color-abyss) 94%, transparent) 0%,
-      color-mix(in srgb, var(--color-abyss) 82%, transparent) 30%,
-      color-mix(in srgb, var(--color-abyss) 26%, transparent) 46%,
-      transparent 60%
+      color-mix(in srgb, var(--color-abyss) 80%, transparent) 34%,
+      color-mix(in srgb, var(--color-abyss) 22%, transparent) 62%,
+      transparent 80%
     );
   }
 

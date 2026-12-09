@@ -28,15 +28,6 @@ const config: NextConfig = {
   // The repository's rules for agents are the team's to write, so that is switched off.
   agentRules: false,
   experimental: { agentUpgrade: false },
-  // The sea photographs never change under one name (a new picture gets a new version in its file
-  // name), so browsers may keep them for good.
-  headers: () =>
-    Promise.resolve([
-      {
-        source: "/scene/:file*",
-        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
-      },
-    ]),
 };
 
 export default config;

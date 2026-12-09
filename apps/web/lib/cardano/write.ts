@@ -1,3 +1,4 @@
+import type { RegistryDatum } from "../chain/registry-datum";
 import type { TitleDatum, TitleStatus } from "../chain/title-datum";
 
 import { bytesToHex, hexToBytes } from "./cbor";
@@ -98,6 +99,19 @@ export function encodeTitleDatum(datum: TitleDatum): Bytes {
     plutus.bytes(datum.docCommitment),
     plutus.bytes(datum.holder),
     statusData(datum.status),
+  ]);
+}
+
+/** The registry datum as Plutus data (DESIGN §5.2): the opposite of `decodeRegistryDatum`. */
+export function encodeRegistryDatum(datum: RegistryDatum): Bytes {
+  const keys = (hashes: string[]) =>
+    hashes.length === 0 ? cbor.array([]) : cbor.openArray(hashes.map(plutus.bytes));
+  return plutus.constr(0, [
+    plutus.int(datum.version),
+    cbor.map(datum.carriers.map((carrier) => [plutus.bytes(carrier.key), plutus.bytes(carrier.codeHex)])),
+    keys(datum.banks),
+    keys(datum.admins),
+    plutus.int(datum.threshold),
   ]);
 }
 

@@ -63,6 +63,17 @@ export function renderApp(ui: ReactElement) {
 }
 
 /**
+ * What the page's live regions say now, joined. The toast region is one of them and is usually
+ * empty, so a test asks for the words and not for "the" status.
+ */
+export function statusText(container: ParentNode = document): string {
+  return [...container.querySelectorAll('[role="status"]')]
+    .map((region) => region.textContent.trim())
+    .filter(Boolean)
+    .join(" | ");
+}
+
+/**
  * Accessibility problems that axe rates serious or critical. Colour contrast is left to
  * packages/ui/test/tokens.contrast.test.ts: jsdom draws nothing, so axe cannot measure it here.
  */

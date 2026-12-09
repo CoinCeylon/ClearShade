@@ -78,9 +78,9 @@ export const STAND_IN_CHAIN = {
   deposit: { policyId: fakeHash("deposit-script").slice(0, 56), assetName: "745553442d44" },
 };
 
-const carrierKey = fakeHash("carrier-key").slice(0, 56);
+export const carrierKey = fakeHash("carrier-key").slice(0, 56);
 const lenderKey = (title: StoredTitle) => fakeHash(`lender-key:${title.id}`).slice(0, 56);
-const bankKey = (bankId: string) => fakeHash(`bank-key:${bankId}`).slice(0, 56);
+export const bankKey = (bankId: string) => fakeHash(`bank-key:${bankId}`).slice(0, 56);
 /** The output that holds the title now: another one after each change to the title. */
 const utxoOf = (title: StoredTitle) => ({
   txHash: fakeHash(`${title.id}:utxo:${title.history.length}`),
@@ -437,7 +437,7 @@ export function requestSurrender(
   return { ok: true, answer: { requestId: request.id, requestedAt: iso(now) } };
 }
 
-const sponsorKey = fakeHash("fee-sponsor-key").slice(0, 56);
+export const sponsorKey = fakeHash("fee-sponsor-key").slice(0, 56);
 
 /**
  * The Surrender for the holder's own wallet: it burns the title, and the fee sponsor pays for it

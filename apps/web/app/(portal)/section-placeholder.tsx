@@ -7,28 +7,16 @@ import { PageMasthead } from "@/components/page-masthead";
 import { navFor, type Role } from "@/lib/nav";
 
 /*
- * Stands in for each portal screen until its own issue builds it (#57 admin).
+ * Stands in for a portal screen until its own issue builds it: the registry updates of #57.
  * Replace a route's page with the real screen; delete this file when the last one is gone.
  */
 
 type Outline = { summary: string; privacy: PrivacyKind[] };
 
 const OUTLINES: Record<string, Outline> = {
-  "/admin": {
-    summary: "The carriers and banks that belong to the consortium, on Cardano and on Midnight.",
-    privacy: ["public-cardano"],
-  },
   "/admin/registry": {
     summary: "Changes to the on-chain member registry, each signed by the consortium keys.",
     privacy: ["public-cardano"],
-  },
-  "/admin/health": {
-    summary: "Whether the API, the chains' services and the bank nodes are answering.",
-    privacy: ["off-chain"],
-  },
-  "/admin/audit-log": {
-    summary: "Who did what and when: sign-ins, key changes and refused actions.",
-    privacy: ["off-chain"],
   },
 };
 

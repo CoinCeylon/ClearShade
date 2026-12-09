@@ -4,6 +4,7 @@ import { containerCheckDigit, type TitleIssueRequest } from "@clearshade/shared"
 
 import { extract, runCheck, type DocumentType, type Extraction, type SignedCheck } from "./check-engine";
 import { sampleDocument, type SampleName, type SampleTitle } from "./sample-documents";
+import type { AdminState } from "./admin";
 import type { StoredChallenge, StoredTusdRequest, StoredWallet } from "./wallet";
 
 /*
@@ -275,6 +276,8 @@ export type Store = {
   wallets: Map<string, StoredWallet>;
   walletChallenges: Map<string, StoredChallenge>;
   tusdRequests: StoredTusdRequest[];
+  /** The consortium admin's records (see `admin.ts`), made on first use. */
+  admin?: AdminState;
 };
 
 export const fakeHash = (tag: string) =>

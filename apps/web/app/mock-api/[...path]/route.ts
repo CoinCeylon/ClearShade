@@ -6,6 +6,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { config } from "@/lib/config";
 import type { Role } from "@/lib/nav";
 
+import { chainRegistry, health, listAudit, listMemberNames, midnightMembers } from "../admin";
 import {
   addWitness,
   approveSurrenderFor,
@@ -249,6 +250,30 @@ export function GET(request: NextRequest): NextResponse {
   if (chain) {
     const found = chainTitle(chain[1]!);
     return found ? NextResponse.json(found) : notFound();
+  }
+  // What Cardano would hold of the stand-in's registry. Stand-in only: the real one is read from Cardano.
+  if (path === "/v1/demo/chain/registry") return NextResponse.json(chainRegistry());
+  // The consortium admin's reads (issue #57). Every other role gets the same refusal for all of them.
+  if (path.startsWith("/v1/admin/")) {
+    if (user.role !== "admin")
+      return problem(403, "forbidden", "Only a consortium admin reads this", request);
+    if (path === "/v1/admin/members") return NextResponse.json(listMemberNames());
+    if (path === "/v1/admin/midnight-members") return NextResponse.json(midnightMembers());
+    if (path === "/v1/admin/health") return NextResponse.json(health());
+    if (path === "/v1/admin/audit-log") {
+      const outcome = listAudit({
+        actor: query.get("actor"),
+        organisation: query.get("organisation"),
+        action: query.get("action"),
+        from: query.get("from"),
+        to: query.get("to"),
+        cursor: query.get("cursor"),
+      });
+      return outcome.ok
+        ? NextResponse.json(outcome.answer)
+        : problem(400, "validation-error", "The audit log could not be read", request, outcome.detail);
+    }
+    return notFound();
   }
   if (path === "/v1/banks") return NextResponse.json(listBanks(query.get("purpose")));
   if (path === "/v1/me/wallet") return NextResponse.json(linkedWallet(viewer));

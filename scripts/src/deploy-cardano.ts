@@ -114,14 +114,52 @@ function initialRegistryDatum(network: Network, carrierKeyHash: string | undefin
   };
 }
 
-/** The largest pure-ADA deployer UTxO with enough in it to be the seed and the collateral. */
-function pickSeed(utxos: UTxO[]): UTxO {
-  const candidates = utxos.filter((utxo) => isPureAda(utxo) && lovelaceOf(utxo) >= MIN_SEED);
-  const seed = candidates.sort((a, b) => (lovelaceOf(b) > lovelaceOf(a) ? 1 : -1))[0];
-  if (!seed)
+/** What the seed UTxO holds when the deploy has to make one. */
+const SEED_LOVELACE = 20_000_000n;
+/** What the deployer needs besides the seed, to pay for the reference script and the fees. */
+const MIN_SPARE = 100_000_000n;
+
+const byLovelace = (a: UTxO, b: UTxO) =>
+  lovelaceOf(a) < lovelaceOf(b) ? -1 : lovelaceOf(a) > lovelaceOf(b) ? 1 : 0;
+
+/**
+ * The seed: the smallest pure-ADA deployer UTxO big enough to be the seed and the collateral,
+ * leaving at least MIN_SPARE in the other UTxOs to pay for everything else. Null if there is none.
+ */
+function pickSeed(utxos: UTxO[]): UTxO | null {
+  const total = utxos.reduce((sum, utxo) => sum + lovelaceOf(utxo), 0n);
+  const candidates = utxos.filter((utxo) => isPureAda(utxo) && lovelaceOf(utxo) >= MIN_SEED).sort(byLovelace);
+  return candidates.find((utxo) => total - lovelaceOf(utxo) >= MIN_SPARE) ?? null;
+}
+
+/**
+ * Finds the seed, first splitting the deployer's funds when they sit in a single UTxO (as after
+ * one faucet payment or one transfer): the seed must stay unspent while the reference script is
+ * paid for from the rest.
+ */
+async function seedOrSplit(context: Context): Promise<UTxO> {
+  const { network, chain, deployer } = context;
+  const utxos = await deployer.wallet.getUtxos();
+  const found = pickSeed(utxos);
+  if (found) return found;
+
+  const total = utxos.reduce((sum, utxo) => sum + lovelaceOf(utxo), 0n);
+  if (total < SEED_LOVELACE + MIN_SPARE)
     throw new Error(
-      `the deployer has no pure-ADA UTxO of at least ${ada(MIN_SEED)}; fund it from the faucet first, or check that the chain can be read (Mesh reports a failed read as no UTxOs)`,
+      `the deployer holds ${ada(total)} and needs at least ${ada(SEED_LOVELACE + MIN_SPARE)}; fund it first, ` +
+        "or check that the chain can be read (Mesh reports a failed read as no UTxOs)",
     );
+  const unsigned = await newBuilder(chain)
+    .txOut(deployer.address, [{ unit: "lovelace", quantity: SEED_LOVELACE.toString() }])
+    .changeAddress(deployer.address)
+    .selectUtxosFrom(utxos)
+    .complete();
+  const txHash = await signAndSubmit(context, unsigned);
+  console.log(`  split the deployer's funds to make a seed UTxO: ${txLink(network, txHash)}`);
+  await waitForTx(chain, txHash);
+
+  const seed = pickSeed(await deployer.wallet.getUtxos());
+  if (!seed) throw new Error("the split is confirmed, but no seed UTxO is found yet; run the deploy again");
   return seed;
 }
 
@@ -130,8 +168,7 @@ async function deployRegistry(context: Context, carrierKeyHash: string | undefin
   console.log("registry:");
   const datum = encodeRegistryDatum(initialRegistryDatum(network, carrierKeyHash));
 
-  const utxos = await deployer.wallet.getUtxos();
-  const seedUtxo = pickSeed(utxos);
+  const seedUtxo = await seedOrSplit(context);
   const seed: OutRef = { txHash: seedUtxo.input.txHash, outputIndex: seedUtxo.input.outputIndex };
   const script = registryScript(context.blueprint, seed);
   const address = scriptAddress(script.code, 0);

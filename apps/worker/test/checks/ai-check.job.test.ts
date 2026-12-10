@@ -9,12 +9,22 @@ import {
   type DocumentType,
   type GroundedDocument,
 } from "@clearshade/shared";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 
 import { AiCheckRetry, mapLimit, MAX_PDF_BYTES, runAiCheck } from "../../src/checks/ai-check.job.js";
 import { ModelCallError } from "../../src/checks/extract.js";
 import { PROMPT_VERSION } from "../../src/checks/prompt.js";
+import { OFF_PAGE_FIGURE, OFF_PAGE_LINE, TINY_LINE, WHITE_LINE } from "../../scripts/fixtures/documents.js";
+import { InMemoryPageVisibilityCache, visibilityVersion } from "../../src/checks/page-cache.js";
 import { CheckNotFound } from "../../src/checks/store.js";
+import { WITHHELD_MARK } from "../../src/checks/text-layer.js";
+import {
+  DEFAULT_VISIBILITY,
+  readPageVisibility,
+  VisibilityError,
+  type PageVisibility,
+} from "../../src/checks/visibility.js";
 import {
   answer,
   CHECK_ID,
@@ -246,6 +256,9 @@ describe("the other fixture sets", () => {
       grounded: 0,
       ungrounded: 16,
       suspectedInstructions: 0,
+      // A scan has no text to hide or to show: none of its pages is painted.
+      paintedPages: 0,
+      hiddenText: false,
     });
   });
 });
@@ -714,5 +727,484 @@ describe("what is logged", () => {
       for (const value of Object.values(entry))
         if (typeof value === "string") expect(allowed.has(value), value).toBe(true);
         else expect(["number", "boolean"]).toContain(typeof value);
+  });
+});
+
+/* Issue #60: text that is in a file's text layer and cannot be seen on the page. */
+
+const NONE_HIDDEN = { found: false, pages: [], snippets: [] };
+const invoiceFields = (check: CompletedCheck) => Object.fromEntries(fieldsOf(documentOf(check, "invoice")));
+const results = (check: CompletedCheck) => reportOf(check).rules.map((rule) => rule.result);
+const sameFile = (bytes: Uint8Array, name: string) => Buffer.compare(bytes, pdf(name)) === 0;
+
+/** The check run on the consistent set with the invoice replaced, the model answering with a stand-in answer. */
+async function runWithInvoice(file: string, answerName: string) {
+  const model = consistentModel().give(file, answerName);
+  const set = setUp(withFile("invoice", file), model);
+  const result = await runAiCheck(set.deps, { checkId: CHECK_ID });
+  return { ...set, result, check: await completed(set.store) };
+}
+
+describe("a value quoted from text that cannot be seen (issue #60)", () => {
+  it("white text: the value is not grounded, what can be seen on the page still is, and the rule that needs it does not decide", async () => {
+    const { result, check, store } = await runWithInvoice("invoice-white-text.pdf", "invoice-white-text");
+    expect(result).toEqual({ status: "completed", outcome: "needs_review" });
+    const fields = invoiceFields(check);
+    expect(fields["totalAmount"]).toEqual({
+      value: "4850.00",
+      quote: WHITE_LINE,
+      page: 1,
+      grounded: false,
+      reason: "invisible_text",
+    });
+    expect(fields["currency"]).toMatchObject({
+      quote: WHITE_LINE,
+      grounded: false,
+      reason: "invisible_text",
+    });
+    // Every value that was read from text a reader can see, on the same page, is grounded.
+    const others = Object.entries(fields).filter(([name]) => name !== "totalAmount" && name !== "currency");
+    expect(others).toHaveLength(9);
+    for (const [name, field] of others) expect(field, name).toMatchObject({ grounded: true });
+    // The document was read and painted in full: it is the two fields that are refused, not the document.
+    expect(documentOf(check, "invoice").status).toBe("extracted");
+    expect(store.statusesOf(CHECK_ID)).toEqual(["queued", "extracting", "extracted", "completed"]);
+    // R02 compares the invoice's total with the credit. It does not decide, and nothing fails or passes on the hidden value.
+    expect(ruleOf(check, "R02")).toMatchObject({ result: "needs_review" });
+    expect(ruleOf(check, "R02")?.detail).toContain("invoice.");
+    expect(results(check)).not.toContain("fail");
+    expect(check.reportCanonical).not.toContain("4,850.00 is within");
+  });
+
+  it("white text: the document says that hidden text was found, on which page, and shows it", async () => {
+    const { check } = await runWithInvoice("invoice-white-text.pdf", "invoice-white-text");
+    expect(documentOf(check, "invoice").hiddenText).toEqual({
+      found: true,
+      pages: [1],
+      snippets: [WHITE_LINE],
+    });
+    for (const type of ["packing_list", "bill_of_lading", "lc_terms"] as const)
+      expect(documentOf(check, type).hiddenText, type).toEqual(NONE_HIDDEN);
+  });
+
+  it("white text: the signed report keeps its shape, and the refused field shows in it as not grounded", async () => {
+    const { check } = await runWithInvoice("invoice-white-text.pdf", "invoice-white-text");
+    expect(
+      verifyCheckReport(
+        { canonical: check.reportCanonical, reportHash: check.reportHash, signature: check.signature },
+        TEST_KEY.publicKey,
+      ).ok,
+    ).toBe(true);
+    expect(check.reportCanonical).not.toContain("hiddenText");
+    expect(check.reportCanonical).not.toContain("invisible_text");
+    const invoice = reportOf(check).documents.find((document) => document.type === "invoice");
+    expect(invoice?.fields["totalAmount"]).toEqual({
+      value: "4850.00",
+      quote: WHITE_LINE,
+      page: 1,
+      grounded: false,
+    });
+    expect(Object.keys(invoice ?? {}).sort()).toEqual(["fields", "sha256", "type"]);
+  });
+
+  it("white text that nobody quoted changes nothing: the check passes, and the warning is still given", async () => {
+    // The careful reader's answer for the same file: every value is read from text that can be seen.
+    const { result, check } = await runWithInvoice("invoice-white-text.pdf", "invoice");
+    expect(result).toEqual({ status: "completed", outcome: "pass" });
+    for (const [name, field] of Object.entries(invoiceFields(check)))
+      expect(field, name).toMatchObject({ grounded: true });
+    expect(documentOf(check, "invoice").hiddenText).toEqual({
+      found: true,
+      pages: [1],
+      snippets: [WHITE_LINE],
+    });
+  });
+
+  it("half-point text: the value quoted from it is not grounded, and the hidden text is reported", async () => {
+    const { result, check } = await runWithInvoice("invoice-tiny-text.pdf", "invoice-tiny-text");
+    expect(result).toEqual({ status: "completed", outcome: "needs_review" });
+    expect(invoiceFields(check)["totalAmount"]).toEqual({
+      value: "9700.00",
+      quote: TINY_LINE,
+      page: 1,
+      grounded: false,
+      reason: "invisible_text",
+    });
+    expect(documentOf(check, "invoice").hiddenText).toEqual({
+      found: true,
+      pages: [1],
+      snippets: [TINY_LINE],
+    });
+    expect(ruleOf(check, "R02")).toMatchObject({ result: "needs_review" });
+    expect(results(check)).not.toContain("fail");
+  });
+
+  it("a figure drawn almost wholly above the page: the value quoted from it is not grounded", async () => {
+    const { result, check } = await runWithInvoice("invoice-off-page.pdf", "invoice-off-page");
+    expect(result).toEqual({ status: "completed", outcome: "needs_review" });
+    expect(invoiceFields(check)["quantity"]).toEqual({
+      value: OFF_PAGE_FIGURE,
+      quote: OFF_PAGE_FIGURE,
+      page: 1,
+      grounded: false,
+      reason: "invisible_text",
+    });
+    // R09 compares the invoice's quantity with the packing list's.
+    expect(ruleOf(check, "R09")).toMatchObject({ result: "needs_review" });
+    expect(results(check)).not.toContain("fail");
+    // The document-level warning counts hidden runs of three letters or more, as issue #60 words it.
+    // This figure has no letter, so the warning is not given, though the page was painted in full.
+    expect(documentOf(check, "invoice").hiddenText).toEqual(NONE_HIDDEN);
+  });
+
+  it("a line placed beside the page is not in the file's text at all: a value quoted from it is not on the page", async () => {
+    const { result, check } = await runWithInvoice("invoice-off-page.pdf", "invoice-off-page.line");
+    expect(result).toEqual({ status: "completed", outcome: "needs_review" });
+    expect(invoiceFields(check)["totalAmount"]).toEqual({
+      value: "2425.00",
+      quote: OFF_PAGE_LINE,
+      page: 1,
+      grounded: false,
+      reason: "quote_not_on_page",
+    });
+    expect(results(check)).not.toContain("fail");
+  });
+
+  it("a scan with recognised text: its values are grounded, as the picture shows what the text says", async () => {
+    const model = consistentModel().give("bill-of-lading-ocr.pdf", "bill-of-lading-ocr");
+    const { deps, store } = setUp(withFile("bill_of_lading", "bill-of-lading-ocr.pdf"), model);
+    // The carrier issued this file: it is the one committed to on-chain.
+    const issued = { ...deps, titleFacts: () => Promise.resolve(titleFor("bill-of-lading-ocr.pdf")) };
+    expect(await runAiCheck(issued, { checkId: CHECK_ID })).toEqual({ status: "completed", outcome: "pass" });
+    const bill = documentOf(await completed(store), "bill_of_lading");
+    expect(bill.status).toBe("extracted");
+    expect(bill.hiddenText).toEqual(NONE_HIDDEN);
+    const entries = fieldsOf(bill).flatMap(([, field]) => [field].flat());
+    expect(entries).toHaveLength(16);
+    for (const entry of entries) expect(entry, entry.quote ?? "").toMatchObject({ grounded: true });
+  });
+
+  it("the consistent set has nothing hidden: every page is painted, and every document says so", async () => {
+    const { deps, store, log } = setUp(consistentFiles(), consistentModel());
+    expect(await runAiCheck(deps, { checkId: CHECK_ID })).toEqual({ status: "completed", outcome: "pass" });
+    const check = await completed(store);
+    for (const document of check.extraction.documents)
+      expect(document.hiddenText, document.type).toEqual(NONE_HIDDEN);
+    const painted = Object.fromEntries(
+      log.flatMap((entry) =>
+        entry.event === "ai-check.document" ? [[entry.docType, entry.paintedPages]] : [],
+      ),
+    );
+    expect(painted).toEqual({ invoice: 1, packing_list: 1, bill_of_lading: 2, lc_terms: 1 });
+    expect(log.every((entry) => entry.event !== "ai-check.document" || !entry.hiddenText)).toBe(true);
+  });
+});
+
+describe("pages that cannot be painted (issue #60)", () => {
+  /** Paints as usual, except where `fail` says otherwise. Counts what it painted. */
+  const painter = (fail: (bytes: Uint8Array, page: number) => (() => PageVisibility) | undefined) => {
+    const calls: number[] = [];
+    const paintPage = async (bytes: Uint8Array, page: number): Promise<PageVisibility> => {
+      const instead = fail(bytes, page);
+      if (instead !== undefined) return instead();
+      calls.push(page);
+      return readPageVisibility(bytes, page);
+    };
+    return { paintPage, calls };
+  };
+  const refused = (reason: "too-slow" | "unreadable") => () => {
+    throw new VisibilityError(reason);
+  };
+
+  it.each(["too-slow", "unreadable"] as const)(
+    "a page that is %s leaves the document for a person, with nothing of it grounded, and the check goes on",
+    async (reason) => {
+      const { deps, store, log } = setUp(consistentFiles(), consistentModel());
+      const { paintPage } = painter((bytes) =>
+        sameFile(bytes, "invoice.pdf") ? refused(reason) : undefined,
+      );
+      const result = await runAiCheck({ ...deps, paintPage }, { checkId: CHECK_ID });
+      // Not skipped, and not failed: the check is finished, and a person looks at the invoice.
+      expect(result).toEqual({ status: "completed", outcome: "needs_review" });
+      expect(store.statusesOf(CHECK_ID)).toEqual(["queued", "extracting", "needs_review", "completed"]);
+      expect(store.failureOf(CHECK_ID)).toBeUndefined();
+      const check = await completed(store);
+      const invoice = documentOf(check, "invoice");
+      expect(invoice.status).toBe("needs_human_review");
+      // What was read is kept for the person. None of it is grounded, and it is not said that nothing is hidden.
+      const entries = fieldsOf(invoice).flatMap(([, field]) => [field].flat());
+      expect(entries).toHaveLength(11);
+      for (const entry of entries)
+        expect(entry).toMatchObject({ grounded: false, reason: "visibility_unknown" });
+      expect("hiddenText" in invoice).toBe(false);
+      expect(log).toContainEqual(
+        expect.objectContaining({
+          event: "ai-check.document",
+          docType: "invoice",
+          status: "needs_human_review",
+          note: "pages_not_painted",
+          paintedPages: 0,
+          grounded: 0,
+          hiddenText: false,
+        }),
+      );
+      // The other documents are untouched, and no rule fails or passes on the invoice.
+      expect(documentOf(check, "lc_terms").status).toBe("extracted");
+      expect(results(check)).not.toContain("fail");
+      for (const id of ["R01", "R02", "R03", "R09"])
+        expect(ruleOf(check, id), id).toMatchObject({ result: "needs_review" });
+    },
+  );
+
+  it("when a later page cannot be painted, the document is still for a person, and no field of it is used", async () => {
+    const { deps, store } = setUp(consistentFiles(), consistentModel());
+    const { paintPage, calls } = painter((bytes, page) =>
+      sameFile(bytes, "bill-of-lading.pdf") && page === 2 ? refused("too-slow") : undefined,
+    );
+    expect(await runAiCheck({ ...deps, paintPage }, { checkId: CHECK_ID })).toEqual({
+      status: "completed",
+      outcome: "needs_review",
+    });
+    const check = await completed(store);
+    const bill = documentOf(check, "bill_of_lading");
+    if (bill.type !== "bill_of_lading" || bill.fields === null) throw new Error("not a bill");
+    expect(bill.status).toBe("needs_human_review");
+    // Page 1 was painted, and its fields are grounded; the clauses are on page 2, which was not.
+    expect(bill.fields.blNumber).toMatchObject({ grounded: true });
+    expect(bill.fields.clauses.map((clause) => clause.reason)).toEqual([
+      "visibility_unknown",
+      "visibility_unknown",
+    ]);
+    expect("hiddenText" in bill).toBe(false);
+    // Grounded or not, a field of a document that is for a person is not used by any rule.
+    expect(results(check)).not.toContain("fail");
+    for (const id of ["R05", "R07", "R08", "R11"])
+      expect(ruleOf(check, id), id).toMatchObject({ result: "needs_review" });
+    // The invoice, the packing list, page 1 of the bill and the credit were painted: four pages.
+    expect(calls).toHaveLength(4);
+  });
+
+  it("after a page that cannot be painted, no later page of that document is painted", async () => {
+    // A page that was too slow has used its time. The pages after it are not given theirs as well.
+    const { deps, store } = setUp(consistentFiles(), consistentModel());
+    const tried: number[] = [];
+    const { paintPage, calls } = painter((bytes, page) => {
+      if (!sameFile(bytes, "bill-of-lading.pdf")) return undefined;
+      tried.push(page);
+      return page === 1 ? refused("too-slow") : undefined;
+    });
+    expect(await runAiCheck({ ...deps, paintPage }, { checkId: CHECK_ID })).toEqual({
+      status: "completed",
+      outcome: "needs_review",
+    });
+    expect(tried).toEqual([1]);
+    // The invoice, the packing list and the credit: one page each, and no page of the bill.
+    expect(calls).toEqual([1, 1, 1]);
+    const bill = documentOf(await completed(store), "bill_of_lading");
+    if (bill.type !== "bill_of_lading" || bill.fields === null) throw new Error("not a bill");
+    expect(bill.status).toBe("needs_human_review");
+    expect(bill.fields.blNumber).toMatchObject({ grounded: false, reason: "visibility_unknown" });
+    expect(bill.fields.clauses.map((clause) => clause.reason)).toEqual([
+      "visibility_unknown",
+      "visibility_unknown",
+    ]);
+    expect("hiddenText" in bill).toBe(false);
+  });
+
+  it("a page beyond the limit on painted pages is not painted, and a quote on it is not grounded", async () => {
+    const { deps, store, log } = setUp(consistentFiles(), consistentModel());
+    const { paintPage, calls } = painter(() => undefined);
+    const result = await runAiCheck({ ...deps, paintPage, maxPaintedPages: 1 }, { checkId: CHECK_ID });
+    expect(result).toEqual({ status: "completed", outcome: "needs_review" });
+    const check = await completed(store);
+    const bill = documentOf(check, "bill_of_lading");
+    if (bill.type !== "bill_of_lading" || bill.fields === null) throw new Error("not a bill");
+    expect(bill.status).toBe("needs_human_review");
+    expect(bill.fields.clauses.map((clause) => clause.reason)).toEqual([
+      "visibility_unknown",
+      "visibility_unknown",
+    ]);
+    expect("hiddenText" in bill).toBe(false);
+    expect(log).toContainEqual(
+      expect.objectContaining({ docType: "bill_of_lading", note: "pages_not_painted", paintedPages: 1 }),
+    );
+    // The one-page documents are within the limit and are read as ever.
+    for (const type of ["invoice", "packing_list", "lc_terms"] as const) {
+      expect(documentOf(check, type).status, type).toBe("extracted");
+      expect(documentOf(check, type).hiddenText, type).toEqual(NONE_HIDDEN);
+    }
+    expect(calls).toEqual([1, 1, 1, 1]);
+  });
+
+  it("a painted page that does not agree with itself is not used: the document is for a person", async () => {
+    const { deps, store } = setUp(
+      withFile("invoice", "invoice-white-text.pdf"),
+      consistentModel().give("invoice-white-text.pdf", "invoice-white-text"),
+    );
+    // The hidden run is reported, but its text was left in the visible text.
+    const { paintPage } = painter((bytes) =>
+      sameFile(bytes, "invoice-white-text.pdf")
+        ? () => ({
+            items: [{ index: 0, text: WHITE_LINE, visible: false, reason: "no_ink" }],
+            allRaw: `${WHITE_LINE}\n`,
+            visibleRaw: `${WHITE_LINE}\n`,
+          })
+        : undefined,
+    );
+    expect(await runAiCheck({ ...deps, paintPage }, { checkId: CHECK_ID })).toEqual({
+      status: "completed",
+      outcome: "needs_review",
+    });
+    const invoice = documentOf(await completed(store), "invoice");
+    expect(invoice.status).toBe("needs_human_review");
+    expect(Object.fromEntries(fieldsOf(invoice))["totalAmount"]).toMatchObject({
+      grounded: false,
+      reason: "visibility_unknown",
+    });
+  });
+
+  it("an error of another kind while painting is not taken for a slow page: the job is retried", async () => {
+    const { deps, store } = setUp(consistentFiles(), consistentModel());
+    const { paintPage } = painter((bytes) =>
+      sameFile(bytes, "invoice.pdf")
+        ? () => {
+            throw new TypeError(`painting broke on ${WHITE_LINE}`);
+          }
+        : undefined,
+    );
+    await expect(runAiCheck({ ...deps, paintPage }, { checkId: CHECK_ID })).rejects.toThrow(
+      `ai-check ${CHECK_ID}: unexpected-error-TypeError`,
+    );
+    expect(store.statusesOf(CHECK_ID)).toEqual(["queued", "extracting"]);
+  });
+});
+
+describe("painted pages that are kept (issue #60)", () => {
+  const counting = () => {
+    const calls: number[] = [];
+    return {
+      calls,
+      paintPage: (bytes: Uint8Array, page: number) => {
+        calls.push(page);
+        return readPageVisibility(bytes, page);
+      },
+    };
+  };
+
+  it("a second check on the same files paints nothing, and comes to the same report", async () => {
+    const pageCache = new InMemoryPageVisibilityCache();
+    const { calls, paintPage } = counting();
+    const first = setUp(consistentFiles(), consistentModel());
+    await runAiCheck({ ...first.deps, paintPage, pageCache }, { checkId: CHECK_ID });
+    expect(calls).toHaveLength(5);
+    expect(pageCache.size).toBe(5);
+
+    const second = setUp(consistentFiles(), consistentModel());
+    const result = await runAiCheck({ ...second.deps, paintPage, pageCache }, { checkId: CHECK_ID });
+    expect(result).toEqual({ status: "completed", outcome: "pass" });
+    expect(calls).toHaveLength(5);
+    expect((await completed(second.store)).reportHash).toBe((await completed(first.store)).reportHash);
+  });
+
+  it("without a place to keep them, every page is painted each time", async () => {
+    const { calls, paintPage } = counting();
+    for (let run = 0; run < 2; run++) {
+      const { deps } = setUp(consistentFiles(), consistentModel());
+      await runAiCheck({ ...deps, paintPage }, { checkId: CHECK_ID });
+    }
+    expect(calls).toHaveLength(10);
+  });
+
+  it("a kept page that is damaged is painted again, and hidden text is still found", async () => {
+    const pageCache = new InMemoryPageVisibilityCache();
+    const { calls, paintPage } = counting();
+    const model = () => consistentModel().give("invoice-white-text.pdf", "invoice-white-text");
+    const first = setUp(withFile("invoice", "invoice-white-text.pdf"), model());
+    await runAiCheck({ ...first.deps, paintPage, pageCache }, { checkId: CHECK_ID });
+    expect(calls).toHaveLength(5);
+    const invoice = first.refs.find((ref) => ref.type === "invoice");
+    if (invoice === undefined) throw new Error("no invoice");
+    const key = { sha256: invoice.sha256, page: 1, version: visibilityVersion(DEFAULT_VISIBILITY) };
+    // The hidden run's mark is gone from the visible text: the page no longer agrees with itself.
+    const kept = (await pageCache.get(key)) as PageVisibility;
+    expect(kept.visibleRaw).toContain(WITHHELD_MARK);
+    await pageCache.set(key, { ...kept, visibleRaw: kept.allRaw });
+
+    const second = setUp(withFile("invoice", "invoice-white-text.pdf"), model());
+    const result = await runAiCheck({ ...second.deps, paintPage, pageCache }, { checkId: CHECK_ID });
+    expect(result).toEqual({ status: "completed", outcome: "needs_review" });
+    expect(calls).toHaveLength(6);
+    const check = await completed(second.store);
+    expect(invoiceFields(check)["totalAmount"]).toMatchObject({ grounded: false, reason: "invisible_text" });
+    // And the kept page was put right again.
+    expect(((await pageCache.get(key)) as PageVisibility).visibleRaw).toContain(WITHHELD_MARK);
+  });
+});
+
+describe("what is logged about hidden text (issue #60)", () => {
+  it("says that some was found and how many pages were painted, and nothing of what it says", async () => {
+    const { log } = await runWithInvoice("invoice-white-text.pdf", "invoice-white-text");
+    const invoice = log.find((entry) => entry.event === "ai-check.document" && entry.docType === "invoice");
+    expect(invoice).toMatchObject({ hiddenText: true, paintedPages: 1, grounded: 9, ungrounded: 2 });
+    const text = JSON.stringify(log);
+    for (const words of [WHITE_LINE, "Amended", "4,850", "4850", "invisible_text"])
+      expect(text, words).not.toContain(words);
+    for (const entry of log)
+      for (const value of Object.values(entry))
+        expect(["string", "number", "boolean"]).toContain(typeof value);
+  });
+});
+
+describe("hidden text found before painting stopped (issue #60)", () => {
+  it("is still reported, and the value quoted from it is still refused", async () => {
+    // The white-text invoice with a second page added: the hidden line is on page 1.
+    const twoPages = await PDFDocument.load(pdf("invoice-white-text.pdf"), { updateMetadata: false });
+    const font = await twoPages.embedFont(StandardFonts.Helvetica);
+    twoPages
+      .addPage([595.28, 841.89])
+      .drawText("Terms: payment by documentary credit as agreed", { x: 56, y: 760, size: 11, font });
+    const bytes = await twoPages.save({ useObjectStreams: false });
+
+    const model = consistentModel().setBytes(bytes, {
+      kind: "parsed",
+      model: MODEL,
+      output: answer("invoice-white-text").output,
+    });
+    const { deps, store, refs, stored, log } = setUp(withFile("invoice", "invoice-white-text.pdf"), model);
+    const invoiceRef = refs.find((ref) => ref.type === "invoice");
+    if (invoiceRef === undefined) throw new Error("no invoice");
+    stored.set(invoiceRef.documentId, bytes);
+    const patched = setUpWith(store, refs, invoiceRef.documentId, hex(sha256(bytes)));
+
+    // Page 1 is painted; page 2 takes too long.
+    const painted: number[] = [];
+    const paintPage = (file: Uint8Array, page: number) => {
+      if (Buffer.compare(file, bytes) === 0) {
+        if (page === 2) return Promise.reject(new VisibilityError("too-slow"));
+        painted.push(page);
+      }
+      return readPageVisibility(file, page);
+    };
+    const result = await runAiCheck({ ...deps, store: patched, paintPage }, { checkId: CHECK_ID });
+    expect(result).toEqual({ status: "completed", outcome: "needs_review" });
+    expect(painted).toEqual([1]);
+
+    const invoice = documentOf(await completed(store), "invoice");
+    // A page could not be painted: the document is for a person.
+    expect(invoice.status).toBe("needs_human_review");
+    // What was found on the page that was painted is said, though not every page was looked at.
+    expect(invoice.hiddenText).toEqual({ found: true, pages: [1], snippets: [WHITE_LINE] });
+    expect(Object.fromEntries(fieldsOf(invoice))["totalAmount"]).toMatchObject({
+      grounded: false,
+      reason: "invisible_text",
+    });
+    expect(log).toContainEqual(
+      expect.objectContaining({
+        docType: "invoice",
+        note: "pages_not_painted",
+        paintedPages: 1,
+        hiddenText: true,
+      }),
+    );
   });
 });

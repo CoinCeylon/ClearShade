@@ -16,12 +16,21 @@ import {
   type ExtractionField,
   type GroundedDocument,
   type GroundedExtractionField,
+  type HiddenText,
   type SuspectedInstructions,
 } from "@clearshade/shared";
 
 import { isWellFormed, MAX_FIELD_TEXT, parseIsoDate, toWellFormed } from "./normalise.js";
 import { kindOf, type FieldKind, type ModelExtraction } from "./schemas.js";
-import { joinLineHyphens, normaliseText, pageHasQuote, type TextLayer } from "./text-layer.js";
+import {
+  joinLineHyphens,
+  normaliseText,
+  pageHasQuote,
+  pageTextOf,
+  WITHHELD_MARK,
+  type PageText,
+  type TextLayer,
+} from "./text-layer.js";
 
 /** Why a field that has a value is not grounded. Codes for people and tests; no rule reads them. */
 export type GroundReason =
@@ -39,6 +48,10 @@ export type GroundReason =
   | "quote_not_on_page"
   /** The quote is text that addresses the reader of the document: it is reported, never a source. */
   | "quote_is_instruction"
+  /** The quote is in the page's text only where a reader cannot see it: white, covered, tiny or off the page. */
+  | "invisible_text"
+  /** The page was not painted, so it is not known whether a reader can see the quote. */
+  | "visibility_unknown"
   /** The value is not written as its kind requires: a plain decimal, a whole number, `YYYY-MM-DD`. */
   | "value_not_normalised"
   /** The quote does not contain the value. */
@@ -274,7 +287,7 @@ export function addressesReader(text: string): boolean {
 }
 
 /** Stands in the page text where a reported instruction was. No quote that is stored can contain it. */
-const WITHHELD = "\u0000";
+const WITHHELD = WITHHELD_MARK;
 
 /**
  * The text layer without the passages the model itself reported as instructions, on whatever page they
@@ -293,6 +306,20 @@ export function withoutInstructions(layer: TextLayer, suspected: SuspectedInstru
   };
 }
 
+/* Text a reader can see. */
+
+/** For each page that was painted, by page number: its text without the runs that cannot be seen. */
+export type VisibleText = ReadonlyMap<number, PageText>;
+
+/**
+ * The visible text of one painted page, in the form a quote is looked for in. `visibleRaw` is the
+ * page's text with a line feed where a line ends and a withheld mark in place of each hidden run
+ * (`readPageVisibility`). The same normalising and joining as the text layer's own pages.
+ */
+export function visiblePage(page: number, visibleRaw: string): PageText {
+  return pageTextOf(page, visibleRaw);
+}
+
 /* Fields and documents. */
 
 /**
@@ -301,10 +328,10 @@ export function withoutInstructions(layer: TextLayer, suspected: SuspectedInstru
  */
 function storable(text: string): string {
   const cut = text.length > MAX_FIELD_TEXT ? `${text.slice(0, MAX_FIELD_TEXT - 1)}…` : text;
-  return toWellFormed(cut).replaceAll("\u0000", "\uFFFD");
+  return toWellFormed(cut).replaceAll(WITHHELD_MARK, "\uFFFD");
 }
 const isStorable = (text: string) =>
-  text.length <= MAX_FIELD_TEXT && isWellFormed(text) && !text.includes("\u0000");
+  text.length <= MAX_FIELD_TEXT && isWellFormed(text) && !text.includes(WITHHELD_MARK);
 
 /**
  * Grounds one field. A field with no value, quote or page is what the document does not state, and
@@ -312,12 +339,19 @@ const isStorable = (text: string) =>
  *
  * `sources` is the text a quote may come from: the layer without the passages reported as instructions
  * (`withoutInstructions`). It is the whole layer when nothing was reported.
+ *
+ * `visible` is the text a reader can see on each page that was painted (issue #60): the page's text
+ * with every run that cannot be seen withheld. When it is given, a quote must also be found there, so
+ * a quote that lies in hidden text, or reaches into it, is not a source. A page that is missing from
+ * it was not painted, and nothing on that page is grounded. When `visible` is not given, visibility is
+ * not looked at: only for callers that have no file to paint, such as tests of the rules above.
  */
 export function groundField(
   field: ExtractionField,
   kind: FieldKind,
   layer: TextLayer,
   sources: TextLayer = layer,
+  visible?: VisibleText,
 ): GroundedExtractionField {
   const { value, quote, page } = field;
   if (value === null && quote === null && page === null) return { value, quote, page, grounded: false };
@@ -343,6 +377,11 @@ export function groundField(
   const source = sources.pages[page - 1];
   if (source === undefined || !pageHasQuote(source, wanted) || addressesReader(quote))
     return ungrounded(field, "quote_is_instruction");
+  if (visible !== undefined) {
+    const seen = visible.get(page);
+    if (seen === undefined) return ungrounded(field, "visibility_unknown");
+    if (!pageHasQuote(seen, wanted)) return ungrounded(field, "invisible_text");
+  }
   const reason = valueInQuote(kind, value, quote);
   return reason === undefined ? { value, quote, page, grounded: true } : ungrounded(field, reason);
 }
@@ -355,28 +394,48 @@ function storedInstructions(entries: SuspectedInstructions): SuspectedInstructio
 /**
  * Grounds a whole document against its text layer. The status is `extracted`, or
  * `needs_human_confirmation` when the document is a scan (then no field is grounded).
+ *
+ * `painted` is what painting the document's pages found (issue #60): the text a reader can see, which
+ * every quote must then be found in; the hidden text to warn of; and `incomplete` when a page a quote
+ * is said to be on could not be painted. An incomplete document is `needs_human_review`: its fields are
+ * kept for a person to look at, and none of them is used.
  */
+export type Painted = { visible: VisibleText; hiddenText?: HiddenText; incomplete?: boolean };
+
 export function groundDocument(
   docType: DocumentType,
   sha256: string,
   extraction: ModelExtraction,
   layer: TextLayer,
+  painted?: Painted,
 ): GroundedDocument {
+  const visible = painted?.visible;
   const sources = withoutInstructions(layer, extraction.suspectedInstructions);
   const fields: Record<string, GroundedExtractionField | GroundedExtractionField[]> = {};
   for (const name of EXTRACTION_FIELDS[docType])
-    fields[name] = groundField(extraction[name] as ExtractionField, kindOf(docType, name), layer, sources);
+    fields[name] = groundField(
+      extraction[name] as ExtractionField,
+      kindOf(docType, name),
+      layer,
+      sources,
+      visible,
+    );
   for (const name of EXTRACTION_LIST_FIELDS[docType])
     fields[name] = (extraction[name] as ExtractionField[]).map((entry) =>
-      groundField(entry, kindOf(docType, name), layer, sources),
+      groundField(entry, kindOf(docType, name), layer, sources, visible),
     );
-  const status: DocumentReadStatus = layer.scanned ? "needs_human_confirmation" : "extracted";
+  const status: DocumentReadStatus = layer.scanned
+    ? "needs_human_confirmation"
+    : painted?.incomplete === true
+      ? "needs_human_review"
+      : "extracted";
   return {
     type: docType,
     sha256,
     status,
     fields,
     suspectedInstructions: storedInstructions(extraction.suspectedInstructions),
+    ...(painted?.hiddenText === undefined ? {} : { hiddenText: painted.hiddenText }),
   } as GroundedDocument;
 }
 

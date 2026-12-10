@@ -90,3 +90,21 @@ export {
   type CheckStore,
 } from "./store.js";
 export { readTextLayer, UnreadablePdf, type PageText, type TextLayer } from "./text-layer.js";
+/* Text that is in a PDF's text layer and cannot be seen on the page (issue #60). */
+export {
+  checkedPage,
+  InMemoryPageVisibilityCache,
+  visibilityVersion,
+  type PageCacheKey,
+  type PageVisibilityCache,
+} from "./page-cache.js";
+export {
+  analysePageVisibility,
+  DEFAULT_VISIBILITY,
+  readPageVisibility,
+  VisibilityError,
+  type InvisibleReason,
+  type ItemVisibility,
+  type PageVisibility,
+  type VisibilityConfig,
+} from "./visibility.js";

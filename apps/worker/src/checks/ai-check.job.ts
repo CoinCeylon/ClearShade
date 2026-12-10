@@ -37,12 +37,20 @@ import {
   type ModelClient,
 } from "./extract.js";
 import type { ExtractionCache, ExtractionCacheKey } from "./extraction-cache.js";
-import { groundDocument, unreadDocument } from "./ground.js";
+import { groundDocument, unreadDocument, type Painted } from "./ground.js";
+import { checkedPage, visibilityVersion, type PageCacheKey, type PageVisibilityCache } from "./page-cache.js";
+import { pagesToPaint, summarisePainted, type PaintedPage } from "./painted-pages.js";
 import { PROMPT_VERSION } from "./prompt.js";
 import type { TitleFacts } from "./rules/index.js";
 import { parseModelExtraction, type ModelExtraction } from "./schemas.js";
 import { CheckNotFound, type AiCheckStore, type CheckDocumentRef } from "./store.js";
 import { readTextLayer, UnreadablePdf, type TextLayer } from "./text-layer.js";
+import {
+  DEFAULT_VISIBILITY,
+  readPageVisibility,
+  VisibilityError,
+  type PageVisibility,
+} from "./visibility.js";
 
 /** At most this many documents are read at the same time. */
 export const MAX_PARALLEL_DOCUMENTS = 2;
@@ -57,7 +65,15 @@ export interface DocumentSource {
 
 /** Why a document was left for a person. */
 export type DocumentNote =
-  "refusal" | "unparseable" | "unexpected_model" | "not_a_pdf" | "too_large" | "unreadable_pdf" | "scanned";
+  | "refusal"
+  | "unparseable"
+  | "unexpected_model"
+  | "not_a_pdf"
+  | "too_large"
+  | "unreadable_pdf"
+  | "scanned"
+  /** A page a quote is said to be on could not be painted, or is beyond the limit on painted pages. */
+  | "pages_not_painted";
 
 /** One log entry. IDs, enums and counts: there is no field a document's text could go into. */
 export type AiCheckLogEntry =
@@ -72,6 +88,9 @@ export type AiCheckLogEntry =
       grounded: number;
       ungrounded: number;
       suspectedInstructions: number;
+      /** How many pages were painted to see which text is visible, and whether hidden text was found. */
+      paintedPages: number;
+      hiddenText: boolean;
     }
   | { event: "ai-check.extracted"; checkId: string; status: "extracted" | "needs_review" }
   | { event: "ai-check.failed"; checkId: string; errorType: string; willRetry: boolean }
@@ -86,6 +105,12 @@ export type AiCheckDeps = Omit<CompleteCheckDeps, "store"> & {
   /** True when server-side fallbacks are on (`AI_SERVER_SIDE_FALLBACK=true`). */
   allowOtherModels?: boolean;
   cache: ExtractionCache;
+  /** Paints one page of a PDF and says which of its text can be seen. `readPageVisibility` unless a test replaces it. */
+  paintPage?: (pdf: Uint8Array, page: number) => Promise<PageVisibility>;
+  /** Painted pages by file hash and page, if they are kept. Without it every page is painted each time. */
+  pageCache?: PageVisibilityCache;
+  /** At most this many pages of one document are painted. */
+  maxPaintedPages?: number;
   /** The carrier's issue data of the title, for rule R11. */
   titleFacts(titleId: string): Promise<TitleFacts>;
   log?: (entry: AiCheckLogEntry) => void;
@@ -160,7 +185,63 @@ export async function mapLimit<T, R>(
 
 const isPdf = (bytes: Uint8Array) => PDF_MAGIC.every((byte, index) => bytes[index] === byte);
 
-type Read = { document: GroundedDocument; model?: string; cached: boolean; note?: DocumentNote };
+type Read = {
+  document: GroundedDocument;
+  model?: string;
+  cached: boolean;
+  note?: DocumentNote;
+  paintedPages: number;
+};
+
+/**
+ * Paints the pages of a document that hold quotes, and as many of the others as the limit allows, and
+ * says what was found (issue #60). A page that cannot be painted, or takes too long, ends the painting:
+ * the document is then incomplete and goes to a person. Any other error is not caught here.
+ */
+async function paintDocument(
+  deps: AiCheckDeps,
+  ref: CheckDocumentRef,
+  bytes: Uint8Array,
+  extraction: ModelExtraction,
+  pageCount: number,
+): Promise<Painted & { pages: number }> {
+  const paint = deps.paintPage ?? readPageVisibility;
+  const chosen = pagesToPaint(
+    ref.type,
+    extraction,
+    pageCount,
+    deps.maxPaintedPages ?? DEFAULT_VISIBILITY.maxPages,
+  );
+  // Pages are painted with the default thresholds, so a cached page must have been painted under those.
+  const version = visibilityVersion(DEFAULT_VISIBILITY);
+  const painted: PaintedPage[] = [];
+  let incomplete = chosen.leftOut.length > 0;
+  for (const page of chosen.pages) {
+    // Every page is checked before it is used, cached or freshly painted: its runs and its visible
+    // text must agree. The cache is storage, not a source of truth.
+    const key: PageCacheKey = { sha256: ref.sha256, page, version };
+    let found = checkedPage(await deps.pageCache?.get(key));
+    if (found === undefined) {
+      try {
+        found = checkedPage(await paint(bytes, page));
+      } catch (error) {
+        if (!(error instanceof VisibilityError)) throw error;
+      }
+      // Not painted, or painted into something that does not agree with itself: the document is for a person.
+      if (found === undefined) {
+        incomplete = true;
+        break;
+      }
+      await deps.pageCache?.set(key, found);
+    }
+    painted.push({ page, painted: found });
+  }
+  const { visible, hiddenText } = summarisePainted(painted);
+  // Hidden text that was found is always reported. "None found" is said only of a document every page
+  // of which was painted: not when painting stopped early, and not of a document longer than the limit.
+  const looked = painted.length === pageCount || hiddenText.found;
+  return { visible, ...(looked ? { hiddenText } : {}), incomplete, pages: painted.length };
+}
 
 async function readDocument(deps: AiCheckDeps, ref: CheckDocumentRef): Promise<Read> {
   const bytes = await deps.documents.read(ref.documentId);
@@ -171,6 +252,7 @@ async function readDocument(deps: AiCheckDeps, ref: CheckDocumentRef): Promise<R
     document: unreadDocument(ref.type, ref.sha256),
     cached: false,
     note,
+    paintedPages: 0,
   });
   if (bytes.length > MAX_PDF_BYTES) return unread("too_large");
   if (!isPdf(bytes)) return unread("not_a_pdf");
@@ -205,12 +287,22 @@ async function readDocument(deps: AiCheckDeps, ref: CheckDocumentRef): Promise<R
     await deps.cache.set(key, { model: answer.model, output: answer.extraction });
   }
 
-  const document = groundDocument(ref.type, ref.sha256, answer.extraction, layer);
+  // A scan has no text to hide or to show. Any other document is painted, to see which text is visible.
+  const painted = layer.scanned
+    ? undefined
+    : await paintDocument(deps, ref, bytes, answer.extraction, layer.pages.length);
+  const document = groundDocument(ref.type, ref.sha256, answer.extraction, layer, painted);
+  const note: DocumentNote | undefined = layer.scanned
+    ? "scanned"
+    : painted?.incomplete === true
+      ? "pages_not_painted"
+      : undefined;
   return {
     document,
     model: answer.model,
     cached: fromCache,
-    ...(layer.scanned ? { note: "scanned" as const } : {}),
+    ...(note === undefined ? {} : { note }),
+    paintedPages: painted?.pages ?? 0,
   };
 }
 
@@ -251,6 +343,8 @@ async function extract(deps: AiCheckDeps, checkId: string): Promise<void> {
       ...(read.note === undefined ? {} : { note: read.note }),
       ...countFields(read.document),
       suspectedInstructions: read.document.suspectedInstructions.length,
+      paintedPages: read.paintedPages,
+      hiddenText: read.document.hiddenText?.found === true,
     });
     return read;
   });

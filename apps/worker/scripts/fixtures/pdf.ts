@@ -3,9 +3,18 @@
  * every machine, so the committed files can be compared with what the generator writes. Nothing here
  * reads a clock, a system font or a random source.
  */
-import { PDFDocument, rgb, StandardFonts, type Color, type PDFFont, type PDFPage } from "pdf-lib";
+import {
+  PDFDocument,
+  rgb,
+  setTextRenderingMode,
+  StandardFonts,
+  TextRenderingMode,
+  type Color,
+  type PDFFont,
+  type PDFPage,
+} from "pdf-lib";
 
-import { pngOf, scanImage } from "./bitmap.js";
+import { pngOf, SCAN, SCAN_GLYPH_HEIGHT, scanImage, scanLineTop } from "./bitmap.js";
 
 /** A4 in points. */
 export const PAGE_WIDTH = 595.28;
@@ -76,6 +85,43 @@ export async function scannedPdf(title: string, pages: readonly (readonly string
     const png = await doc.embedPng(pngOf(image));
     const page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
     page.drawImage(png, { x: 0, y: 0, width: PAGE_WIDTH, height: PAGE_HEIGHT });
+  }
+  return doc.save({ useObjectStreams: false });
+}
+
+/** The share of Helvetica's size that its capital letters reach above the baseline. */
+const CAP_HEIGHT = 0.718;
+
+/**
+ * A scan that was run through text recognition (issue #60): each page is a picture of the lines, as in
+ * `scannedPdf`, with the same words laid over it as text in the invisible rendering mode. A reader sees
+ * the picture; the text layer holds the words. Each line of text sits on its line of the picture and is
+ * as tall as the picture's letters; it is not stretched to the picture's width.
+ */
+export async function ocrScannedPdf(
+  title: string,
+  pages: readonly (readonly string[])[],
+): Promise<Uint8Array> {
+  const { doc, font } = await newDocument(title);
+  const pointsPerPixel = PAGE_WIDTH / SCAN.width;
+  const size = (SCAN_GLYPH_HEIGHT * pointsPerPixel) / CAP_HEIGHT;
+  for (const lines of pages) {
+    const png = await doc.embedPng(pngOf(scanImage(lines)));
+    const page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+    page.drawImage(png, { x: 0, y: 0, width: PAGE_WIDTH, height: PAGE_HEIGHT });
+    page.pushOperators(setTextRenderingMode(TextRenderingMode.Invisible));
+    lines.forEach((line, row) => {
+      // The baseline is the bottom edge of the picture's letters on this line.
+      const baseline = PAGE_HEIGHT - (scanLineTop(row) + SCAN_GLYPH_HEIGHT) * pointsPerPixel;
+      page.drawText(line.toUpperCase(), {
+        x: SCAN.left * pointsPerPixel,
+        y: baseline,
+        size,
+        font,
+        color: ink(),
+      });
+    });
+    page.pushOperators(setTextRenderingMode(TextRenderingMode.Fill));
   }
   return doc.save({ useObjectStreams: false });
 }

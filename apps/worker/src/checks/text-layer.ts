@@ -52,6 +52,14 @@ export class UnreadablePdf extends Error {
   }
 }
 
+/**
+ * Put into a page's text in place of something a quote must not be found in: a passage reported as an
+ * instruction, or a run of text that cannot be seen. It survives normalising, and no quote that is
+ * stored can contain it (grounding refuses a quote with this character), so a quote cannot match
+ * across it.
+ */
+export const WITHHELD_MARK = "\u0000";
+
 /** NFKC (so ligatures and full-width forms compare as plain letters), white space collapsed, trimmed. */
 export function normaliseText(text: string): string {
   return text.normalize("NFKC").replace(/\s+/gu, " ").trim();

@@ -84,6 +84,12 @@ export class FakeModel implements ModelClient {
     return this.set(pdfName, { kind: "parsed", model, output: answer(answerName).output });
   }
 
+  /** Answers a file that is not one of the fixtures, given as its bytes. */
+  setBytes(bytes: Uint8Array, reply: ModelAnswer | (() => ModelAnswer)): this {
+    this.#answers.set(hashOf(bytes), reply);
+    return this;
+  }
+
   set(pdfName: string, reply: ModelAnswer | (() => ModelAnswer)): this {
     this.#answers.set(hashOf(pdf(pdfName)), reply);
     return this;

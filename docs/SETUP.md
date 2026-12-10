@@ -223,3 +223,17 @@ The reference is `midnightntwrk/midnight-examples` at commit `e8e469d0c8a88eae6b
 - Installing Aiken 1.1.24.
 - Deploy scripts (#10, #26, #27), seed data (#14) and demo reset.
 - The clean-machine test and timings.
+
+## 7. AI checker key (#42)
+
+The AI check signs each report with an Ed25519 key (DESIGN §12.2). The key is a 32-byte seed that only the worker reads; a report is verified with its public half.
+
+1. **Create the key**:
+   ```powershell
+   corepack pnpm checker:key
+   ```
+   It writes the seed to `.keys/checker/checker-ed25519.seed` (git-ignored, file mode 600) and prints the public key. The seed is never printed. Running it again keeps the existing key and prints its public key again.
+2. **Give the worker the seed**: copy the one line of that file into `.env` as `CHECKER_ED25519_SECRET`. The worker refuses to start with a missing or malformed value, or with a placeholder whose bytes are all the same.
+3. **Publish the public key**: set `CHECKER_PUBLIC_KEY` for the API (it serves it at `GET /v1/checker-key`, for display) and in each bank node's own configuration, and `NEXT_PUBLIC_CHECKER_PUBLIC_KEY` for the web app's verify page. A bank node verifies reports against the key it was configured with, never against one fetched from the platform.
+
+Never commit the seed and never paste it anywhere. Replacing the key makes earlier reports fail verification against the new public key; key rotation is not built.

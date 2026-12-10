@@ -17,7 +17,8 @@
     "cardano:send": "tsx src/cardano-send.ts",
     "docs:gen": "tsx src/docs-gen.ts",
     "docs:links": "tsx src/docs-links.ts",
-    "midnight:wallet": "tsx src/midnight-wallet.ts"
+    "midnight:wallet": "tsx src/midnight-wallet.ts",
+    "checker:key": "tsx src/gen-checker-key.ts"
   },
   "devDependencies": {
     "@types/node": "22.20.7",
@@ -30,6 +31,7 @@
     "@midnightntwrk/midnight-js-protocol": "6.0.0",
     "@midnightntwrk/testkit-js": "6.0.0",
     "@midnightntwrk/wallet-sdk": "2.0.1",
+    "@noble/curves": "2.5.0",
     "rxjs": "7.8.2",
     "zod": "4.6.7"
   }

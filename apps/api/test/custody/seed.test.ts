@@ -120,7 +120,9 @@ describe.skipIf(!found.ok)("the custody seed and the key-hash command", () => {
     expect(printed.status).toBe(0);
     expect(printed.stdout).toBe(`${report[0]?.keyHash}\n`);
     expect(printed.stderr).toBe("");
-  });
+    // The command is a new Node process that compiles the API's TypeScript before it runs: under a
+    // second on a laptop and 10 to 12 seconds on the CI runner. The limit is for that start-up only.
+  }, 60_000);
 
   it("the command exits 1 and prints nothing to stdout when there is no such key", () => {
     const none = command(["--org", "bank-a"]);
@@ -129,7 +131,8 @@ describe.skipIf(!found.ok)("the custody seed and the key-hash command", () => {
     expect(none.stderr).toBe(
       'No carrier_member custody key for "bank-a". Run db:seed with CUSTODY_MASTER_KEY set.\n',
     );
-  });
+    // The same start-up cost as the test above.
+  }, 60_000);
 });
 
 describe("the key-hash command's arguments", () => {

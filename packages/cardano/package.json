@@ -13,6 +13,10 @@
     "./codecs": {
       "types": "./dist/codecs/index.d.ts",
       "import": "./dist/codecs/index.js"
+    },
+    "./refused-transfer-demo": {
+      "types": "./dist/builders/refused-transfer-demo.d.ts",
+      "import": "./dist/builders/refused-transfer-demo.js"
     }
   },
   "scripts": {

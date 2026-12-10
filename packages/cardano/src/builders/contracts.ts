@@ -25,11 +25,21 @@ export function deployedContracts(blueprint: Blueprint, deployment: Deployment):
     throw new BlueprintError(
       `deployments/${deployment.network}.json records no reference-script output for title`,
     );
+  const depositReference = OutRefSchema.safeParse(deployment.deposit?.referenceScript);
+  if (!depositReference.success)
+    throw new BlueprintError(
+      `deployments/${deployment.network}.json records no reference-script output for deposit`,
+    );
   return {
     network: deployment.network,
     networkId: deployment.networkId,
     registry: { policyId: registry.hash, assetName: REGISTRY_ASSET_NAME, address: registry.address },
-    deposit: { policyId: deposit.hash, assetName: DEPOSIT_ASSET_NAME },
+    deposit: {
+      policyId: deposit.hash,
+      assetName: DEPOSIT_ASSET_NAME,
+      referenceScript: depositReference.data,
+      scriptSize: deposit.code.length / 2,
+    },
     title: {
       policyId: title.hash,
       address: title.address,

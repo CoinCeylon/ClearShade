@@ -52,6 +52,11 @@ export type TxView = {
   redeemers: RedeemerView[];
   /** How many key witnesses the transaction carries. A built transaction carries none. */
   witnessCount: number;
+  /**
+   * The transaction's validity flag. It is true on everything built here: a transaction marked
+   * invalid would let the node take the collateral instead of refusing it.
+   */
+  isValid: boolean;
   /** True when the body has certificates, withdrawals, votes, proposals or a donation. */
   hasOtherParts: boolean;
 };
@@ -109,6 +114,7 @@ export function readTransaction(txHex: string): TxView {
       exUnits: { mem: Number(redeemer.exUnits().mem()), steps: Number(redeemer.exUnits().steps()) },
     })),
     witnessCount: witnesses.vkeys()?.size() ?? 0,
+    isValid: tx.isValid(),
     hasOtherParts:
       body.certs() !== undefined ||
       body.withdrawals() !== undefined ||
@@ -116,4 +122,16 @@ export function readTransaction(txHex: string): TxView {
       body.proposalProcedures() !== undefined ||
       body.donation() !== undefined,
   };
+}
+
+/** A key witness of a transaction: the public key and its signature, in hexadecimal. */
+export type KeyWitness = { publicKey: string; signature: string };
+
+/** The key witnesses a transaction carries. */
+export function readKeyWitnesses(txHex: string): KeyWitness[] {
+  const witnesses = core.Transaction.fromCbor(core.TxCBOR(txHex)).witnessSet().vkeys()?.toCore() ?? [];
+  return witnesses.map(([publicKey, signature]) => ({
+    publicKey: String(publicKey),
+    signature: String(signature),
+  }));
 }

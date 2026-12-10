@@ -1,5 +1,6 @@
 import {
-  lowerSlotAtOrAfter,
+  firstSlotAfter,
+  firstSlotAtOrAfter,
   slotToPosixMs,
   SlotTimeError,
   upperSlotBefore,
@@ -28,12 +29,23 @@ export const PLEDGE_WINDOW_MS = 10 * MINUTE;
 /** Every other purpose, unless the context says otherwise. */
 export const DEFAULT_WINDOW_MS = 30 * MINUTE;
 
+/** ConfirmRelease: two hours, because three parties sign it one after another (#38). */
+export const CONFIRM_RELEASE_WINDOW_MS = 120 * MINUTE;
+
 export const DEFAULT_VALIDITY_WINDOWS: ValidityWindows = Object.freeze({
   issue: DEFAULT_WINDOW_MS,
   transfer: DEFAULT_WINDOW_MS,
   pledge: PLEDGE_WINDOW_MS,
   list: DEFAULT_WINDOW_MS,
   buy: DEFAULT_WINDOW_MS,
+  releasePledge: DEFAULT_WINDOW_MS,
+  enforce: DEFAULT_WINDOW_MS,
+  cancelListing: DEFAULT_WINDOW_MS,
+  confirmRelease: CONFIRM_RELEASE_WINDOW_MS,
+  surrender: DEFAULT_WINDOW_MS,
+  refusedTransferDemo: DEFAULT_WINDOW_MS,
+  depositMint: DEFAULT_WINDOW_MS,
+  depositBurn: DEFAULT_WINDOW_MS,
 });
 
 /**
@@ -55,11 +67,18 @@ export type ValidityRequest = {
    */
   endsBeforeMs?: bigint;
   /**
-   * A time the range must start at or after (a pledge's `enforceable_after`, for Enforce). The
-   * range starts at the first slot that begins at or after it, or at the tip if that is later,
-   * so the inclusive lower bound a validator sees is never before this time.
+   * A time the lower bound must be at or after (a pledge's `enforceable_after`, for Enforce). The
+   * range starts at the first slot that begins at or after it: the earliest lower bound the
+   * validator's `valid_from` accepts. That slot may be before the tip; the window still counts
+   * from the tip.
    */
   startsAtOrAfterMs?: bigint;
+  /**
+   * A time the lower bound must be strictly after (a listing's `expires_at`, for a cancellation
+   * by anyone). The range starts at the first slot that begins after it, which satisfies the
+   * validator's `starts_after` whichever way the ledger marks the lower bound.
+   */
+  startsAfterMs?: bigint;
 };
 
 /**
@@ -91,12 +110,15 @@ export function validityFor(
   try {
     let fromSlot = tip;
     if (request.startsAtOrAfterMs !== undefined)
-      fromSlot = Math.max(tip, lowerSlotAtOrAfter(request.startsAtOrAfterMs, config));
-    let toSlot = fromSlot + slots(windowMs);
+      fromSlot = firstSlotAtOrAfter(request.startsAtOrAfterMs, config);
+    else if (request.startsAfterMs !== undefined) fromSlot = firstSlotAfter(request.startsAfterMs, config);
+    // A lower bound in the past is still the earliest valid one; the window counts from now.
+    const opens = Math.max(tip, fromSlot);
+    let toSlot = opens + slots(windowMs);
     if (request.endsBeforeMs !== undefined)
       toSlot = Math.min(toSlot, upperSlotBefore(request.endsBeforeMs, config));
 
-    if (toSlot - fromSlot < slots(MIN_VALIDITY_MS))
+    if (toSlot - opens < slots(MIN_VALIDITY_MS))
       throw refuse(
         request.endsBeforeMs !== undefined
           ? "the deadline is less than a minute after the transaction could start: too near to sign and submit"

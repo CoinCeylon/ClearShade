@@ -106,6 +106,7 @@ export async function buildIssue(ctx: BuildContext, request: IssueRequest): Prom
       funding,
       validity,
       signers,
+      titleAddress: title.address,
       titleInput: null,
       seed,
       titleOutput: { address: title.address, unit, minLovelace: TITLE_LOVELACE, datumCbor: encoded.cbor },
@@ -115,6 +116,7 @@ export async function buildIssue(ctx: BuildContext, request: IssueRequest): Prom
     },
     {
       titleId,
+      titleUnit: unit,
       expectedTitleDatum: datum,
       requiredSigners: [...signers, { keyHash: ctx.sponsor.keyHash, role: "feeSponsor" }],
     },

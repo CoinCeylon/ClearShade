@@ -116,11 +116,11 @@ export async function buildBuy(ctx: BuildContext, request: BuyRequest): Promise<
       funding,
       validity,
       signers,
-      ...expectedSpend(title, encoded.cbor),
+      ...expectedSpend(ctx, title, encoded.cbor),
       referenceInputs: [ctx.deployment.title.referenceScript],
       payments,
     },
     // The buyer alone: the fee sponsor has no part in a Buy.
-    { titleId: title.titleId, expectedTitleDatum: next, requiredSigners: signers },
+    { titleId: title.titleId, titleUnit: title.unit, expectedTitleDatum: next, requiredSigners: signers },
   );
 }

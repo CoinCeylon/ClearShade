@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { resolveTxHash, type IEvaluator, type UTxO } from "@meshsdk/core";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import {
   buildIssue,
@@ -29,6 +29,7 @@ import {
   adaUtxo,
   contracts,
   scene,
+  SET_UP_LIMIT_MS,
   sponsorKey,
   strangerKey,
   TIP,
@@ -36,6 +37,7 @@ import {
   TITLE_REF,
   titleReferenceUtxo,
   titleUtxo,
+  warmUpBuilders,
 } from "./chain-fixture.js";
 import {
   blCommitment,
@@ -62,6 +64,8 @@ const refOf = (utxo: UTxO): OutputReference => ({
   txHash: utxo.input.txHash,
   outputIndex: utxo.input.outputIndex,
 });
+
+beforeAll(warmUpBuilders, SET_UP_LIMIT_MS);
 
 async function refusal(run: () => Promise<unknown>): Promise<InvalidStateError> {
   try {
@@ -383,25 +387,31 @@ describe("Transfer", () => {
     expect((caught as ScriptEvaluationError).redeemer).toEqual({ tag: "spend", index: 0 });
   });
 
-  it("refuses a transaction whose scripts need more than a transaction may use", async () => {
+  describe("the units a transaction may use", () => {
     const evaluator: IEvaluator = {
       evaluateTx: () =>
         Promise.resolve([{ index: 0, tag: "SPEND", budget: { mem: 900_000, steps: 300_000_000 } }]),
     };
-    const { ctx, chain } = scene({ title: titleUtxo(titleActive), evaluator });
-    chain.parameters = { ...chain.parameters, maxTxExMem: "800000" };
-    await expect(buildTransfer(ctx, { titleId: TITLE_ID, newHolder: importer })).rejects.toThrow(
-      ScriptEvaluationError,
-    );
-    await expect(buildTransfer(ctx, { titleId: TITLE_ID, newHolder: importer })).rejects.toThrow(
-      /the scripts need 900000 memory .* more than the 800000/,
-    );
-    // At the limit, the same evaluator's units are accepted. (A new chain: Mesh keeps the
-    // parameters it read from a provider.)
-    const atLimit = scene({ title: titleUtxo(titleActive), evaluator });
-    atLimit.chain.parameters = { ...atLimit.chain.parameters, maxTxExMem: "900000" };
-    const built = await buildTransfer(atLimit.ctx, { titleId: TITLE_ID, newHolder: importer });
-    expect(built.exUnits).toEqual({ mem: 900_000, steps: 300_000_000 });
+
+    it("refuses a transaction whose scripts need more than a transaction may use", async () => {
+      const { ctx, chain } = scene({ title: titleUtxo(titleActive), evaluator });
+      chain.parameters = { ...chain.parameters, maxTxExMem: "800000" };
+      let caught: unknown;
+      try {
+        await buildTransfer(ctx, { titleId: TITLE_ID, newHolder: importer });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(ScriptEvaluationError);
+      expect((caught as Error).message).toMatch(/the scripts need 900000 memory .* more than the 800000/);
+    });
+
+    it("accepts the same units when they are exactly the limit", async () => {
+      const { ctx, chain } = scene({ title: titleUtxo(titleActive), evaluator });
+      chain.parameters = { ...chain.parameters, maxTxExMem: "900000" };
+      const built = await buildTransfer(ctx, { titleId: TITLE_ID, newHolder: importer });
+      expect(built.exUnits).toEqual({ mem: 900_000, steps: 300_000_000 });
+    });
   });
 
   it("does not return a transaction that fails the check on what was built", async () => {

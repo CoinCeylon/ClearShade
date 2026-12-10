@@ -1,5 +1,5 @@
 import { pubKeyAddress, serializeAddressObj, type UTxO } from "@meshsdk/core";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import {
   buildBuy,
@@ -27,6 +27,7 @@ import {
   fixedEvaluator,
   payerWallet,
   scene,
+  SET_UP_LIMIT_MS,
   sponsorKey,
   strangerKey,
   TIP,
@@ -35,6 +36,7 @@ import {
   titleReferenceUtxo,
   titleUtxo,
   TUSD,
+  warmUpBuilders,
 } from "./chain-fixture.js";
 import {
   atomicSwapTerms,
@@ -66,6 +68,8 @@ const refOf = (utxo: UTxO): OutputReference => ({
   txHash: utxo.input.txHash,
   outputIndex: utxo.input.outputIndex,
 });
+
+beforeAll(warmUpBuilders, SET_UP_LIMIT_MS);
 
 async function refusal(run: () => Promise<unknown>): Promise<InvalidStateError> {
   try {
@@ -305,16 +309,73 @@ describe("List", () => {
     expect(evaluator.seen).toEqual([]);
   });
 
-  it("accepts a lender's amount equal to the price, and one of 0 on a pledged title", async () => {
-    for (const amount of [price, 0n]) {
+  it("accepts a lender's amount equal to the price", async () => {
+    const { ctx } = scene({ title: titleUtxo(titlePledged), evaluator: fixedEvaluator() });
+    const terms: SaleTerms = {
+      ...atomicSwapTerms,
+      settlement: { kind: "AtomicSwap", price, lenderAmount: price },
+    };
+    const built = await buildList(ctx, { titleId: TITLE_ID, terms });
+    expect(built.expectedTitleDatum?.status).toEqual({ kind: "Listed", pledge, terms });
+  });
+
+  describe("a pledged title listed with a lender's amount of 0", () => {
+    const terms: SaleTerms = {
+      ...atomicSwapTerms,
+      settlement: { kind: "AtomicSwap", price, lenderAmount: 0n },
+    };
+
+    it("is refused unless the caller says the lender waives the proceeds", async () => {
+      for (const lenderWaivesProceeds of [undefined, false, "yes" as unknown as boolean]) {
+        const evaluator = fixedEvaluator();
+        const { ctx } = scene({ title: titleUtxo(titlePledged), evaluator });
+        const error = await refusal(() =>
+          buildList(ctx, {
+            titleId: TITLE_ID,
+            terms,
+            ...(lenderWaivesProceeds === undefined ? {} : { lenderWaivesProceeds }),
+          }),
+        );
+        expect(error.code).toBe("bad-terms");
+        expect(error.message).toMatch(
+          /the title is pledged and the lender's amount is 0: this sale would pay the lender nothing/,
+        );
+        expect(error.message).toMatch(/lenderWaivesProceeds/);
+        expect(evaluator.seen).toEqual([]);
+      }
+    });
+
+    it("is built when the caller says so, and the lender still has to sign", async () => {
       const { ctx } = scene({ title: titleUtxo(titlePledged), evaluator: fixedEvaluator() });
-      const terms: SaleTerms = {
-        ...atomicSwapTerms,
-        settlement: { kind: "AtomicSwap", price, lenderAmount: amount },
-      };
-      const built = await buildList(ctx, { titleId: TITLE_ID, terms });
+      const built = await buildList(ctx, { titleId: TITLE_ID, terms, lenderWaivesProceeds: true });
       expect(built.expectedTitleDatum?.status).toEqual({ kind: "Listed", pledge, terms });
-    }
+      expect(built.requiredSigners).toEqual([
+        { keyHash: exporter, role: "holder" },
+        { keyHash: lender, role: "lender" },
+        { keyHash: sponsorKey, role: "feeSponsor" },
+      ]);
+    });
+
+    it("the option is refused where it does not apply", async () => {
+      // A pledged title with a lender's amount above 0, and a title that is not pledged.
+      const pledged = scene({ title: titleUtxo(titlePledged), evaluator: fixedEvaluator() });
+      const withAmount = await refusal(() =>
+        buildList(pledged.ctx, { titleId: TITLE_ID, terms: atomicSwapTerms, lenderWaivesProceeds: true }),
+      );
+      expect(withAmount.code).toBe("bad-terms");
+      expect(withAmount.message).toMatch(
+        /lenderWaivesProceeds is only for a pledged title with a lender's amount of 0/,
+      );
+      const free = scene({ title: titleUtxo(titleActive), evaluator: fixedEvaluator() });
+      const unpledged = await refusal(() =>
+        buildList(free.ctx, {
+          titleId: TITLE_ID,
+          terms: atomicSwapTermsUnpledged,
+          lenderWaivesProceeds: true,
+        }),
+      );
+      expect(unpledged.code).toBe("bad-terms");
+    });
   });
 });
 

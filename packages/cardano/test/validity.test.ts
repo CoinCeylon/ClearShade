@@ -51,6 +51,15 @@ describe("validityFor", () => {
       pledge: 600_000,
       list: 1_800_000,
       buy: 1_800_000,
+      releasePledge: 1_800_000,
+      enforce: 1_800_000,
+      cancelListing: 1_800_000,
+      // Two hours: three parties sign a ConfirmRelease in turn.
+      confirmRelease: 7_200_000,
+      surrender: 1_800_000,
+      refusedTransferDemo: 1_800_000,
+      depositMint: 1_800_000,
+      depositBurn: 1_800_000,
     });
     expect(Object.isFrozen(DEFAULT_VALIDITY_WINDOWS)).toBe(true);
     expect(windowFor("transfer", undefined)).toBe(1_800_000);
@@ -113,7 +122,7 @@ describe("validityFor", () => {
     });
   });
 
-  describe("a time the range must start at or after (Enforce, after enforceable_after)", () => {
+  describe("a time the lower bound must be at or after (Enforce, after enforceable_after)", () => {
     const later = NOW + 3_600_000n;
 
     it.each<[string, bigint, number]>([
@@ -121,7 +130,7 @@ describe("validityFor", () => {
       ["one millisecond after a slot start", later + 1n, TIP + 3601],
       ["one millisecond before a slot start", later - 1n, TIP + 3600],
     ])("starts at the first slot that begins at or after a time %s", (_, time, fromSlot) => {
-      const validity = validityFor("transfer", TIP, preprod, {
+      const validity = validityFor("enforce", TIP, preprod, {
         windowMs: DEFAULT_WINDOW_MS,
         startsAtOrAfterMs: time,
       });
@@ -132,29 +141,63 @@ describe("validityFor", () => {
       expect(validFrom(slotToPosixMs(validity.fromSlot - 1, preprod), time)).toBe(false);
     });
 
-    it("starts at the tip when the time has already passed", () => {
-      for (const time of [NOW, NOW - 1n, NOW - 86_400_000n]) {
-        const validity = validityFor("transfer", TIP, preprod, {
-          windowMs: DEFAULT_WINDOW_MS,
-          startsAtOrAfterMs: time,
-        });
-        expect(validity.fromSlot).toBe(TIP);
-        expect(validFrom(validity.fromMs, time)).toBe(true);
-      }
+    it("keeps the earliest valid lower bound when the time has passed, and counts the window from the tip", () => {
+      const validity = validityFor("enforce", TIP, preprod, {
+        windowMs: DEFAULT_WINDOW_MS,
+        startsAtOrAfterMs: NOW - 86_400_000n,
+      });
+      expect(validity.fromSlot).toBe(TIP - 86_400);
+      expect(validity.toSlot).toBe(TIP + 1800);
+      expect(validFrom(validity.fromMs, NOW - 86_400_000n)).toBe(true);
+      // Exactly at the tip's own slot start: that slot.
+      expect(
+        validityFor("enforce", TIP, preprod, { windowMs: DEFAULT_WINDOW_MS, startsAtOrAfterMs: NOW })
+          .fromSlot,
+      ).toBe(TIP);
     });
 
     it("refuses a start so far ahead that the range would end past the horizon", () => {
       const farAhead = NOW + BigInt(MAX_AHEAD_MS);
       expect(() =>
-        validityFor("transfer", TIP, preprod, { windowMs: DEFAULT_WINDOW_MS, startsAtOrAfterMs: farAhead }),
+        validityFor("enforce", TIP, preprod, { windowMs: DEFAULT_WINDOW_MS, startsAtOrAfterMs: farAhead }),
       ).toThrow(/would end past the horizon/);
       // Just inside: it starts 36 hours less one window ahead, and ends exactly at the horizon.
       const inside = NOW + BigInt(MAX_AHEAD_MS - DEFAULT_WINDOW_MS);
-      const validity = validityFor("transfer", TIP, preprod, {
+      const validity = validityFor("enforce", TIP, preprod, {
         windowMs: DEFAULT_WINDOW_MS,
         startsAtOrAfterMs: inside,
       });
       expect(validity.toSlot - TIP).toBe(MAX_AHEAD_MS / 1000);
+    });
+  });
+
+  describe("a time the lower bound must be strictly after (cancelling by expiry)", () => {
+    const expired = NOW - 3_600_000n;
+
+    it.each<[string, bigint, number]>([
+      // The slot that begins exactly at the time is not after it.
+      ["exactly at a slot start", expired, TIP - 3600 + 1],
+      ["one millisecond after a slot start", expired + 1n, TIP - 3600 + 1],
+      ["one millisecond before a slot start", expired - 1n, TIP - 3600],
+    ])("starts at the first slot that begins after a time %s", (_, time, fromSlot) => {
+      const validity = validityFor("cancelListing", TIP, preprod, {
+        windowMs: DEFAULT_WINDOW_MS,
+        startsAfterMs: time,
+      });
+      expect(validity.fromSlot).toBe(fromSlot);
+      expect(validity.toSlot).toBe(TIP + 1800);
+      // The validators' starts_after holds whichever way the lower bound is marked.
+      expect(validity.fromMs).toBeGreaterThan(time);
+      expect(slotToPosixMs(validity.fromSlot - 1, preprod)).toBeLessThanOrEqual(time);
+    });
+
+    it("starts in the future when the time has not come, a window after that", () => {
+      const validity = validityFor("cancelListing", TIP, preprod, {
+        windowMs: DEFAULT_WINDOW_MS,
+        startsAfterMs: NOW + 600_000n,
+      });
+      expect(validity.fromSlot).toBe(TIP + 601);
+      expect(validity.toSlot).toBe(TIP + 601 + 1800);
     });
   });
 

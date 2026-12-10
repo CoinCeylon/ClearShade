@@ -2,6 +2,9 @@ import { SLOT_CONFIG_NETWORK, slotToBeginUnixTime, unixTimeToEnclosingSlot } fro
 import { describe, expect, it } from "vitest";
 
 import {
+  enforceableAfterFor,
+  firstSlotAfter,
+  firstSlotAtOrAfter,
   latestBlockTip,
   koiosTip,
   lowerSlotAfter,
@@ -13,6 +16,7 @@ import {
   slotToPosixMs,
   tipSlot,
   upperSlotBefore,
+  whenEnforceable,
   type SlotConfig,
 } from "../src/codecs/index.js";
 
@@ -167,6 +171,169 @@ describe("lowerSlotAfter: the lower bound for CancelListing after expiry", () =>
       expect(startsAfter(slotToPosixMs(slot - 1, preprod), true, time)).toBe(false);
     },
   );
+});
+
+describe("firstSlotAtOrAfter and firstSlotAfter: the earliest valid lower bounds", () => {
+  it.each<[string, bigint, number, number]>([
+    ["exactly at a slot start", T, K, K + 1],
+    ["one millisecond after a slot start", T + 1n, K + 1, K + 1],
+    ["one millisecond before a slot start", T - 1n, K, K],
+    ["at the last millisecond of the slot", T + 999n, K + 1, K + 1],
+  ])("a time %s", (_, time, atOrAfter, after) => {
+    expect(firstSlotAtOrAfter(time, preprod)).toBe(atOrAfter);
+    expect(firstSlotAfter(time, preprod)).toBe(after);
+    // The earliest slots the validators' rules accept, whichever way the bound is marked.
+    expect(validFrom(slotToPosixMs(atOrAfter, preprod), time)).toBe(true);
+    expect(validFrom(slotToPosixMs(atOrAfter - 1, preprod), time)).toBe(false);
+    expect(startsAfter(slotToPosixMs(after, preprod), true, time)).toBe(true);
+    expect(startsAfter(slotToPosixMs(after, preprod), false, time)).toBe(true);
+    expect(startsAfter(slotToPosixMs(after - 1, preprod), true, time)).toBe(false);
+  });
+
+  it("give the network's first slot for a time before its slots began", () => {
+    const start = 1_655_769_600_000n;
+    for (const time of [0n, -1n, start - 1n]) {
+      expect(firstSlotAtOrAfter(time, preprod)).toBe(86_400);
+      expect(firstSlotAfter(time, preprod)).toBe(86_400);
+    }
+    // At the very start: the first slot begins at it, so "at or after" is that slot, "after" the next.
+    expect(firstSlotAtOrAfter(start, preprod)).toBe(86_400);
+    expect(firstSlotAfter(start, preprod)).toBe(86_401);
+    expect(firstSlotAtOrAfter(start + 1n, preprod)).toBe(86_401);
+  });
+
+  it("refuse a time no slot reaches", () => {
+    expect(() => firstSlotAtOrAfter(10n ** 30n, preprod)).toThrow(SlotTimeError);
+    expect(() => firstSlotAfter(10n ** 30n, preprod)).toThrow(SlotTimeError);
+  });
+});
+
+describe("when a pledge can be enforced", () => {
+  const HOUR = 3_600_000n;
+  const DAY = 24n * HOUR;
+  const WEEK = 7n * DAY;
+  /** Thu 10 Dec 2026 00:00:00 UTC: a week boundary, counted from the Unix epoch. */
+  const THURSDAY = 1_796_860_800_000n;
+
+  it("rounds up to a whole week from the Unix epoch, which ends on a Thursday at 00:00 UTC", () => {
+    expect(THURSDAY % WEEK).toBe(0n);
+    expect(new Date(Number(THURSDAY)).toISOString()).toBe("2026-12-10T00:00:00.000Z");
+    expect(new Date(Number(THURSDAY)).getUTCDay()).toBe(4);
+    // A zero-tenor pledge made after that Thursday's first instant waits for the next Thursday.
+    for (const pledgedAtMs of [THURSDAY + 1n, THURSDAY + 12n * HOUR, THURSDAY + WEEK - 1n])
+      expect(enforceableAfterFor({ pledgedAtMs, tenorMs: 0n, rounding: "week" })).toBe(THURSDAY + WEEK);
+    expect(new Date(Number(THURSDAY + WEEK)).toISOString()).toBe("2026-12-17T00:00:00.000Z");
+  });
+
+  it("leaves a time that is already on a boundary where it is", () => {
+    expect(enforceableAfterFor({ pledgedAtMs: THURSDAY, tenorMs: 0n, rounding: "week" })).toBe(THURSDAY);
+    expect(enforceableAfterFor({ pledgedAtMs: THURSDAY - 1n, tenorMs: 0n, rounding: "week" })).toBe(THURSDAY);
+    expect(enforceableAfterFor({ pledgedAtMs: THURSDAY, tenorMs: WEEK, rounding: "week" })).toBe(
+      THURSDAY + WEEK,
+    );
+  });
+
+  it("adds the tenor before rounding", () => {
+    const pledgedAtMs = THURSDAY + 12n * HOUR;
+    // 30 days later is a Saturday; the Thursday after it is five weeks after the first.
+    expect(enforceableAfterFor({ pledgedAtMs, tenorMs: 30n * DAY, rounding: "week" })).toBe(
+      THURSDAY + 5n * WEEK,
+    );
+    expect(enforceableAfterFor({ pledgedAtMs: 0n, tenorMs: 0n, rounding: "week" })).toBe(0n);
+    expect(enforceableAfterFor({ pledgedAtMs: 1n, tenorMs: 0n, rounding: "week" })).toBe(WEEK);
+  });
+
+  it("rounds up to a whole hour in demo mode only", () => {
+    const pledgedAtMs = THURSDAY + 12n * HOUR + 17n * 60_000n;
+    expect(enforceableAfterFor({ pledgedAtMs, tenorMs: 0n, rounding: "hour", demoMode: true })).toBe(
+      THURSDAY + 13n * HOUR,
+    );
+    expect(
+      enforceableAfterFor({
+        pledgedAtMs: THURSDAY + 13n * HOUR,
+        tenorMs: 0n,
+        rounding: "hour",
+        demoMode: true,
+      }),
+    ).toBe(THURSDAY + 13n * HOUR);
+    expect(
+      enforceableAfterFor({
+        pledgedAtMs: THURSDAY + 13n * HOUR + 1n,
+        tenorMs: 0n,
+        rounding: "hour",
+        demoMode: true,
+      }),
+    ).toBe(THURSDAY + 14n * HOUR);
+    for (const demoMode of [undefined, false, "true" as unknown as boolean])
+      expect(() =>
+        enforceableAfterFor({
+          pledgedAtMs,
+          tenorMs: 0n,
+          rounding: "hour",
+          ...(demoMode === undefined ? {} : { demoMode }),
+        }),
+      ).toThrow(/allowed only with DEMO_MODE=true/);
+    // Week rounding needs no demo mode, and is the same with it.
+    expect(enforceableAfterFor({ pledgedAtMs, tenorMs: 0n, rounding: "week", demoMode: true })).toBe(
+      THURSDAY + WEEK,
+    );
+  });
+
+  it.each<[string, { pledgedAtMs: bigint; tenorMs: bigint; rounding: "week" | "hour" }]>([
+    ["a negative time", { pledgedAtMs: -1n, tenorMs: 0n, rounding: "week" }],
+    ["a negative tenor", { pledgedAtMs: THURSDAY, tenorMs: -1n, rounding: "week" }],
+    [
+      "a time given as a number",
+      { pledgedAtMs: Number(THURSDAY) as unknown as bigint, tenorMs: 0n, rounding: "week" },
+    ],
+    [
+      "a tenor given as a number",
+      { pledgedAtMs: THURSDAY, tenorMs: 0 as unknown as bigint, rounding: "week" },
+    ],
+    ["a rounding it does not know", { pledgedAtMs: THURSDAY, tenorMs: 0n, rounding: "minute" as "hour" }],
+  ])("refuses %s", (_, pledge) => {
+    expect(() => enforceableAfterFor(pledge)).toThrow(SlotTimeError);
+  });
+
+  it("says when a pledge made now could first be enforced: the date, the slot and when that slot begins", () => {
+    // Made at T - 1 ms with no tenor and hour rounding: due at T, the start of slot K.
+    const due = whenEnforceable(
+      { pledgedAtMs: T - 1n, tenorMs: 0n, rounding: "hour", demoMode: true },
+      preprod,
+    );
+    expect(due).toEqual({ enforceableAfter: T, firstSlot: K, firstSlotMs: T });
+    // Made exactly at T: already on the boundary.
+    expect(
+      whenEnforceable({ pledgedAtMs: T, tenorMs: 0n, rounding: "hour", demoMode: true }, preprod),
+    ).toEqual(due);
+    // Made at T + 1 ms: the next hour, 3600 slots later.
+    expect(
+      whenEnforceable({ pledgedAtMs: T + 1n, tenorMs: 0n, rounding: "hour", demoMode: true }, preprod),
+    ).toEqual({
+      enforceableAfter: T + HOUR,
+      firstSlot: K + 3600,
+      firstSlotMs: T + HOUR,
+    });
+    // With week rounding the same pledge waits a week.
+    expect(whenEnforceable({ pledgedAtMs: T + 1n, tenorMs: 0n, rounding: "week" }, preprod)).toEqual({
+      enforceableAfter: T + WEEK,
+      firstSlot: K + 604_800,
+      firstSlotMs: T + WEEK,
+    });
+  });
+
+  it("gives a slot that begins after the due time when the network's slots do not start on it", () => {
+    // A devnet whose slots begin 400 ms after a whole second.
+    const devnet: SlotConfig = { zeroTime: 1_796_860_800_400, zeroSlot: 0, slotLength: 1000 };
+    const made = whenEnforceable(
+      { pledgedAtMs: THURSDAY + 1n, tenorMs: 0n, rounding: "hour", demoMode: true },
+      devnet,
+    );
+    expect(made.enforceableAfter).toBe(THURSDAY + HOUR);
+    expect(made.firstSlot).toBe(3600);
+    expect(made.firstSlotMs).toBe(THURSDAY + HOUR + 400n);
+    expect(made.firstSlotMs).toBeGreaterThanOrEqual(made.enforceableAfter);
+  });
 });
 
 describe("a devnet's slot configuration comes from its genesis", () => {

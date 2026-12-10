@@ -1,5 +1,5 @@
 import { getUtxoMinLovelace } from "@meshsdk/core";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import {
   BlueprintError,
@@ -22,6 +22,7 @@ import {
   contracts,
   deployment,
   scene,
+  SET_UP_LIMIT_MS,
   sponsorKey,
   strangerKey,
   TITLE_ID,
@@ -33,43 +34,58 @@ import { exporter, importer, titleActive, titleListedBankConfirmed } from "./fix
 
 /*
  * The check every builder runs on its own result before returning it. A real Transfer is built
- * once; each test then alters one thing in what was read from its bytes and expects the check to
- * refuse. These are the validator's rules for a title output, held on the transaction itself.
+ * once, in the set-up; each test then alters one thing in a copy of what was read from its bytes
+ * and expects the check to refuse. These are the validator's rules for a title output, held on
+ * the transaction itself.
  */
 
 const next: TitleDatum = { ...titleActive, holder: importer };
 
-async function built(): Promise<{ view: TxView; expected: Expected }> {
+type TransferExpected = Expected & { titleOutput: NonNullable<Expected["titleOutput"]> };
+
+let builtOnce: { view: TxView; expected: TransferExpected } | undefined;
+
+// The one build this file needs, and with it the builder's one-time cost: see SET_UP_LIMIT_MS.
+beforeAll(async () => {
   const { ctx } = scene({ title: titleUtxo(titleActive) });
   const tx = await buildTransfer(ctx, { titleId: TITLE_ID, newHolder: importer });
-  const expected: Expected = {
-    purpose: "transfer",
-    funding: { address: ctx.sponsor.address, utxos: ctx.sponsor.utxos, collateral: ctx.sponsor.collateral },
-    validity: tx.validity,
-    signers: [{ keyHash: exporter, role: "holder" }],
-    titleInput: { ref: TITLE_REF, address: contracts.title.address, lovelace: TITLE_LOVELACE },
-    titleOutput: {
-      address: contracts.title.address,
-      unit: tx.titleUnit,
-      minLovelace: TITLE_LOVELACE,
-      datumCbor: toCbor(encodeTitleDatum(next)),
+  builtOnce = {
+    view: readTransaction(tx.unsignedTx),
+    expected: {
+      purpose: "transfer",
+      funding: { address: ctx.sponsor.address, utxos: ctx.sponsor.utxos, collateral: ctx.sponsor.collateral },
+      validity: tx.validity,
+      signers: [{ keyHash: exporter, role: "holder" }],
+      titleAddress: contracts.title.address,
+      titleInput: { ref: TITLE_REF, address: contracts.title.address, lovelace: TITLE_LOVELACE },
+      titleOutput: {
+        address: contracts.title.address,
+        unit: tx.titleUnit,
+        minLovelace: TITLE_LOVELACE,
+        datumCbor: toCbor(encodeTitleDatum(next)),
+      },
+      mint: {},
+      referenceInputs: [titleReferenceUtxo.input],
+      payments: [],
     },
-    mint: {},
-    referenceInputs: [titleReferenceUtxo.input],
-    payments: [],
   };
-  return { view: readTransaction(tx.unsignedTx), expected };
+}, SET_UP_LIMIT_MS);
+
+/** A copy of the built transaction and of what is expected of it, for one test to alter. */
+function built(): { view: TxView; expected: TransferExpected } {
+  if (!builtOnce) throw new Error("the set-up did not build the transaction");
+  return structuredClone(builtOnce);
 }
 
 const stranger = enterpriseKeyAddress(strangerKey);
 
 describe("checkBuilt", () => {
-  it("passes the transaction a builder built", async () => {
-    const { view, expected } = await built();
+  it("passes the transaction a builder built", () => {
+    const { view, expected } = built();
     expect(() => checkBuilt(view, expected)).not.toThrow();
   });
 
-  it.each<[string, (view: TxView, expected: Expected) => void, RegExp]>([
+  it.each<[string, (view: TxView, expected: TransferExpected) => void, RegExp]>([
     [
       "an input that is neither the title nor reserved",
       (view) => view.inputs.push({ txHash: "99".repeat(32), outputIndex: 0 }),
@@ -208,15 +224,25 @@ describe("checkBuilt", () => {
       /required signers are not the expected ones/,
     ],
     ["a witness", (view) => (view.witnessCount = 1), /it already carries a witness/],
-  ])("refuses %s", async (_, alter, message) => {
-    const { view, expected } = await built();
+    [
+      "a transaction marked invalid",
+      (view) => (view.isValid = false),
+      /it is marked invalid, which would let the node take the collateral/,
+    ],
+    [
+      "a title spent from another address than the title script's",
+      (_, expected) => expected.titleInput && (expected.titleInput.address = stranger),
+      /the title it spends is not at the title script's address/,
+    ],
+  ])("refuses %s", (_, alter, message) => {
+    const { view, expected } = built();
     alter(view, expected);
     expect(() => checkBuilt(view, expected)).toThrow(BuiltTxCheckError);
     expect(() => checkBuilt(view, expected)).toThrow(message);
   });
 
-  it("refuses an Issue that does not spend the seed its title is named after", async () => {
-    const { view, expected } = await built();
+  it("refuses an Issue that does not spend the seed its title is named after", () => {
+    const { view, expected } = built();
     const [reserved] = expected.funding.utxos;
     if (!reserved) throw new Error("nothing is reserved");
     const seed = { txHash: reserved.input.txHash, outputIndex: reserved.input.outputIndex };
@@ -229,12 +255,14 @@ describe("checkBuilt", () => {
     );
   });
 
-  it("refuses a payment that is missing, short, untagged or to another address", async () => {
-    const { view, expected } = await built();
+  it("refuses a payment that is missing, short, untagged or to another address", () => {
+    const { view, expected } = built();
     const unit = `${contracts.deposit.policyId}${contracts.deposit.assetName}`;
     const payment = { address: stranger, unit, quantity: 500n, datumCbor: "d87980" };
     expected.payments = [payment];
-    expect(() => checkBuilt(view, expected)).toThrow(/output 1 is not the expected payment/);
+    expect(() => checkBuilt(view, expected)).toThrow(
+      /the payment to addr_test1.* is not the output it should be/,
+    );
 
     const change = view.outputs[1] as TxView["outputs"][number];
     const paid = { ...change, address: stranger, assets: { [unit]: 500n }, inlineDatum: "d87980" };
@@ -252,6 +280,60 @@ describe("checkBuilt", () => {
       view.outputs = [view.outputs[0] as TxView["outputs"][number], wrong, change];
       expect(() => checkBuilt(view, expected)).toThrow(BuiltTxCheckError);
     }
+  });
+});
+
+describe("checkBuilt, for a transaction that makes no title output", () => {
+  /** The built Transfer with its title output taken away: what a Surrender or a burn looks like. */
+  function withoutTitleOutput(): { view: TxView; expected: Expected } {
+    const { view, expected } = built();
+    view.outputs = view.outputs.slice(1);
+    return { view, expected: { ...expected, titleOutput: null } };
+  }
+
+  it("passes when no output goes to the title script", () => {
+    const { view, expected } = withoutTitleOutput();
+    expect(() => checkBuilt(view, expected)).not.toThrow();
+  });
+
+  it("refuses any output to the title script, with or without the token", () => {
+    const { view, expected } = built();
+    // The title output is still there, and none was meant.
+    expect(() => checkBuilt(view, { ...expected, titleOutput: null })).toThrow(
+      /an output goes to the title script/,
+    );
+    const bare = withoutTitleOutput();
+    bare.view.outputs.push({
+      ...(bare.view.outputs[0] as TxView["outputs"][number]),
+      address: contracts.title.address,
+    });
+    expect(() => checkBuilt(bare.view, bare.expected)).toThrow(/an output goes to the title script/);
+  });
+
+  it("refuses a burn that does not spend the output whose tUSD-D it burns, and lets it spend that output", () => {
+    const { view, expected } = withoutTitleOutput();
+    const burnInput = { txHash: "d4".repeat(32), outputIndex: 1 };
+    expect(() => checkBuilt(view, { ...expected, burnInput })).toThrow(
+      /it does not spend the output whose tUSD-D it burns/,
+    );
+    view.inputs.push(burnInput);
+    expect(() => checkBuilt(view, { ...expected, burnInput })).not.toThrow();
+    // Without being named, the same input is one nobody reserved.
+    expect(() => checkBuilt(view, expected)).toThrow(/neither the title nor an output reserved for it/);
+  });
+
+  it("refuses a payment that should carry no datum and carries one", () => {
+    const { view, expected } = withoutTitleOutput();
+    const unit = `${contracts.deposit.policyId}${contracts.deposit.assetName}`;
+    const change = view.outputs[0] as TxView["outputs"][number];
+    const paid = { ...change, address: stranger, assets: { [unit]: 500n }, inlineDatum: null };
+    const wanted = { ...expected, payments: [{ address: stranger, unit, quantity: 500n, datumCbor: null }] };
+    view.outputs = [paid, change];
+    expect(() => checkBuilt(view, wanted)).not.toThrow();
+    view.outputs = [{ ...paid, inlineDatum: "d87980" }, change];
+    expect(() => checkBuilt(view, wanted)).toThrow(BuiltTxCheckError);
+    view.outputs = [{ ...paid, hasDatumHash: true }, change];
+    expect(() => checkBuilt(view, wanted)).toThrow(BuiltTxCheckError);
   });
 });
 
@@ -286,7 +368,12 @@ describe("deployedContracts", () => {
     expect(contracts.title.scriptSize).toBeGreaterThan(3000);
     expect(contracts.registry.policyId).toBe(deployment.registry?.policyId);
     expect(contracts.registry.address).toBe(deployment.registry?.address);
-    expect(contracts.deposit).toEqual({ policyId: deployment.deposit?.policyId, assetName: "745553442d44" });
+    expect(contracts.deposit).toMatchObject({
+      policyId: deployment.deposit?.policyId,
+      assetName: "745553442d44",
+    });
+    expect(contracts.deposit.referenceScript).toEqual(deployment.deposit?.referenceScript);
+    expect(contracts.deposit.scriptSize).toBeGreaterThan(700);
     expect(contracts.network).toBe("preprod");
   });
 

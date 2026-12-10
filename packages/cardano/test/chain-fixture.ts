@@ -12,6 +12,8 @@ import {
 
 import {
   applyParams,
+  buildIssue,
+  buildTransfer,
   bytes,
   DEPOSIT_ASSET_NAME,
   deployedContracts,
@@ -118,6 +120,17 @@ const ada = (lovelace: bigint) => [{ unit: "lovelace", quantity: lovelace.toStri
 export function adaUtxo(address: string, lovelace: bigint, id: string): UTxO {
   return { input: { txHash: id, outputIndex: 0 }, output: { address, amount: ada(lovelace) } };
 }
+
+/** The output that holds the tUSD-D policy as a reference script. */
+export const depositReferenceUtxo: UTxO = {
+  input: DEPOSIT_REFERENCE,
+  output: {
+    address: lockAddress,
+    amount: ada(10_000_000n),
+    scriptRef: resolveScriptRef({ code: depositScript.code, version: "V3" }),
+    scriptHash: depositScript.hash,
+  },
+};
 
 /** The output that holds the title script as a reference script. */
 export const titleReferenceUtxo: UTxO = {
@@ -235,9 +248,19 @@ export type Scene = {
  * sponsor's outputs, and a build context whose sponsor has reserved those outputs.
  */
 export function scene(
-  options: { title?: UTxO; registry?: RegistryDatum | null; evaluator?: IEvaluator; extra?: UTxO[] } = {},
+  options: {
+    title?: UTxO;
+    registry?: RegistryDatum | null;
+    evaluator?: IEvaluator;
+    extra?: UTxO[];
+    /** The service's DEMO_MODE; left out as in a service that never set it. */
+    demoMode?: boolean;
+    /** Another fee sponsor key than the made-up one: a test key that can really sign. */
+    sponsorKeyHash?: string;
+  } = {},
 ): Scene {
-  const sponsorAddress = enterpriseKeyAddress(sponsorKey);
+  const sponsorKeyHash = options.sponsorKeyHash ?? sponsorKey;
+  const sponsorAddress = enterpriseKeyAddress(sponsorKeyHash);
   const sponsorUtxos = [
     adaUtxo(sponsorAddress, 50_000_000n, txId("f0", 1)),
     adaUtxo(sponsorAddress, 50_000_000n, txId("f0", 2)),
@@ -245,6 +268,7 @@ export function scene(
   const sponsorCollateral = adaUtxo(sponsorAddress, 5_000_000n, txId("f0", 9));
   const chain = new FakeChain([
     titleReferenceUtxo,
+    depositReferenceUtxo,
     ...(options.registry === null ? [] : [registryUtxo(options.registry)]),
     ...(options.title ? [options.title] : []),
     ...sponsorUtxos,
@@ -259,13 +283,48 @@ export function scene(
     slotConfig: PREPROD_SLOT_CONFIG,
     sponsor: {
       address: sponsorAddress,
-      keyHash: sponsorKey,
+      keyHash: sponsorKeyHash,
       utxos: sponsorUtxos,
       collateral: sponsorCollateral,
     },
     ...(options.evaluator ? { evaluator: options.evaluator } : {}),
+    ...(options.demoMode === undefined ? {} : { demoMode: options.demoMode }),
   };
   return { chain, ctx, sponsorUtxos, sponsorCollateral };
+}
+
+/**
+ * How long a test file's one-time set-up may take. The first transaction built in a process
+ * costs several times what later ones do: Mesh sets up its builder (about 0.2 s alone) and, on
+ * the first local evaluation, its script evaluator with the cost models (about 0.2 s more).
+ * Alone that is under half a second; on a machine busy with other builds it has passed the five
+ * seconds a single test gets. So each file that builds transactions pays it once here, in a
+ * `beforeAll` with this limit of its own, and no test carries it.
+ */
+export const SET_UP_LIMIT_MS = 60_000;
+
+/**
+ * Builds and evaluates a spend and a mint and throws them away: the one-time cost, paid up front
+ * for both kinds of script.
+ */
+export async function warmUpBuilders(): Promise<void> {
+  const warm = scene({
+    title: titleUtxo({
+      version: 1n,
+      carrier,
+      blCommitment: "b1".repeat(32),
+      docCommitment: "d0".repeat(32),
+      holder: strangerKey,
+      status: { kind: "Active" },
+    }),
+  });
+  await buildTransfer(warm.ctx, { titleId: TITLE_ID, newHolder: sponsorKey });
+  await buildIssue(scene().ctx, {
+    carrier,
+    holder: strangerKey,
+    blCommitment: "b1".repeat(32),
+    docCommitment: "d0".repeat(32),
+  });
 }
 
 /**
@@ -280,7 +339,11 @@ export function fixedEvaluator(
     seen,
     evaluateTx: (tx: string) => {
       seen.push(tx);
-      return Promise.resolve([{ index: 0, tag: "SPEND" as const, budget }]);
+      // One answer for the spend, and one for a mint in case the transaction has one (Surrender).
+      return Promise.resolve([
+        { index: 0, tag: "SPEND" as const, budget },
+        { index: 0, tag: "MINT" as const, budget: { mem: 100_000, steps: 30_000_000 } },
+      ]);
     },
   };
 }

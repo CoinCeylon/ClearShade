@@ -20,10 +20,12 @@ import {
   InvalidStateError,
   ScriptEvaluationError,
   type BuildContext,
+  type BuiltBase,
   type BuiltTx,
   type InvalidStateCode,
   type Purpose,
   type RequiredSigner,
+  type TitlePurpose,
   type Validity,
 } from "./types.js";
 
@@ -138,6 +140,11 @@ export type Plan = {
   selectFrom?: UTxO[];
   /** Adds the purpose's own parts: inputs, mint, outputs. */
   compose: (tx: MeshTxBuilder) => void;
+  /**
+   * Builds without evaluating any script: the redeemers keep the units the plan declared. Only the
+   * demo of a transfer that the node refuses builds this way (refused-transfer-demo.ts).
+   */
+  withoutEvaluation?: true;
 };
 
 /** Which redeemer an evaluator's message names: `Spend[0]`, `mint:0`. */
@@ -153,14 +160,15 @@ function failedRedeemer(message: string): { tag: string; index: number } | null 
  */
 export async function assemble(ctx: BuildContext, plan: Plan): Promise<{ unsignedTx: string; view: TxView }> {
   const { purpose, funding, validity } = plan;
-  if (ctx.network === "devnet" && !ctx.evaluator)
+  if (ctx.network === "devnet" && !ctx.evaluator && !plan.withoutEvaluation)
     throw new Error(
       "a devnet build needs ctx.evaluator: Mesh's own evaluator knows the slot clock of public networks only",
     );
   const tx = new MeshTxBuilder({
     fetcher: ctx.provider,
     ...(ctx.network === "preprod" ? { network: "preprod" as const } : {}),
-    ...(ctx.evaluator ? { evaluator: ctx.evaluator } : {}),
+    // `null` turns Mesh's evaluation off; left out, Mesh evaluates on this machine.
+    ...(plan.withoutEvaluation ? { evaluator: null } : ctx.evaluator ? { evaluator: ctx.evaluator } : {}),
   });
   for (const utxo of [...plan.known, ...funding.utxos, funding.collateral]) tx.inputForEvaluation(utxo);
   plan.compose(tx);
@@ -197,19 +205,30 @@ export type Expected = {
   purpose: Purpose;
   funding: Funding;
   validity: Validity;
+  /** The keys the body requires to sign. */
   signers: RequiredSigner[];
-  /** The title output the transaction spends; null for Issue. */
+  /** The title script's address: no output goes there but the title's. */
+  titleAddress: string;
+  /** The title output the transaction spends; null for Issue and for tUSD-D. */
   titleInput: { ref: OutputReference; address: string; lovelace: bigint } | null;
   /** Issue: the reserved output whose reference names the title. It must be spent. */
   seed?: OutputReference;
-  /** The title output the transaction makes. */
-  titleOutput: { address: string; unit: string; minLovelace: bigint; datumCbor: string };
-  /** What is minted, by unit: one title for Issue, nothing otherwise. */
+  /** A burn in place: the one output at the one-time address that it frees. It must be spent. */
+  burnInput?: OutputReference;
+  /**
+   * The title output the transaction makes. Null when it makes none: Surrender burns the title,
+   * and a tUSD-D transaction has no title; then no output at all may go to the title script.
+   */
+  titleOutput: { address: string; unit: string; minLovelace: bigint; datumCbor: string } | null;
+  /** What is minted or burned, by unit; nothing when empty. */
   mint: Record<string, bigint>;
   /** The reference inputs, in any order. */
   referenceInputs: OutputReference[];
-  /** Outputs to others than the payer, in the order they follow the title output. */
-  payments: { address: string; unit: string; quantity: bigint; datumCbor: string }[];
+  /**
+   * Outputs to others than the payer, in order, after the title output if there is one. A null
+   * `datumCbor` means the output must carry no datum.
+   */
+  payments: { address: string; unit: string; quantity: bigint; datumCbor: string | null }[];
 };
 
 /**
@@ -227,20 +246,26 @@ export type Expected = {
  *   - its validity range and required signers are the ones worked out; it carries no witness.
  */
 export function checkBuilt(view: TxView, expected: Expected): void {
-  const { purpose, funding, titleInput, titleOutput } = expected;
+  const { purpose, funding, titleInput, titleOutput, titleAddress, burnInput } = expected;
   const refuse = (message: string) => new BuiltTxCheckError(purpose, message);
   const show = (ref: OutputReference) => `${ref.txHash}#${ref.outputIndex}`;
 
   // Inputs.
   const reserved = funding.utxos.map(refOf);
   for (const input of view.inputs)
-    if (!(titleInput && sameRef(input, titleInput.ref)) && !reserved.some((ref) => sameRef(ref, input)))
+    if (
+      !(titleInput && sameRef(input, titleInput.ref)) &&
+      !(burnInput && sameRef(input, burnInput)) &&
+      !reserved.some((ref) => sameRef(ref, input))
+    )
       throw refuse(`it spends ${show(input)}, which is neither the title nor an output reserved for it`);
   if (titleInput && !view.inputs.some((input) => sameRef(input, titleInput.ref)))
     throw refuse("it does not spend the title");
   const { seed } = expected;
   if (seed && !view.inputs.some((input) => sameRef(input, seed)))
     throw refuse("it does not spend the seed the title is named after");
+  if (burnInput && !view.inputs.some((input) => sameRef(input, burnInput)))
+    throw refuse("it does not spend the output whose tUSD-D it burns");
   if (
     view.collateral.length !== 1 ||
     !view.collateral.every((ref) => sameRef(ref, refOf(funding.collateral)))
@@ -251,35 +276,43 @@ export function checkBuilt(view: TxView, expected: Expected): void {
   if (view.collateralReturn && view.collateralReturn.address !== funding.address)
     throw refuse("its collateral change does not go back to the payer");
 
-  // The title output.
-  const titleAddress = titleInput?.address ?? titleOutput.address;
-  if (titleOutput.address !== titleAddress)
-    throw refuse("the title would not go back to exactly the address it is spent from");
-  const [first, ...rest] = view.outputs;
-  if (!first || first.address !== titleAddress) throw refuse("its first output is not the title's");
+  // The title output, or none at all.
+  if (titleInput && titleInput.address !== titleAddress)
+    throw refuse("the title it spends is not at the title script's address");
+  let rest = view.outputs;
+  if (titleOutput) {
+    if (titleOutput.address !== titleAddress)
+      throw refuse("the title would not go back to exactly the address it is spent from");
+    const [first, ...others] = view.outputs;
+    if (!first || first.address !== titleAddress) throw refuse("its first output is not the title's");
+    rest = others;
+    const tokens = Object.entries(first.assets);
+    if (tokens.length !== 1 || tokens[0]?.[0] !== titleOutput.unit || tokens[0][1] !== 1n)
+      throw refuse("the title output does not hold exactly the title token beside its ADA");
+    if (first.lovelace < titleOutput.minLovelace)
+      throw refuse(
+        `the title output holds ${first.lovelace} lovelace, less than the ${titleOutput.minLovelace} it must keep`,
+      );
+    if (first.inlineDatum !== titleOutput.datumCbor)
+      throw refuse("the title output's inline datum is not the expected one");
+    if (first.hasReferenceScript) throw refuse("the title output carries a reference script");
+  }
   if (rest.some((out) => out.address === titleAddress))
-    throw refuse("more than one output goes to the title script");
-  const tokens = Object.entries(first.assets);
-  if (tokens.length !== 1 || tokens[0]?.[0] !== titleOutput.unit || tokens[0][1] !== 1n)
-    throw refuse("the title output does not hold exactly the title token beside its ADA");
-  if (first.lovelace < titleOutput.minLovelace)
     throw refuse(
-      `the title output holds ${first.lovelace} lovelace, less than the ${titleOutput.minLovelace} it must keep`,
+      titleOutput ? "more than one output goes to the title script" : "an output goes to the title script",
     );
-  if (first.inlineDatum !== titleOutput.datumCbor)
-    throw refuse("the title output's inline datum is not the expected one");
-  if (first.hasReferenceScript) throw refuse("the title output carries a reference script");
 
   // Payments, then the payer's change.
   const isPayment = (out: TxOutputView, payment: Expected["payments"][number]) =>
     out.address === payment.address &&
     Object.keys(out.assets).length === 1 &&
     out.assets[payment.unit] === payment.quantity &&
-    out.inlineDatum === payment.datumCbor;
+    out.inlineDatum === payment.datumCbor &&
+    !out.hasDatumHash;
   expected.payments.forEach((payment, index) => {
     const out = rest[index];
     if (!out || !isPayment(out, payment))
-      throw refuse(`output ${index + 1} is not the expected payment to ${payment.address}`);
+      throw refuse(`the payment to ${payment.address} is not the output it should be (payment ${index + 1})`);
   });
   for (const out of rest.slice(expected.payments.length))
     if (out.address !== funding.address)
@@ -309,26 +342,25 @@ export function checkBuilt(view: TxView, expected: Expected): void {
   )
     throw refuse("its required signers are not the expected ones");
   if (view.witnessCount !== 0) throw refuse("it already carries a witness");
+  if (!view.isValid) throw refuse("it is marked invalid, which would let the node take the collateral");
 }
 
-/** The result of a builder, from the built transaction and what was expected of it. */
-export function builtTx(
+/**
+ * Checks the built transaction against what was expected of it, and gives what every result
+ * carries. Nothing is returned for a transaction that fails the check.
+ */
+export function finish(
   unsignedTx: string,
   view: TxView,
   expected: Expected,
-  extra: { titleId: string; expectedTitleDatum: TitleDatum; requiredSigners: RequiredSigner[] },
-): BuiltTx {
+  requiredSigners: RequiredSigner[],
+): BuiltBase {
   checkBuilt(view, expected);
   return {
-    purpose: expected.purpose,
     unsignedTx,
     txHash: view.txHash,
-    requiredSigners: extra.requiredSigners,
+    requiredSigners,
     validity: expected.validity,
-    titleId: extra.titleId,
-    titleUnit: expected.titleOutput.unit,
-    titleInput: expected.titleInput?.ref ?? null,
-    expectedTitleDatum: extra.expectedTitleDatum,
     exUnits: view.redeemers.reduce(
       (sum, redeemer) => ({ mem: sum.mem + redeemer.exUnits.mem, steps: sum.steps + redeemer.exUnits.steps }),
       { mem: 0, steps: 0 },
@@ -337,31 +369,70 @@ export function builtTx(
   };
 }
 
+/** The result of a builder that acts on a title. */
+export function builtTx(
+  unsignedTx: string,
+  view: TxView,
+  expected: Expected & { purpose: TitlePurpose },
+  extra: {
+    titleId: string;
+    titleUnit: string;
+    expectedTitleDatum: TitleDatum | null;
+    requiredSigners: RequiredSigner[];
+  },
+): BuiltTx {
+  return {
+    ...finish(unsignedTx, view, expected, extra.requiredSigners),
+    purpose: expected.purpose,
+    titleId: extra.titleId,
+    titleUnit: extra.titleUnit,
+    titleInput: expected.titleInput?.ref ?? null,
+    expectedTitleDatum: extra.expectedTitleDatum,
+  };
+}
+
+/** The fee sponsor as the payer of a transaction. */
+export function sponsorFunding(ctx: BuildContext, purpose: Purpose): Funding {
+  return {
+    address: ctx.sponsor.address,
+    utxos: ctx.sponsor.utxos,
+    collateral: requireCollateral(purpose, ctx.sponsor.collateral, "the fee sponsor's"),
+  };
+}
+
+/** The signers of a sponsored transaction: those the validator checks, then the fee sponsor, last. */
+export const withSponsor = (ctx: BuildContext, signers: RequiredSigner[]): RequiredSigner[] => [
+  ...signers,
+  { keyHash: ctx.sponsor.keyHash, role: "feeSponsor" },
+];
+
 // --- The parts of a title spend -----------------------------------------------------------------
 
 /** The amount of a UTxO as Mesh takes it for an output. */
 const amountOf = (utxo: UTxO): Asset[] => utxo.output.amount;
 
 /**
- * Adds the spend of a title and its continuing output: the same address, the same token, the same
- * ADA, the new datum inline, and no reference script.
+ * Adds the spend of a title and, unless `nextDatum` is null, its continuing output: the same
+ * address, the same token, the same ADA, the new datum inline, and no reference script.
+ * `units` declares the redeemer's execution units for a build that evaluates nothing.
  */
 export function spendTitle(
   tx: MeshTxBuilder,
   ctx: BuildContext,
   title: TitleUtxo,
   redeemer: PlutusJson,
-  nextDatum: PlutusJson,
+  nextDatum: PlutusJson | null,
+  units?: { mem: number; steps: number },
 ): void {
   const { referenceScript, scriptSize, policyId } = ctx.deployment.title;
   tx.spendingPlutusScriptV3()
     .txIn(title.ref.txHash, title.ref.outputIndex, amountOf(title.utxo), title.utxo.output.address, 0)
     .txInInlineDatumPresent()
-    .txInRedeemerValue(redeemer, "JSON")
-    .spendingTxInReference(referenceScript.txHash, referenceScript.outputIndex, String(scriptSize), policyId)
-    // Exactly the input's address, and exactly its value: the ADA never goes down.
-    .txOut(title.utxo.output.address, amountOf(title.utxo))
-    .txOutInlineDatumValue(nextDatum, "JSON");
+    .txInRedeemerValue(redeemer, "JSON", units)
+    .spendingTxInReference(referenceScript.txHash, referenceScript.outputIndex, String(scriptSize), policyId);
+  if (nextDatum === null) return;
+  // Exactly the input's address, and exactly its value: the ADA never goes down.
+  tx.txOut(title.utxo.output.address, amountOf(title.utxo)).txOutInlineDatumValue(nextDatum, "JSON");
 }
 
 /** Adds the registry as a reference input: read by the script, not spent. */
@@ -371,10 +442,12 @@ export function referenceRegistry(tx: MeshTxBuilder, registry: RegistryUtxo): vo
 
 /** What `checkBuilt` expects of a spend that returns the title to its script. */
 export function expectedSpend(
+  ctx: BuildContext,
   title: TitleUtxo,
   datumCbor: string,
-): Pick<Expected, "titleInput" | "titleOutput" | "mint"> {
+): Pick<Expected, "titleAddress" | "titleInput" | "titleOutput" | "mint"> {
   return {
+    titleAddress: ctx.deployment.title.address,
     titleInput: { ref: title.ref, address: title.utxo.output.address, lovelace: title.lovelace },
     titleOutput: {
       address: title.utxo.output.address,

@@ -7,6 +7,7 @@ import { CompletedCheck } from "@clearshade/shared";
 import type { CheckerKey } from "./checker-key.js";
 import { buildReport, signReport } from "./report.js";
 import type { TitleFacts } from "./rules/index.js";
+import type { SanctionsList } from "./sanctions/match.js";
 import { CheckAlreadyCompleted, CheckNotFound, type CheckCompletedEvent, type CheckStore } from "./store.js";
 
 /** The check has no extraction to decide on (still queued or extracting, or it failed). */
@@ -23,6 +24,8 @@ export type CompleteCheckDeps = {
   key: CheckerKey;
   /** The clock. Read once per check. */
   now: () => Date;
+  /** The sanctions snapshot from configuration (`sanctionsListFromEnv`), or null when none is configured. */
+  sanctions: SanctionsList | null;
 };
 
 export function checkCompletedEvent(check: CompletedCheck): CheckCompletedEvent {
@@ -57,6 +60,7 @@ export async function completeCheck(
     extraction: record.extraction,
     title: input.title,
     now: deps.now(),
+    sanctions: deps.sanctions,
   });
   const signed = signReport(report, deps.key);
   const completed = CompletedCheck.parse({

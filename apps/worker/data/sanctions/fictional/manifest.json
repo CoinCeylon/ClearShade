@@ -1,0 +1,13 @@
+{
+  "schema": "clearshade.sanctions-manifest/v1",
+  "listsVersion": "2026-12-01",
+  "retrievedAt": "2026-12-01",
+  "fictional": true,
+  "snapshot": {
+    "file": "snapshot-2026-12-01.json",
+    "sha256": "f9f8f64acceb7df72776d72bfb3d4beb482411653442d0aeeba6f5b695e5ce13",
+    "entries": 8
+  },
+  "sources": [],
+  "termsOfUse": "Not applicable: every entry in this snapshot is made up for tests and the demo. It is not derived from the OFAC SDN list, the UN consolidated list or any other list, and names no real person, organisation or ship. A report screened against it states its lists version as fictional-2026-12-01."
+}

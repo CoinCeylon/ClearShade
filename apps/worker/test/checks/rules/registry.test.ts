@@ -10,17 +10,22 @@ import {
   type Rule,
   type RuleResult,
 } from "../../../src/checks/rules/index.js";
-import { consistent, PRESENTATION_DATE, TITLE } from "../fixtures.js";
+import { consistent, PRESENTATION_DATE, TITLE, SANCTIONS } from "../fixtures.js";
 
 const ctx = () =>
-  createRuleContext({ extraction: consistent(), presentationDate: PRESENTATION_DATE, title: TITLE });
-
-describe("the rule registry", () => {
-  it("is ruleset 2026.12", () => {
-    expect(RULESET_VERSION).toBe("2026.12");
+  createRuleContext({
+    extraction: consistent(),
+    presentationDate: PRESENTATION_DATE,
+    title: TITLE,
+    sanctions: SANCTIONS,
   });
 
-  it("holds R01 to R11, once each, in order", () => {
+describe("the rule registry", () => {
+  it("is ruleset 2026.12.1: R12 was added to 2026.12", () => {
+    expect(RULESET_VERSION).toBe("2026.12.1");
+  });
+
+  it("holds R01 to R12, once each, in order", () => {
     expect(RULES.map(([id]) => id)).toEqual([
       "R01",
       "R02",
@@ -33,6 +38,7 @@ describe("the rule registry", () => {
       "R09",
       "R10",
       "R11",
+      "R12",
     ]);
     expect(RULE_IDS).toEqual(RULES.map(([id]) => id));
   });
@@ -48,7 +54,12 @@ describe("the rule registry", () => {
   it("rules are pure: the same context gives the same results, and the input is not changed", () => {
     const extraction = consistent();
     const before = JSON.stringify(extraction);
-    const context = createRuleContext({ extraction, presentationDate: PRESENTATION_DATE, title: TITLE });
+    const context = createRuleContext({
+      extraction,
+      presentationDate: PRESENTATION_DATE,
+      title: TITLE,
+      sanctions: SANCTIONS,
+    });
     expect(runRules(context)).toEqual(runRules(context));
     expect(JSON.stringify(extraction)).toBe(before);
   });
@@ -64,7 +75,13 @@ describe("the rule context", () => {
       "",
     ])
       expect(
-        () => createRuleContext({ extraction: consistent(), presentationDate, title: TITLE }),
+        () =>
+          createRuleContext({
+            extraction: consistent(),
+            presentationDate,
+            title: TITLE,
+            sanctions: SANCTIONS,
+          }),
         presentationDate,
       ).toThrow(RangeError);
   });
@@ -76,7 +93,12 @@ describe("the rule context", () => {
       { ...TITLE, vessel: 7 as unknown as string },
     ])
       expect(() =>
-        createRuleContext({ extraction: consistent(), presentationDate: PRESENTATION_DATE, title }),
+        createRuleContext({
+          extraction: consistent(),
+          presentationDate: PRESENTATION_DATE,
+          title,
+          sanctions: SANCTIONS,
+        }),
       ).toThrow();
   });
 });

@@ -39,3 +39,9 @@ deployments/devnet.json
 # Playwright output (#62): reports and traces can hold what a page showed
 e2e/test-results/
 e2e/playwright-report/
+
+# local Midnight deployment (#12): written by `pnpm deploy:midnight --network undeployed`
+deployments/midnight-undeployed.json
+
+# financing_registry prover keys (#12): 67 MB, written again by `pnpm --filter @clearshade/financing-registry compact`
+contracts/midnight/managed/**/keys/*.prover

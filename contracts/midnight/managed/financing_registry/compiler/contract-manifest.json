@@ -1,0 +1,99 @@
+{
+  "manifest-version": "1",
+  "compiler-version": "0.37.0",
+  "compiler-commit": "60d8bf03033698ffcad47d905f861fcfae639859",
+  "language-version": "0.29.0",
+  "runtime-version": "0.22.0",
+  "compiler": {
+    "type": "directory",
+    "contract-info.json": {
+      "type": "file",
+      "size": 7053,
+      "hash": "17e2d7d622fc68e76d4be703404b62a01a08ca96c16ee06bf22b7986fbd63fae"
+    }
+  },
+  "contract": {
+    "type": "directory",
+    "index.d.ts": {
+      "type": "file",
+      "size": 5005,
+      "hash": "e6621ccdc798d77bcdb2c0caee138ac9a085489905ad34fa30eeecbe14f0bf3b"
+    },
+    "index.js": {
+      "type": "file",
+      "size": 88258,
+      "hash": "b9a362f3bb54e313676fc6722e1d42f677303a21f311aa83ea4b0dd3c86bc05b"
+    },
+    "index.js.map": {
+      "type": "file",
+      "size": 3596,
+      "hash": "b94d01ca4274b96c99552c44dab73ae3e059c2007a202b79c8d0838294455f89"
+    }
+  },
+  "zkir": {
+    "type": "directory",
+    "addMember.bzkir": {
+      "type": "file",
+      "size": 938,
+      "hash": "5ff0a3a433a37fdf9516ca3397f66260e3bcc8d9b3eab54875ae9d9caf0b5aea"
+    },
+    "addMember.zkir": {
+      "type": "file",
+      "size": 3600,
+      "hash": "416f22217cc926dc0900f8a9e812b44915101610a762e6957b82b4e51d85d7d6"
+    },
+    "registerClaim.bzkir": {
+      "type": "file",
+      "size": 4576,
+      "hash": "2c4f1f6a15b1a3599aeecd005e23ae23955ad21f7b6a387dcd305c1a0de45319"
+    },
+    "registerClaim.zkir": {
+      "type": "file",
+      "size": 15521,
+      "hash": "1e62314ec5a5d3176a56deec59ac965486e973d5adaef4d688fbd8271f173385"
+    },
+    "releaseClaim.bzkir": {
+      "type": "file",
+      "size": 794,
+      "hash": "8f52d362933e5b330587354c60f493d806836f2e9e779da25da72cf1b0656893"
+    },
+    "releaseClaim.zkir": {
+      "type": "file",
+      "size": 3137,
+      "hash": "815f40223547eab9461cb5c64fdf86f4c5c3a4d6caa2559f7623bb679d168f40"
+    }
+  },
+  "keys": {
+    "type": "directory",
+    "addMember.prover": {
+      "type": "file",
+      "size": 11277498,
+      "hash": "248727fac4a25742afe7ac55fe082df6ac7a84b6ea31232925c3447fb54acc28"
+    },
+    "addMember.verifier": {
+      "type": "file",
+      "size": 2121,
+      "hash": "5b10c4cf8bd4650f878cce64b77a36e36e9fe3e382d44eae44363f2ca7e42b60"
+    },
+    "registerClaim.prover": {
+      "type": "file",
+      "size": 45097712,
+      "hash": "8e4d6c3311a7b204835dd2af3ad32a6c61f16f897278cbe23137e42339e43650"
+    },
+    "registerClaim.verifier": {
+      "type": "file",
+      "size": 2121,
+      "hash": "325b0ab094691ed8de9317cb6e239765c23aa81e530994e7f1c8c8a5b6b1ae8a"
+    },
+    "releaseClaim.prover": {
+      "type": "file",
+      "size": 11277354,
+      "hash": "cbcb54d64503267b7dcca5c700189eaf250c081c726e21c3fe11804a1ef0a335"
+    },
+    "releaseClaim.verifier": {
+      "type": "file",
+      "size": 2121,
+      "hash": "aed2ac8bfc05b4b56ad5f47a33863f450d7419e8fee44d02394e1e90fe2daece"
+    }
+  }
+}

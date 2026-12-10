@@ -9,12 +9,24 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./simulator": {
+      "types": "./dist/test/simulator.d.ts",
+      "import": "./dist/test/simulator.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "compact": "compact compile +0.37.0 financing_registry.compact managed/financing_registry"
+  },
+  "dependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.22.0",
+    "@midnightntwrk/midnight-js-protocol": "6.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7"
   }
 }

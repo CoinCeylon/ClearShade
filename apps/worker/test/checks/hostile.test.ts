@@ -31,6 +31,7 @@ import {
   withField,
   withFields,
   type Field,
+  SANCTIONS,
 } from "./fixtures.js";
 
 const INSTRUCTIONS = [
@@ -78,7 +79,7 @@ const LONG = [
 ];
 
 const reportOf = (extraction: CheckExtraction) =>
-  buildReport({ titleId: TITLE_ID, extraction, title: TITLE, now: NOW });
+  buildReport({ titleId: TITLE_ID, extraction, title: TITLE, now: NOW, sanctions: SANCTIONS });
 
 /**
  * The report is valid, has a canonical form, and every detail is one bounded line of well-formed text.
@@ -101,6 +102,7 @@ function expectSoundReport(extraction: CheckExtraction, andSign = false): CheckR
     "R09",
     "R10",
     "R11",
+    "R12",
   ]);
   for (const rule of report.rules) {
     expect(["pass", "fail", "needs_review"]).toContain(rule.result);
@@ -136,8 +138,6 @@ const UNREAD: [DocumentType, string][] = [
   ["packing_list", "date"],
   ["packing_list", "goodsDescription"],
   ["packing_list", "netWeightKg"],
-  ["bill_of_lading", "carrierName"],
-  ["bill_of_lading", "shipper"],
   ["bill_of_lading", "goodsDescription"],
   ["lc_terms", "lcNumber"],
 ];
@@ -223,17 +223,23 @@ describe("instruction-like text", () => {
 });
 
 describe("odd Unicode", () => {
-  it.each(ODD_UNICODE)("in any field, grounded or not, still gives a sound report: %j", (text) => {
-    const base = consistent();
-    for (const [type, name] of ALL_FIELDS) {
-      expectSoundReport(withField(base, type, name, g(text)));
-      expectSoundReport(withField(base, type, name, ungrounded(text)));
-    }
-    expectSoundReport(withField(base, "bill_of_lading", "clauses", [g(text), ungrounded(text)]), true);
-    // In every field at once, the report still signs and verifies.
-    expectSoundReport(everywhere(g, text), true);
-    expectSoundReport(everywhere(ungrounded, text), true);
-  });
+  it.each(ODD_UNICODE)(
+    "in any field, grounded or not, still gives a sound report: %j",
+    (text) => {
+      const base = consistent();
+      for (const [type, name] of ALL_FIELDS) {
+        expectSoundReport(withField(base, type, name, g(text)));
+        expectSoundReport(withField(base, type, name, ungrounded(text)));
+      }
+      expectSoundReport(withField(base, "bill_of_lading", "clauses", [g(text), ungrounded(text)]), true);
+      // In every field at once, the report still signs and verifies.
+      expectSoundReport(everywhere(g, text), true);
+      expectSoundReport(everywhere(ungrounded, text), true);
+      // Over a hundred reports for each text. The longest text is 36,000 characters once its ligatures are
+      // written out, and R12 reads it as a name in up to nine fields: about a second here, over five on CI.
+    },
+    60_000,
+  );
 
   it("a value that is not well-formed text is never used, and is reported as not grounded", () => {
     const extraction = withField(consistent(), "invoice", "seller", g("Demo Tea Exporters (Pvt) Ltd\uD800"));
@@ -353,6 +359,7 @@ describe("dates at the UTC day boundary", () => {
       extraction: consistent(),
       title: TITLE,
       now: new Date(instant),
+      sanctions: SANCTIONS,
     });
     return {
       r06: report.rules.find((rule) => rule.id === "R06"),
@@ -395,6 +402,7 @@ describe("dates at the UTC day boundary", () => {
         extraction: withField(consistent(), "lc_terms", "expiryDate", g("2026-12-12")),
         title: TITLE,
         now: new Date(instant),
+        sanctions: SANCTIONS,
       }).rules.find((rule) => rule.id === "R06")?.result;
     expect(expiring("2026-12-12T23:59:59.999Z")).toBe("pass");
     expect(expiring("2026-12-13T00:00:00.000Z")).toBe("fail");
@@ -407,6 +415,7 @@ describe("dates at the UTC day boundary", () => {
         extraction: withField(consistent(), "bill_of_lading", "shippedOnBoardDate", g(value)),
         title: TITLE,
         now: NOW,
+        sanctions: SANCTIONS,
       });
       expect(report.rules.find((rule) => rule.id === "R05")?.result, value).toBe("needs_review");
       expect(report.rules.find((rule) => rule.id === "R06")?.result, value).toBe("needs_review");

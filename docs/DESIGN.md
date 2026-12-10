@@ -919,6 +919,7 @@ Checked against the npm registry, GitHub releases and Docker Hub on 9 December 2
 | UI tests | `@testing-library/react` 16.3.3; `@testing-library/user-event` 14.6.14; `@testing-library/jest-dom` 8.0.0; `jsdom` 31.0.1; `axe-core` 4.14.1 | axe-core is called directly; no jest-axe wrapper |
 | Bank console build | `vite` 8.4.2; `@vitejs/plugin-react` 6.3.1; `@tailwindcss/vite` 4.3.5; `react-router` 8.5.3; `get-nonce` 1.0.1 | A static app with no server of its own (#36). React Router 8 needs Node 22.22 or later. `get-nonce` hands the page's CSP nonce to the Radix code that adds a `<style>` when a dialog opens |
 | Bank node HTTP | `fastify` 5.12.8; `@fastify/static` 11.0.0; `@fastify/helmet` 13.2.1 | The console host in `apps/bank-node/src/console-host.ts` (#36); the node's own server (#30) uses the same Fastify |
+| End-to-end tests | `@playwright/test` 1.65.2 | Only in the `e2e` package (#62). Run by hand with `pnpm e2e:smoke`, never on a push. Its browsers are installed separately with `pnpm --filter @clearshade/e2e exec playwright install chromium` |
 
 ---
 

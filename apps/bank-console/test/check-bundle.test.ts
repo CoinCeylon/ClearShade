@@ -23,6 +23,12 @@ describe("check-bundle", () => {
     expect(NONCE_PLACEHOLDER).toBe(CSP_NONCE_PLACEHOLDER);
   });
 
+  it("reports the test wallet once for a file that holds both of its names", () => {
+    expect(problemsIn("assets/index.js", "cardano.e2etest;window.__e2eCip30")).toEqual([
+      "the end-to-end test wallet",
+    ]);
+  });
+
   it("accepts a page and code that reach only their own node", () => {
     expect(problemsIn("index.html", PAGE)).toEqual([]);
     expect(
@@ -75,6 +81,24 @@ describe("check-bundle", () => {
     ["an inline handler", "index.html", PAGE.replace("<body>", '<body onload="x()">'), /event handler/],
     ["a style attribute", "index.html", PAGE.replace("<body>", '<body style="margin:0">'), /style attribute/],
     ["a page with no nonce to replace", "index.html", PAGE.replace(CSP_NONCE_PLACEHOLDER, ""), /no nonce/],
+    [
+      "the test wallet's name",
+      "assets/index.js",
+      "window.cardano.e2etest.enable()",
+      /end-to-end test wallet/,
+    ],
+    [
+      "the test wallet's bridge",
+      "assets/index.js",
+      'window["__e2eCip30"]("signTx",[])',
+      /end-to-end test wallet/,
+    ],
+    [
+      "the test wallet in the page",
+      "index.html",
+      PAGE.replace("</body>", "<!-- e2etest --></body>"),
+      /end-to-end test wallet/,
+    ],
   ])("finds %s", (_, name, text, what) => {
     expect(problemsIn(name, text).join("; ")).toMatch(what);
   });

@@ -4,6 +4,6 @@ import { defineConfig } from "vitest/config";
 // Turbo still runs `test` per package.
 export default defineConfig({
   test: {
-    projects: ["apps/*", "packages/*", "simulators/*", "contracts/midnight", "scripts"],
+    projects: ["apps/*", "packages/*", "simulators/*", "contracts/midnight", "scripts", "e2e"],
   },
 });

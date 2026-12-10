@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { findLeaks, parseEnvFile, secretsIn } from "@/scripts/check-bundle.mjs";
+import {
+  findLeaks,
+  findTestWallet,
+  parseEnvFile,
+  secretsIn,
+  TEST_WALLET_MARKERS,
+} from "@/scripts/check-bundle.mjs";
 
 /*
  * scripts/check-bundle.mjs runs after every `next build` and refuses a client bundle that holds a
@@ -41,6 +47,40 @@ describe("findLeaks", () => {
     const leaks = findLeaks(bundle, [{ name: "SESSION_SECRET", value: SESSION_SECRET }]);
     expect(leaks).toEqual([{ file: join("chunks", "page.js"), what: "the value of SESSION_SECRET" }]);
     expect(JSON.stringify(leaks)).not.toContain(SESSION_SECRET);
+  });
+});
+
+describe("findTestWallet", () => {
+  it("passes a build that does not know the test wallet", () => {
+    writeFileSync(join(bundle, "chunks", "wallet.js"), "Object.keys(window.cardano).map(enable)");
+    expect(findTestWallet(bundle)).toEqual([]);
+  });
+
+  it.each(TEST_WALLET_MARKERS)("finds %s, in any file of the build, and names the file", (marker) => {
+    mkdirSync(join(bundle, "app", "importer"), { recursive: true });
+    writeFileSync(join(bundle, "app", "importer", "page.js"), `const w=window.cardano["${marker}"];`);
+    expect(findTestWallet(bundle)).toEqual([
+      { file: join("app", "importer", "page.js"), what: "the end-to-end test wallet" },
+    ]);
+  });
+
+  it("looks for the wallet's name and for the function its page side calls", () => {
+    expect(TEST_WALLET_MARKERS).toEqual(["e2etest", "__e2eCip30"]);
+  });
+
+  it.each(["importer.html", "importer.rsc", "manifest.json", "no-extension"])(
+    "reads every kind of file: %s",
+    (name) => {
+      writeFileSync(join(bundle, name), "e2etest");
+      expect(findTestWallet(bundle)).toEqual([{ file: name, what: "the end-to-end test wallet" }]);
+    },
+  );
+
+  it("names a file once when it holds both", () => {
+    writeFileSync(join(bundle, "chunks", "both.js"), "cardano.e2etest;window.__e2eCip30");
+    expect(findTestWallet(bundle)).toEqual([
+      { file: join("chunks", "both.js"), what: "the end-to-end test wallet" },
+    ]);
   });
 });
 

@@ -4,3 +4,4 @@ packages:
   - simulators/*
   - contracts/midnight
   - scripts
+  - e2e

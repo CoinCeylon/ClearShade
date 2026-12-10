@@ -7,6 +7,9 @@
  *   - the value of any secret-looking variable in the repository's .env or in the environment
  *     (a name with KEY, SECRET, TOKEN, PASSWORD, SEED or MNEMONIC that is not NEXT_PUBLIC_*).
  *
+ * It also reads .next/server, and fails if the end-to-end test wallet (#62) is in either: that
+ * wallet is for tests only, and no build of the app may know it.
+ *
  * It runs after `next build`. It prints file names and variable names only, never a value.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -17,6 +20,13 @@ const BLOCKFROST_PROJECT_ID = /\b(?:mainnet|preprod|preview)[A-Za-z0-9]{32}\b/;
 const SECRET_NAME = /KEY|SECRET|TOKEN|PASSWORD|SEED|MNEMONIC/;
 /** Shorter values are too likely to appear in code by chance to mean anything. */
 const MIN_SECRET_LENGTH = 16;
+
+/**
+ * The two names the end-to-end test wallet goes by: the wallet's name under `window.cardano` and
+ * the function its page side calls. The same text as SHIM_WALLET_ID and SHIM_BRIDGE in
+ * e2e/fixtures/wallet-shim.ts; a test there holds them equal.
+ */
+export const TEST_WALLET_MARKERS = ["e2etest", "__e2eCip30"];
 
 /**
  * The secret-looking values among some variables: everything public or too short is left out.
@@ -81,6 +91,20 @@ export function findLeaks(directory, secrets) {
   return leaks;
 }
 
+/**
+ * The files of a build that hold the end-to-end test wallet.
+ * @param {string} directory
+ * @returns {{ file: string; what: string }[]}
+ */
+export function findTestWallet(directory) {
+  return filesUnder(directory).flatMap((path) => {
+    const text = readFileSync(path, "latin1");
+    return TEST_WALLET_MARKERS.some((marker) => text.includes(marker))
+      ? [{ file: relative(directory, path), what: "the end-to-end test wallet" }]
+      : [];
+  });
+}
+
 function main() {
   const here = dirname(fileURLToPath(import.meta.url));
   const bundle = resolve(here, "../.next/static");
@@ -91,14 +115,25 @@ function main() {
   const envFile = resolve(here, "../../../.env");
   const fromFile = existsSync(envFile) ? parseEnvFile(readFileSync(envFile, "utf8")) : {};
   const leaks = findLeaks(bundle, secretsIn({ ...process.env, ...fromFile }));
-  if (leaks.length === 0) {
+  const server = resolve(here, "../.next/server");
+  const testWallet = [bundle, ...(existsSync(server) ? [server] : [])].flatMap((directory) =>
+    findTestWallet(directory).map(({ file, what }) => ({
+      file: join(relative(resolve(here, ".."), directory), file),
+      what,
+    })),
+  );
+  if (leaks.length === 0 && testWallet.length === 0) {
     process.stdout.write(
-      "check-bundle: no Blockfrost project ID and no secret value in the client bundle.\n",
+      "check-bundle: no Blockfrost project ID and no secret value in the client bundle, and no test wallet in the build.\n",
     );
     return;
   }
-  for (const leak of leaks) process.stderr.write(`check-bundle: ${leak.file} contains ${leak.what}\n`);
-  process.stderr.write("check-bundle: a secret reached the browser bundle. The build is refused.\n");
+  for (const found of [...leaks, ...testWallet])
+    process.stderr.write(`check-bundle: ${found.file} contains ${found.what}\n`);
+  if (leaks.length > 0)
+    process.stderr.write("check-bundle: a secret reached the browser bundle. The build is refused.\n");
+  if (testWallet.length > 0)
+    process.stderr.write("check-bundle: the test wallet is for tests only. The build is refused.\n");
   process.exit(1);
 }
 

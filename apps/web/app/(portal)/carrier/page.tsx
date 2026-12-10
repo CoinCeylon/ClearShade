@@ -1,5 +1,6 @@
-import { SectionPlaceholder } from "../section-placeholder";
+import { redirect } from "next/navigation";
 
+/** The carrier portal opens on its titles. */
 export default function CarrierPage() {
-  return <SectionPlaceholder role="carrier" />;
+  redirect("/carrier/titles");
 }

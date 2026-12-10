@@ -8,7 +8,12 @@
 export const ROLES = ["carrier", "exporter", "importer", "admin"] as const;
 export type Role = (typeof ROLES)[number];
 
-export type NavItem = { label: string; href: string };
+export type NavItem = {
+  label: string;
+  href: string;
+  /** Other paths whose pages belong under this item: a sale's own pages live at /exporter/listings. */
+  also?: string[];
+};
 
 export type Portal = {
   /** Shown in the header beside the organisation name. */
@@ -20,10 +25,10 @@ export type Portal = {
 export const PORTALS: Record<Role, Portal> = {
   carrier: {
     title: "Carrier",
-    home: "/carrier",
+    home: "/carrier/titles",
     items: [
-      { label: "Titles", href: "/carrier" },
-      { label: "Issue title", href: "/carrier/issue" },
+      { label: "Titles", href: "/carrier/titles" },
+      { label: "Issue title", href: "/carrier/titles/new" },
       { label: "Surrender requests", href: "/carrier/surrenders" },
       { label: "API keys", href: "/carrier/api-keys" },
     ],
@@ -35,7 +40,7 @@ export const PORTALS: Record<Role, Portal> = {
       { label: "Dashboard", href: "/exporter" },
       { label: "Titles", href: "/exporter/titles" },
       { label: "Financing", href: "/exporter/financing" },
-      { label: "Sales", href: "/exporter/sales" },
+      { label: "Sales", href: "/exporter/sales", also: ["/exporter/listings"] },
     ],
   },
   importer: {
@@ -81,11 +86,12 @@ export function canOpen(role: Role, pathname: string): boolean {
   return roleForPath(pathname) === role;
 }
 
-/** The menu item to mark as the current page: the longest item path that the URL starts with. */
+/** The menu item to mark as the current page: the one with the longest path that the URL starts with. */
 export function currentItem(role: Role, pathname: string): NavItem | undefined {
+  const under = (path: string) => pathname === path || pathname.startsWith(`${path}/`);
   return navFor(role)
-    .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
-    .sort((a, b) => b.href.length - a.href.length)[0];
+    .flatMap((item) => [item.href, ...(item.also ?? [])].filter(under).map((path) => ({ item, path })))
+    .sort((a, b) => b.path.length - a.path.length)[0]?.item;
 }
 
 /**

@@ -203,7 +203,9 @@ export function Skeleton({ className, ...props }: ComponentProps<"div">) {
 
 export function Table({ className, ...props }: ComponentProps<"table">) {
   return (
-    <div className="panel overflow-x-auto">
+    // `relative`, so text for screen readers inside a cell stays inside the scrolling area and
+    // cannot widen the page.
+    <div className="panel relative overflow-x-auto">
       <table
         className={cn("type-figures w-full border-collapse text-left text-[0.9375rem]", className)}
         {...props}

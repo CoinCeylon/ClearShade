@@ -52,15 +52,103 @@ describe("the chain relay", () => {
     expect(sent[0]?.init.method).toBe("GET");
   });
 
-  it.each(["address_info", "tx_info", "submittx", "tip/../submittx", "", "TIP", "https://evil.example/tip"])(
-    "answers 404 for %j and asks Koios nothing",
-    async (endpoint) => {
-      const { relay, sent } = relayWith();
-      const response = await relay.handle(get(), endpoint);
-      expect(response.status).toBe(404);
-      expect(sent).toHaveLength(0);
-    },
-  );
+  it.each([
+    "address_info",
+    "submittx",
+    "tip/../submittx",
+    "",
+    "TIP",
+    "https://evil.example/tip",
+    "constructor",
+    "__proto__",
+  ])("answers 404 for %j and asks Koios nothing", async (endpoint) => {
+    const { relay, sent } = relayWith();
+    const response = await relay.handle(get(), endpoint);
+    expect(response.status).toBe(404);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("forwards a token's transactions, asking for its whole history", async () => {
+    const { relay, sent } = relayWith();
+    const url = `${SITE}/asset_txs?_asset_policy=${f.TITLE_POLICY.toUpperCase()}&_asset_name=${f.TITLE_ID}`;
+    const response = await relay.handle(new Request(url), "asset_txs");
+    expect(response.status).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.url).toBe(
+      `${UPSTREAM}/asset_txs?_asset_policy=${f.TITLE_POLICY}&_asset_name=${f.TITLE_ID}&_history=true`,
+    );
+    expect(sent[0]?.init.method).toBe("GET");
+    expect(sent[0]?.init.body).toBeUndefined();
+  });
+
+  it.each([
+    ["no token", ""],
+    ["no asset name", `?_asset_policy=${f.TITLE_POLICY}`],
+    ["a policy ID that is not hex", `?_asset_policy=${"zz".repeat(28)}&_asset_name=${f.TITLE_ID}`],
+    ["an asset name that is too long", `?_asset_policy=${f.TITLE_POLICY}&_asset_name=${"ab".repeat(33)}`],
+    ["an extra filter", `?_asset_policy=${f.TITLE_POLICY}&_asset_name=${f.TITLE_ID}&limit=100000`],
+    [
+      "a second policy ID",
+      `?_asset_policy=${f.TITLE_POLICY}&_asset_policy=${f.REGISTRY_POLICY}&_asset_name=${f.TITLE_ID}`,
+    ],
+    ["an injected parameter", `?_asset_policy=${f.TITLE_POLICY}%26select%3D*&_asset_name=${f.TITLE_ID}`],
+  ])("refuses an asset_txs query with %s and asks Koios nothing", async (_name, query) => {
+    const { relay, sent } = relayWith();
+    const response = await relay.handle(new Request(`${SITE}/asset_txs${query}`), "asset_txs");
+    expect(response.status).toBe(400);
+    expect(sent).toHaveLength(0);
+  });
+
+  const txInfo = (body: unknown) =>
+    new Request(`${SITE}/tx_info`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+
+  it("forwards tx_info for the transactions asked about, choosing itself what is read of each", async () => {
+    const { relay, sent } = relayWith();
+    const hashes = [f.txHashOf(2).toUpperCase(), f.txHashOf(1), f.txHashOf(2)];
+    const response = await relay.handle(txInfo({ _tx_hashes: hashes }), "tx_info");
+    expect(response.status).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.url).toBe(
+      `${UPSTREAM}/tx_info?select=tx_hash,block_height,tx_timestamp,tx_block_index,inputs,outputs,assets_minted`,
+    );
+    expect(sent[0]?.init.method).toBe("POST");
+    // One spelling, one order, each hash once: equal questions share one cached answer.
+    expect(JSON.parse(sent[0]?.init.body as string)).toEqual({
+      _tx_hashes: [f.txHashOf(1), f.txHashOf(2)],
+      _inputs: true,
+      _assets: true,
+      _scripts: true,
+    });
+  });
+
+  it.each<[string, unknown]>([
+    ["no hashes", { _tx_hashes: [] }],
+    ["more than ten hashes", { _tx_hashes: Array.from({ length: 11 }, (_, n) => f.txHashOf(n + 1)) }],
+    ["a hash that is not 64 hex characters", { _tx_hashes: ["abc"] }],
+    ["a flag of the caller's choosing", { _tx_hashes: [f.txHashOf(1)], _bytecode: true }],
+    ["no list at all", { hashes: [f.txHashOf(1)] }],
+  ])("refuses a tx_info body with %s and asks Koios nothing", async (_name, body) => {
+    const { relay, sent } = relayWith();
+    const response = await relay.handle(txInfo(body), "tx_info");
+    expect(response.status).toBe(400);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("allows GET on tip and asset_txs, and POST on asset_utxos and tx_info, only", async () => {
+    const { relay, sent } = relayWith();
+    const wrongTxs = await relay.handle(
+      new Request(`${SITE}/asset_txs`, { method: "POST", body: "{}" }),
+      "asset_txs",
+    );
+    const wrongInfo = await relay.handle(new Request(`${SITE}/tx_info`), "tx_info");
+    expect([wrongTxs.status, wrongTxs.headers.get("allow")]).toEqual([405, "GET"]);
+    expect([wrongInfo.status, wrongInfo.headers.get("allow")]).toEqual([405, "POST"]);
+    expect(sent).toHaveLength(0);
+  });
 
   it("allows GET on tip and POST on asset_utxos only", async () => {
     const { relay, sent } = relayWith();

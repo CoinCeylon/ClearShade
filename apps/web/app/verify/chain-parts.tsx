@@ -1,8 +1,8 @@
 "use client";
 
 import { Button, cn, ErrorState } from "@clearshade/ui";
-import type { ReactNode } from "react";
 
+import { Hex } from "@/components/facts";
 import { ChainError } from "@/lib/chain/koios";
 import type { ChainSource } from "@/lib/chain/read";
 
@@ -27,29 +27,6 @@ export function ChainSourceNote({ source, className }: { source: ChainSource; cl
       ClearShade&rsquo;s read-only proxy.
     </p>
   );
-}
-
-/** A key hash, policy ID or other long hexadecimal value: wraps anywhere, selected whole on click. */
-export function Hex({ children, className }: { children: string; className?: string }) {
-  return (
-    <code className={cn("type-figures text-[0.875rem] break-all text-ink select-all", className)}>
-      {children}
-    </code>
-  );
-}
-
-/** One fact on a card: what it is on the left, the value and any note on the right. */
-export function Fact({ term, children }: { term: string; children: ReactNode }) {
-  return (
-    <div className="grid gap-1.5 border-t border-line/70 py-4 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-6">
-      <dt className="text-sm font-medium text-muted">{term}</dt>
-      <dd className="grid min-w-0 justify-items-start gap-1.5">{children}</dd>
-    </div>
-  );
-}
-
-export function Note({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-muted">{children}</p>;
 }
 
 /** Everything that was decoded, for anyone who wants to check the summary against the datum. */
@@ -79,17 +56,33 @@ export function RefreshButton({ busy, onRefresh }: { busy: boolean; onRefresh: (
   );
 }
 
+/** Why a chain read failed, in words. */
+export function chainFailureMessage(error: unknown): string {
+  const reason = error instanceof ChainError ? error.reason : "unreachable";
+  return reason === "rate-limited"
+    ? "Too many chain requests just now. Wait a minute, then try again."
+    : reason === "bad-response"
+      ? "Cardano answered, but the answer could not be read. Try again in a moment."
+      : "Could not reach Cardano. Try again in a moment.";
+}
+
 /** A chain read that failed. Nothing is shown from the platform instead: there is no fallback. */
 export function ChainReadFailed({ error, onRetry }: { error: unknown; onRetry: () => void }) {
-  const reason = error instanceof ChainError ? error.reason : "unreachable";
-  const message =
-    reason === "rate-limited"
-      ? "Too many chain requests just now. Wait a minute, then try again."
-      : reason === "bad-response"
-        ? "Cardano answered, but the answer could not be read. Try again in a moment."
-        : "Could not reach Cardano. Try again in a moment.";
-  return <ErrorState title="The chain could not be read" message={message} onRetry={onRetry} />;
+  return (
+    <ErrorState title="The chain could not be read" message={chainFailureMessage(error)} onRetry={onRetry} />
+  );
 }
+
+/** A date and time as the chain records it, in UTC so every reader sees the same words. */
+const dateTime = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "UTC",
+});
+export const when = (milliseconds: number) => `${dateTime.format(milliseconds)} UTC`;
+
+export { ExplorerLink } from "@/components/explorer-link";
+export { Fact, Hex, Note } from "@/components/facts";
 
 /** Retry once, and only when the chain was unreachable: a limit or a bad answer will not improve. */
 export function retryChainRead(failureCount: number, error: unknown): boolean {

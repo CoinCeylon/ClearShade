@@ -24,3 +24,11 @@ export function PageMasthead({ title, children }: { title: string; children?: Re
     </div>
   );
 }
+
+/**
+ * The column a portal page lays its sections in. The single column may shrink below its content's
+ * natural width, so a wide table scrolls inside its own panel and never widens the page.
+ */
+export function PortalPage({ children }: { children: ReactNode }) {
+  return <div className="grid grid-cols-[minmax(0,1fr)] gap-6">{children}</div>;
+}

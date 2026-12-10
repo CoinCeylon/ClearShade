@@ -15,9 +15,9 @@ function directive(csp: string, name: string): string[] {
   return found.slice(1);
 }
 
-function run(nodeEnv: "production" | "development") {
+function run(nodeEnv: "production" | "development", path = "/sign-in") {
   vi.stubEnv("NODE_ENV", nodeEnv);
-  const response = proxy(new NextRequest("http://localhost:3000/sign-in"));
+  const response = proxy(new NextRequest(`http://localhost:3000${path}`));
   const csp = response.headers.get("content-security-policy") ?? "";
   return { response, csp };
 }
@@ -73,6 +73,79 @@ describe("security headers from proxy.ts", () => {
     const permissions = response.headers.get("permissions-policy") ?? "";
     for (const feature of ["camera=()", "microphone=()", "geolocation=()"])
       expect(permissions).toContain(feature);
+  });
+});
+
+describe("WebAssembly, for the wallet library", () => {
+  // Mesh compiles WebAssembly when it loads. Only the importer's pages load it (issue #47).
+  it.each(["/importer", "/importer/offers", "/importer/titles/abc", "/importer?x=1"])(
+    "%s may compile WebAssembly, and still may not eval",
+    (path) => {
+      const scripts = directive(run("production", path).csp, "script-src");
+      expect(scripts).toContain("'wasm-unsafe-eval'");
+      expect(scripts).not.toContain("'unsafe-eval'");
+      expect(scripts).not.toContain("'unsafe-inline'");
+      // Nothing else is added for these pages.
+      expect(scripts.filter((source) => !source.startsWith("'nonce-"))).toEqual([
+        "'self'",
+        "'strict-dynamic'",
+        "'wasm-unsafe-eval'",
+      ]);
+    },
+  );
+
+  it.each([
+    "/",
+    "/sign-in",
+    "/sign-in?next=/importer",
+    "/exporter",
+    "/carrier/issue",
+    "/verify",
+    "/importerx",
+    "/importers/offers",
+    "/x/importer",
+    "/mock-api/v1/me/wallet",
+    "/api/chain/tip",
+  ])("%s may not compile WebAssembly", (path) => {
+    expect(run("production", path).csp).not.toContain("wasm");
+  });
+
+  it("the rest of the policy is the same on the importer's pages", () => {
+    const rest = (path: string) =>
+      run("production", path)
+        .csp.split(";")
+        .map((part) => part.trim().replace(/'nonce-[^']+'/, "'nonce'"))
+        .filter((part) => !part.startsWith("script-src"));
+    expect(rest("/importer")).toEqual(rest("/sign-in"));
+  });
+
+  it("buildCsp adds it only when asked", () => {
+    const input = { nonce: "abc", development: false, connect: [] };
+    expect(buildCsp(input)).not.toContain("wasm");
+    expect(buildCsp({ ...input, wasm: false })).not.toContain("wasm");
+    expect(directive(buildCsp({ ...input, wasm: true }), "script-src")).toEqual([
+      "'self'",
+      "'nonce-abc'",
+      "'strict-dynamic'",
+      "'wasm-unsafe-eval'",
+    ]);
+  });
+});
+
+describe("the verify page's referrer", () => {
+  // A bill's QR link carries the document salt in its query; explorers linked from the page must not see it.
+  it.each(["/verify", `/verify?t=${"71".repeat(32)}&s=${"40".repeat(32)}`, `/verify/${"71".repeat(32)}`])(
+    "sends no referrer from %s",
+    (path) => {
+      expect(run("production", path).response.headers.get("referrer-policy")).toBe("no-referrer");
+    },
+  );
+
+  it("leaves other pages on the site-wide policy", () => {
+    for (const path of ["/", "/sign-in", "/verifying", "/exporter/titles"])
+      expect(run("production", path).response.headers.get("referrer-policy")).toBe(
+        "strict-origin-when-cross-origin",
+      );
   });
 });
 

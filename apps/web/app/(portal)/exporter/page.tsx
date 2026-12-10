@@ -1,5 +1,7 @@
-import { SectionPlaceholder } from "../section-placeholder";
+import { ExporterDashboard } from "./dashboard";
+
+export const metadata = { title: "Dashboard" };
 
 export default function ExporterPage() {
-  return <SectionPlaceholder role="exporter" />;
+  return <ExporterDashboard />;
 }

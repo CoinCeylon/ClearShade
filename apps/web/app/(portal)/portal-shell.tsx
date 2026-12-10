@@ -93,14 +93,14 @@ function Frame({ session, children }: { session: Session; children: ReactNode })
     <div className="flex min-h-dvh flex-col">
       <a
         href="#main"
-        className="sr-only z-50 rounded-full bg-accent px-5 py-2 font-medium text-accent-ink focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+        className="sr-only z-50 rounded-full bg-accent px-5 py-2 font-medium text-accent-ink focus:not-sr-only focus:fixed focus:top-3 focus:left-3 print:hidden"
       >
         Skip to main content
       </a>
 
       {session.demoMode ? <DemoBar session={session} /> : null}
 
-      <header className="sticky top-0 z-30 border-b border-line bg-canvas/90 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-line bg-canvas/90 backdrop-blur-md print:hidden">
         <div className="mx-auto flex h-16 w-full max-w-[90rem] items-center gap-4 px-4 sm:px-8">
           <Link href={homeFor(session.role)} className="rounded-control" aria-label="ClearShade, home">
             <Wordmark />
@@ -113,8 +113,8 @@ function Frame({ session, children }: { session: Session; children: ReactNode })
         </div>
       </header>
 
-      <div className="mx-auto grid w-full max-w-[90rem] flex-1 gap-x-8 px-4 sm:px-8 md:grid-cols-[13.5rem_minmax(0,1fr)]">
-        <nav aria-label={`${portal.title} menu`} className="min-w-0 py-4 md:py-8">
+      <div className="mx-auto grid w-full max-w-[90rem] flex-1 gap-x-8 px-4 sm:px-8 md:grid-cols-[13.5rem_minmax(0,1fr)] print:block">
+        <nav aria-label={`${portal.title} menu`} className="min-w-0 py-4 md:py-8 print:hidden">
           <ul className="flex gap-1 overflow-x-auto md:sticky md:top-24 md:grid md:overflow-visible">
             {navFor(session.role).map((item) => {
               const active = item.href === current?.href;

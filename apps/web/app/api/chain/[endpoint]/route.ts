@@ -1,8 +1,9 @@
 import { createRelay, upstreamBase } from "@/lib/chain/relay";
 
 /*
- * /api/chain/tip (GET) and /api/chain/asset_utxos (POST): the read-only relay to Koios that the
- * public verify page reads through. The rules it keeps are in lib/chain/relay.ts.
+ * /api/chain/tip and /api/chain/asset_txs (GET), /api/chain/asset_utxos and /api/chain/tx_info
+ * (POST): the read-only relay to Koios that the public verify page reads through. The rules it
+ * keeps are in lib/chain/relay.ts.
  *
  * Only GET and POST are exported, so every other method is refused by the framework.
  */

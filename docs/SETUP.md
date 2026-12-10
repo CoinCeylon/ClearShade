@@ -81,6 +81,23 @@ pnpm build && pnpm test
 | `pnpm infra:reset` | Deletes all local data and starts again (asks first; `--yes` skips the question) |
 | `pnpm infra:cardano-local` | Starts Yaci DevKit and creates a local Cardano devnet node |
 
+### The bank console, before the bank node exists
+
+The bank console (`apps/bank-console`) is served by each bank node. Until the node has officer sign-in (#30, #39), three stand-in nodes serve it with the real security headers and one fictional officer each, held in memory:
+
+```bash
+pnpm turbo run build --filter=@clearshade/bank-console
+pnpm --filter @clearshade/bank-console stand-in
+```
+
+| Bank | Address | Officer |
+| --- | --- | --- |
+| Bank A (Colombo), lender | `http://bank-a.localhost:4101` | `officer@bank-a.example` |
+| Bank B (Colombo), lender | `http://bank-b.localhost:4102` | `officer@bank-b.example` |
+| Bank C (Hamburg), importer's bank | `http://bank-c.localhost:4103` | `officer@bank-c.example` |
+
+The passwords are made afresh on every start and printed once in that terminal; nothing is stored. Use the `bank-x.localhost` names, not `localhost` or `127.0.0.1` (the stand-in sends you to the right name): browsers do not keep cookies apart by port. Chrome, Edge and Firefox resolve `*.localhost` without any setup (checked in Chrome). If another browser cannot find the names, add the three to your hosts file, pointing at `127.0.0.1`.
+
 ## 3. Troubleshooting
 
 | Problem | Fix |

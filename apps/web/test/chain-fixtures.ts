@@ -84,11 +84,13 @@ export const STATUS = {
   active: constr(0),
   pledged: constr(1, pledgeData),
   listedSwap: constr(2, none, saleTerms(atomicSwap)),
+  listedPledgedSwap: constr(2, some(pledgeData), saleTerms(atomicSwap)),
+  listedBank: constr(2, none, saleTerms(bankConfirmed)),
   listedPledgedBank: constr(2, some(pledgeData), saleTerms(bankConfirmed)),
 } as const;
 
-export const titleData = (status: Data = STATUS.active, carrier = CARRIER): Data =>
-  constr(0, int(1), bytes(carrier), bytes(BL_COMMITMENT), bytes(DOC_COMMITMENT), bytes(EXPORTER), status);
+export const titleData = (status: Data = STATUS.active, carrier = CARRIER, holder = EXPORTER): Data =>
+  constr(0, int(1), bytes(carrier), bytes(BL_COMMITMENT), bytes(DOC_COMMITMENT), bytes(holder), status);
 
 export const registryData = (carriers: [string, string][] = [[CARRIER, DEMO_CODE]]): Data =>
   constr(
@@ -148,8 +150,116 @@ export const tipAnswer = () =>
     { hash: "72".repeat(32), epoch_no: 330, block_height: BLOCK, block_no: BLOCK, block_time: 1796820862 },
   ]);
 
-/** The two relay routes, answering with the given outputs. */
-export const chainRoutes = (utxos: unknown[]) => ({
+/** One output as Koios's `tx_info` lists it among a transaction's inputs and outputs. */
+export function txOutput(
+  token: { policyId: string; assetName: string } | null,
+  address: string,
+  /** Null for an output with no inline datum. */
+  datum: Data,
+  overrides: { txHash?: string; txIndex?: number; quantity?: string } = {},
+) {
+  return {
+    value: "2000000",
+    tx_hash: overrides.txHash ?? "9d".repeat(32),
+    tx_index: overrides.txIndex ?? 0,
+    asset_list: token
+      ? [
+          {
+            decimals: 0,
+            quantity: overrides.quantity ?? "1",
+            policy_id: token.policyId,
+            asset_name: token.assetName,
+            fingerprint: "asset1q4lf4s2f8fank9vc6gs02sddp32z9w0w580xx3",
+          },
+        ]
+      : [],
+    datum_hash: datum === null ? null : "b3".repeat(32),
+    stake_addr: null,
+    inline_datum: datum === null ? null : { bytes: "d87980", value: datum },
+    payment_addr: { cred: "83".repeat(28), bech32: address },
+    reference_script: null,
+  };
+}
+
+/** The title's output at the title contract, in a given state and hand. */
+export const titleOutput = (status?: Data, holder?: string) =>
+  txOutput(TITLE_TOKEN, TITLE_ADDRESS, titleData(status, CARRIER, holder));
+/** An output that only pays fees or change: no token, no datum. */
+export const plainOutput = () => txOutput(null, OTHER_ADDRESS, null, { txIndex: 1 });
+
+export const titleMint = (quantity: string) => [
+  {
+    decimals: 0,
+    quantity,
+    policy_id: TITLE_POLICY,
+    asset_name: TITLE_ID,
+    fingerprint: "asset1q4lf4s2f8fank9vc6gs02sddp32z9w0w580xx3",
+  },
+];
+
+/** A transaction's hash made from a short tag, so tests can tell transactions apart. */
+export const txHashOf = (tag: number) => tag.toString(16).padStart(2, "0").repeat(32);
+
+/** One transaction as Koios's `tx_info` returns it through the relay. */
+export function txInfoRow(
+  tag: number,
+  parts: { inputs?: unknown[]; outputs?: unknown[]; minted?: unknown[]; blockIndex?: number } = {},
+) {
+  return {
+    tx_hash: txHashOf(tag),
+    block_height: 5508000 + tag,
+    tx_timestamp: 1796800000 + tag * 600,
+    tx_block_index: parts.blockIndex ?? 0,
+    inputs: parts.inputs ?? [plainOutput()],
+    outputs: parts.outputs ?? [],
+    assets_minted: parts.minted ?? [],
+  };
+}
+
+/** The same transaction as Koios's `asset_txs` lists it. */
+export const assetTxRow = (tag: number) => ({
+  tx_hash: txHashOf(tag),
+  epoch_no: 330,
+  block_height: 5508000 + tag,
+  block_time: 1796800000 + tag * 600,
+});
+
+/**
+ * The life of the demo title: issued to the exporter, pledged, listed for the importer, and sold
+ * to the importer in an atomic swap. Oldest first; Koios answers newest first.
+ */
+export const DEMO_LIFE = [
+  txInfoRow(1, { outputs: [titleOutput()], minted: titleMint("1") }),
+  txInfoRow(2, { inputs: [titleOutput()], outputs: [titleOutput(STATUS.pledged)] }),
+  txInfoRow(3, { inputs: [titleOutput(STATUS.pledged)], outputs: [titleOutput(STATUS.listedPledgedSwap)] }),
+  txInfoRow(4, {
+    inputs: [titleOutput(STATUS.listedPledgedSwap)],
+    outputs: [titleOutput(STATUS.active, IMPORTER)],
+  }),
+];
+/** The surrender that retires the title: the importer's active title is spent and its token burned. */
+export const SURRENDER = txInfoRow(5, {
+  inputs: [titleOutput(STATUS.active, IMPORTER)],
+  outputs: [plainOutput()],
+  minted: titleMint("-1"),
+});
+
+type TxRow = ReturnType<typeof txInfoRow>;
+
+/** The relay routes, answering with the given unspent outputs and, for the history, transactions. */
+export const chainRoutes = (utxos: unknown[], history: TxRow[] = []) => ({
   "GET /api/chain/tip": tipAnswer(),
   "POST /api/chain/asset_utxos": json(200, utxos),
+  "GET /api/chain/asset_txs": json(
+    200,
+    history.map((tx) => assetTxRow(Number.parseInt(tx.tx_hash.slice(0, 2), 16))).reverse(),
+  ),
+  // Koios answers for the hashes it is asked about, in no promised order.
+  "POST /api/chain/tx_info": ({ body }: { body: unknown }) => {
+    const asked = new Set((body as { _tx_hashes: string[] })._tx_hashes);
+    return json(
+      200,
+      history.filter((tx) => asked.has(tx.tx_hash)),
+    );
+  },
 });

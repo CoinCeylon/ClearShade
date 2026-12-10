@@ -11,3 +11,5 @@ export * from "./privacy-label.js";
 export * from "./states.js";
 export * from "./stepper.js";
 export * from "./toast.js";
+export * from "./explorer.js";
+export * from "./components/TxProgress.js";

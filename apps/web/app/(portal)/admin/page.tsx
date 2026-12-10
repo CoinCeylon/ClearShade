@@ -1,5 +1,7 @@
-import { SectionPlaceholder } from "../section-placeholder";
+import { MembersScreen } from "./members-screen";
 
-export default function AdminPage() {
-  return <SectionPlaceholder role="admin" />;
+export const metadata = { title: "Members" };
+
+export default function MembersPage() {
+  return <MembersScreen />;
 }

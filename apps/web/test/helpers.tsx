@@ -1,6 +1,6 @@
 import { ToastProvider, TooltipProvider } from "@clearshade/ui";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import axe from "axe-core";
 import type { ReactElement } from "react";
 import { vi } from "vitest";
@@ -20,7 +20,7 @@ export function problem(status: number, slug: string, extra: Record<string, unkn
   return json(status, { type: `urn:clearshade:problem:${slug}`, title: slug, status, ...extra });
 }
 
-type Route = (request: { method: string; body: unknown }) => Response;
+type Route = (request: { method: string; body: unknown; query: URLSearchParams }) => Response;
 
 /**
  * Replaces `fetch` with a table of answers keyed by "METHOD /path". Any call that is not in the
@@ -38,7 +38,10 @@ export function stubApi(routes: Record<string, Route | Response>) {
     const route = routes[key];
     if (!route) return Promise.reject(new TypeError(`Unexpected request in test: ${key}`));
     const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
-    const response = typeof route === "function" ? route({ method: init?.method ?? "GET", body }) : route;
+    const response =
+      typeof route === "function"
+        ? route({ method: init?.method ?? "GET", body, query: url.searchParams })
+        : route;
     return Promise.resolve(response.clone());
   });
   vi.stubGlobal("fetch", fetchStub);
@@ -60,6 +63,17 @@ export function renderApp(ui: ReactElement) {
 }
 
 /**
+ * What the page's live regions say now, joined. The toast region is one of them and is usually
+ * empty, so a test asks for the words and not for "the" status.
+ */
+export function statusText(container: ParentNode = document): string {
+  return [...container.querySelectorAll('[role="status"]')]
+    .map((region) => region.textContent.trim())
+    .filter(Boolean)
+    .join(" | ");
+}
+
+/**
  * Accessibility problems that axe rates serious or critical. Colour contrast is left to
  * packages/ui/test/tokens.contrast.test.ts: jsdom draws nothing, so axe cannot measure it here.
  */
@@ -71,4 +85,34 @@ export async function seriousViolations(container: Element): Promise<string[]> {
       (violation) =>
         `${violation.id}: ${violation.help} (${violation.nodes.map((node) => node.target.join(" ")).join(", ")})`,
     );
+}
+
+/**
+ * Stands in for the browser's visibility observer, which jsdom does not have. Nothing counts as
+ * in view until `reveal()` is called, so a test can show what a page asks for before and after
+ * a section is scrolled to.
+ */
+export function stubVisibility() {
+  const watching = new Set<IntersectionObserverCallback>();
+  class Observer {
+    constructor(private readonly callback: IntersectionObserverCallback) {}
+    observe() {
+      watching.add(this.callback);
+    }
+    unobserve() {}
+    disconnect() {
+      watching.delete(this.callback);
+    }
+    takeRecords() {
+      return [];
+    }
+  }
+  vi.stubGlobal("IntersectionObserver", Observer);
+  return {
+    reveal: () =>
+      act(() => {
+        for (const callback of [...watching])
+          callback([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
+      }),
+  };
 }

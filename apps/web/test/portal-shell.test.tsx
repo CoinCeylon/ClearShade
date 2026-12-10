@@ -55,7 +55,7 @@ describe("portal shell", () => {
   });
 
   it.each([
-    ["carrier", "/carrier", ["Titles", "Issue title", "Surrender requests", "API keys"]],
+    ["carrier", "/carrier/titles", ["Titles", "Issue title", "Surrender requests", "API keys"]],
     ["exporter", "/exporter", ["Dashboard", "Titles", "Financing", "Sales"]],
     ["importer", "/importer", ["Wallet", "Offers", "My titles"]],
     ["admin", "/admin", ["Members", "Registry", "Health", "Audit log"]],
@@ -77,7 +77,7 @@ describe("portal shell", () => {
   });
 
   it("shows the 403 page, not the page, on another role's address", async () => {
-    pathname = "/carrier/issue";
+    pathname = "/carrier/titles/new";
     stubApi({ "GET /v1/auth/session": json(200, session("exporter", false)) });
     renderShell();
 

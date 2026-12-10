@@ -28,6 +28,8 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { hashPassword } from "../auth/password.js";
 import { newApiKey, type RandomBytes } from "../auth/api-keys.js";
 import { KEY_SCOPES } from "../auth/rbac.js";
+import { ConfigError, readCustodyMasterKey } from "../config.js";
+import { seedCustodyKeys } from "../custody/index.js";
 import { databaseErrorCode, isMain, requireDatabaseUrl, ScriptConfigError } from "./cli.js";
 import { createDb, type Db } from "./client.js";
 import { createPool } from "./pool.js";
@@ -323,14 +325,28 @@ async function main(): Promise<void> {
     allowPositionals: false,
   });
   const demoPassword = process.env.SEED_DEMO_PASSWORD;
+  const print = (line: string) => process.stdout.write(`${line}\n`);
+  const masterKey = readCustodyMasterKey();
   const pool = createPool({ connectionString: requireDatabaseUrl("DATABASE_URL") });
   try {
-    await seed(createDb(pool), {
+    const db = createDb(pool);
+    await seed(db, {
       ...(demoPassword === undefined || demoPassword === "" ? {} : { demoPassword }),
       resetPasswords: values["reset-passwords"] === true,
       rotateKeys: values["rotate-keys"] === true,
-      print: (line) => process.stdout.write(`${line}\n`),
+      print,
     });
+    // The custody keys (#16): made inside the custody module, which reports their key hashes only.
+    if (masterKey === undefined)
+      print("Custody keys: not made. Set CUSTODY_MASTER_KEY and run the seed again.");
+    else
+      await seedCustodyKeys(db, {
+        masterKey: masterKey.key,
+        version: masterKey.version,
+        random: randomBytes,
+        now: new Date(),
+        print,
+      });
   } finally {
     await pool.end();
   }
@@ -341,7 +357,9 @@ if (isMain(import.meta.url)) {
     // A database error can quote a row. Only our own messages are printed in full; for anything
     // else, the error's code.
     const message =
-      error instanceof ScriptConfigError || (error instanceof TypeError && "code" in error)
+      error instanceof ScriptConfigError ||
+      error instanceof ConfigError ||
+      (error instanceof TypeError && "code" in error)
         ? error.message
         : `The seed failed (${databaseErrorCode(error) ?? (error instanceof Error ? error.name : "unknown error")}). Nothing was changed.`;
     process.stderr.write(`${message}\n`);

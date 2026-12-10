@@ -23,11 +23,13 @@
     "db:migrate": "tsx --env-file-if-exists=../../.env src/db/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=../../.env src/db/seed.ts",
     "db:studio": "node --env-file-if-exists=../../.env node_modules/drizzle-kit/bin.cjs studio",
+    "custody:key-hash": "tsx --env-file-if-exists=../../.env src/custody/key-hash-cli.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run"
   },
   "dependencies": {
+    "@clearshade/cardano": "workspace:*",
     "@clearshade/shared": "workspace:*",
     "@fastify/cookie": "11.1.5",
     "@fastify/cors": "11.4.3",

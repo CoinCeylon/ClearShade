@@ -41,6 +41,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@clearshade/cardano':
+        specifier: workspace:*
+        version: link:../../packages/cardano
       '@clearshade/shared':
         specifier: workspace:*
         version: link:../../packages/shared

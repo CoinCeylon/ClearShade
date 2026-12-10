@@ -22,6 +22,13 @@
       "when": 1796917626736,
       "tag": "0002_membership_org_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796920260047,
+      "tag": "0003_custody_intents",
+      "breakpoints": true
     }
   ]
 }

@@ -10,7 +10,7 @@ Built for **UniHack 2026**, Sri Lanka's Cardano and Midnight hackathon.
 
 > **Status:** in development. The design is final and the build is under way. See [Project status](#project-status).
 >
-> **For reviewers:** this page explains the idea. The [technical design](docs/DESIGN.md) gives the contracts, the cross-chain protocol, the API and the threat model in full, and the [build plan](docs/BUILD-PLAN.md) shows how it is delivered by 14 December.
+> **For reviewers:** this page explains the idea. The [technical design](docs/DESIGN.md) gives the contracts, the cross-chain protocol, the API and the threat model in full, and the [build plan](docs/BUILD-PLAN.md) shows how it is delivered by 14 December. Three reference documents go with them: the [contracts reference](docs/CONTRACTS.md) (what is deployed, each validator's types and rules, the tests), the [API reference](docs/API.md) and the [adoption brief](docs/ADOPTION.md) (who it is for, who pays, how it rolls out).
 
 ## Contents
 

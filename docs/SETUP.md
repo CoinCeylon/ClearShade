@@ -45,6 +45,16 @@ The TypeScript apps run on Windows. The Midnight contract (Compact) runs only on
 - Node 22 with nvm: `curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/master/install.sh | bash`, then `nvm install 22` and `corepack enable`.
 - gitleaks 8.30.1: download `gitleaks_8.30.1_linux_x64.tar.gz` from the gitleaks GitHub releases, check it against `gitleaks_8.30.1_checksums.txt`, and put the binary in `~/.local/bin`.
 - Do not share one checkout or `node_modules` between Windows and WSL: native modules break. Keep one checkout per environment.
+- If `pnpm install` stalls or times out inside WSL, download fewer packages at once: `corepack pnpm install --network-concurrency 4 --fetch-timeout 300000 --fetch-retries 5`.
+- Compact CLI 0.5.3, from its own release (the docs' `latest` link moves):
+  ```bash
+  curl --proto '=https' --tlsv1.2 -LsSf https://github.com/midnightntwrk/compact/releases/download/compact-v0.5.3/compact-installer.sh | sh
+  source ~/.bashrc
+  compact update 0.37.0
+  compact --version          # 0.5.3
+  compact compile --version  # 0.37.0
+  ```
+- Low on space on C:? WSL and Docker keep their disks there by default. Move Ubuntu with `wsl --shutdown`, then `wsl --manage Ubuntu --move D:\WSL\Ubuntu`; move Docker's in Docker Desktop, Settings, Resources, Advanced, "Disk image location". Docker can report "failed to move WSL disk" although the move worked: check the setting and the file before deleting anything.
 
 ## 2. First run
 
@@ -145,10 +155,71 @@ The chain is reached through Koios (`https://preprod.koios.rest/api/v1`), which 
 
 For local runs, `--network devnet` uses the Yaci DevKit (`pnpm infra:cardano-local`): the deploy tops the deployer up from the local faucet, and writes `deployments/devnet.json`, which git ignores.
 
-## 5. Still to write (#51)
+## 5. Midnight Preview wallets (#11)
 
-- Faucets: Midnight Preview tNIGHT and DUST registration (#11).
+Test networks only. One headless wallet per party: `bank-a`, `bank-b`, `bank-c` and `consortium` (the deployer and Midnight admin, #27, and the reserve when a faucet limit bites). Each seed is 32 random bytes in `.keys/<party>/midnight-wallet.seed`, which git ignores; the script refuses to write a seed that git would not ignore, never overwrites one, and never prints one. The wallet runs on Windows or in WSL; only the Compact compiler needs WSL.
+
+| Preview | Address |
+| --- | --- |
+| Node | `https://rpc.preview.midnight.network` |
+| Indexer | `https://indexer.preview.midnight.network/api/v4/graphql` (WebSocket `wss://indexer.preview.midnight.network/api/v4/graphql/ws`) |
+| Faucet (tNIGHT) | `https://faucet.preview.midnight.network/` |
+| Proof server | Local only: `docker run --rm -p 127.0.0.1:6300:6300 midnightntwrk/proof-server:9.0.2`, or `pnpm infra:up` |
+
+`--network preview` uses these addresses. The `MIDNIGHT_*` variables in `.env` override them only when `MIDNIGHT_NETWORK_ID=preview`, so a `.env` set up for the local network never points Preview at localhost.
+
+1. **Create the seeds**, one party at a time:
+   ```powershell
+   corepack pnpm midnight:wallet new --party bank-a
+   ```
+2. **Sync and print each address** (all wallets at once, in parallel):
+   ```powershell
+   corepack pnpm midnight:wallet info --network preview
+   ```
+   The first sync of a new wallet is the slow one: about 18 minutes on Preview, almost all of it the DUST wallet. The synced state is saved in `.keys/<party>/wallet-state/` and the next run syncs only the gap (about a minute). Run this first, while you do the faucet, so the later steps are quick. A state from another chain (Preview was reset on 7 November 2026) is detected and thrown away.
+3. **Fund `consortium` only** with tNIGHT at the faucet. The faucet has a captcha (a person does this, never a script) and allows one request a day, so the other wallets get their share from `consortium` in step 6.
+4. **Register its tNIGHT for DUST** (Midnight fees are paid in DUST, which registered tNIGHT generates over time):
+   ```powershell
+   corepack pnpm midnight:wallet register-dust --network preview --party consortium
+   ```
+5. **Wait until `consortium` has DUST**: `info --party consortium` shows it growing. A transfer's fee is paid in DUST by the sender.
+6. **Send each bank a share in one transaction**, for example a quarter of what the faucet gave (`--night` is the amount for each `--to`):
+   ```powershell
+   corepack pnpm midnight:wallet send --network preview --from consortium --to bank-a --to bank-b --to bank-c --night 1250
+   ```
+   `--from` and `--to` take our own parties only, so tNIGHT never leaves our four wallets.
+7. **Register everything** (all wallets in parallel, including the change `consortium` got back; a wallet with nothing to register is skipped):
+   ```powershell
+   corepack pnpm midnight:wallet register-dust --network preview
+   ```
+   A first registration pays its own fee from the DUST its tNIGHT has generated so far; the script waits for that when it is not yet enough.
+8. **Check** with `info --network preview`. Each wallet shows `status ready` once it holds tNIGHT, every output is registered, and its DUST reaches 60 (the amount the official examples wait for before a deploy; `MIDNIGHT_MIN_DUST` changes it). DUST generated is proportional to tNIGHT held, so a wallet with a larger share is ready sooner.
+
+Measured on Preview, 10 December 2026:
+
+| Party | First sync | DUST after registering | Time until DUST is usable |
+| --- | --- | --- | --- |
+| consortium (5000 tNIGHT from the faucet) | 18 min (a dropped DUST connection; see below) | 6.86 DUST about 1 minute after registering | Enough for a transfer fee within a minute |
+| bank-b (1250 tNIGHT from consortium) | 65 s | Registered | Not measured yet |
+| bank-a, bank-c | Not finished: their DUST connection dropped | Not registered yet | Not measured yet |
+
+A first sync with a healthy connection takes about a minute. Preview's node often drops connections; the script notices when a part stops advancing for 4 minutes, saves what it has, and starts that wallet again (3 attempts). The `RPC-CORE … disconnected` and `Wallet.Sync` lines in the output are the node library reporting those drops.
+
+### Do not use
+
+These are out of date for ledger 9, Compact 0.37 and Midnight.js 6, or not part of the pinned stack:
+
+- `example-counter`, `example-bboard`, `create-mn-app`, `midnight-mcp`
+- `@meshsdk/midnight-*`
+- Midnight.js 5 (`@midnight-ntwrk/midnight-js-*`; the current packages are `@midnightntwrk/midnight-js-*` 6.0.0)
+- Compact toolchains older than 0.37.0
+- Agent skills that teach the old stack, such as `mzf11125/midnight_agent_skills` (Preprod, testnet-02, Midnight.js 5)
+
+The reference is `midnightntwrk/midnight-examples` at commit `e8e469d0c8a88eae6b3d37fbf1f9a6471213d0cc` (Midnight.js 6.0.0, wallet SDK 2.0.1, proof server 9.0.2), the commit `infra/docker-compose.yml` copies.
+
+## 6. Still to write (#51)
+
 - Anthropic API key.
-- Installing Aiken 1.1.24 and the Compact toolchain.
+- Installing Aiken 1.1.24.
 - Deploy scripts (#10, #26, #27), seed data (#14) and demo reset.
 - The clean-machine test and timings.

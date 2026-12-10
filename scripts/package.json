@@ -16,7 +16,8 @@
     "registry:update": "tsx src/registry-update.ts",
     "cardano:send": "tsx src/cardano-send.ts",
     "docs:gen": "tsx src/docs-gen.ts",
-    "docs:links": "tsx src/docs-links.ts"
+    "docs:links": "tsx src/docs-links.ts",
+    "midnight:wallet": "tsx src/midnight-wallet.ts"
   },
   "devDependencies": {
     "@types/node": "22.20.7",
@@ -26,6 +27,10 @@
     "@clearshade/cardano": "workspace:*",
     "@clearshade/shared": "workspace:*",
     "@meshsdk/core": "1.9.2",
+    "@midnightntwrk/midnight-js-protocol": "6.0.0",
+    "@midnightntwrk/testkit-js": "6.0.0",
+    "@midnightntwrk/wallet-sdk": "2.0.1",
+    "rxjs": "7.8.2",
     "zod": "4.6.7"
   }
 }

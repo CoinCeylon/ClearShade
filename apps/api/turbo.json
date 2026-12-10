@@ -3,7 +3,7 @@
   "extends": ["//"],
   "tasks": {
     "test": {
-      "inputs": ["$TURBO_DEFAULT$", "../../.env.example"],
+      "inputs": ["$TURBO_DEFAULT$", "../../.env.example", "../worker/src/**"],
       "env": ["DATABASE_URL"]
     }
   }

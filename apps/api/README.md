@@ -158,6 +158,53 @@ copies DESIGN §8.3, if it is new). Checks that need the object ("the holder of 
 of my organisation") belong in the handler; `request.principal` says who is calling. Give a route
 that builds, signs or submits a transaction `idempotent: true`.
 
+## Custody (demo)
+
+`src/custody/` holds the carrier's and the exporter's Cardano keys and signs only what an approved
+**intent** allows (DESIGN §8.4, threats T15 and T23). It is demo custody: production uses a cloud
+KMS or HSM, or the users' own wallets.
+
+| Step | What happens | Where |
+| --- | --- | --- |
+| A key is made | 32 random bytes become an Ed25519 key. It is sealed with a data key of its own (AES-256-GCM), and the data key is wrapped with the master key. Only the key's ID and key hash are returned | `keystore.ts` |
+| An intent is recorded | From the user's approved request, or for a pledge from the open financing request, and from the title as the chain has it now, custody works out the one transaction the action allows | `intents.ts` |
+| A transaction is checked | It is decoded from its own bytes and compared with the intent: inputs, outputs, datum, mint, signers, validity. Anything else is refused with a code | `tx-decoder.ts`, `policy.ts` |
+| It is signed | The intent is marked used, the key is decrypted for this one signature, and the hash of the body's own bytes is signed | `sign.ts` |
+
+The rest of the API uses `custody/index.ts` and nothing behind it, and no file outside the folder
+reads the `custody_keys` table; `test/custody/boundary.test.ts` holds both. There is no function,
+route or log line that returns a key.
+
+**Configuration.** `CUSTODY_MASTER_KEY` is exactly 32 random bytes in base64, and
+`CUSTODY_MASTER_KEY_VERSION` a whole number (1). The API starts without the key; with a key that is
+set and malformed it does not. `db:seed` makes the two demo keys when the key is set, and
+`pnpm --filter @clearshade/api custody:key-hash -- --org demo-ocean-line` prints the carrier's key
+hash for the registry datum. Keep the master key in `.env` and in the team's password manager:
+losing it loses the carrier key (a registry update) and the exporter's titles. The demo reset must
+not delete `custody_keys`.
+
+**What is refused.** A transaction is signed only if all of this holds: the intent exists, is
+approved, has not expired and names this key; test network; the title's UTxO is spent and every
+other input, and all collateral, is the fee sponsor's (never a custody key's, never a second
+title); exactly one title output, at the title script's own address, with only the title token,
+at least the same ADA and exactly the expected datum; every other output pays the fee sponsor; the
+mint is exactly what the action needs; the validity window is finite and ends no later than the
+intent allows (10 minutes for a pledge); the required signers are exactly the expected set; no
+withdrawals, certificates, governance fields, auxiliary data or unknown fields; the redeemers are
+the ones the action needs; the fee is at most 5 ADA. Every signature and every refusal is a row in
+`audit_log`, with hashes and a reason code.
+
+**Clearing keys from memory: what it does and does not do.** A decrypted key exists as a 32-byte
+seed in a `Buffer`, as the data key in another `Buffer`, and for a moment as a PKCS #8 `Buffer`
+handed to Node. All three are overwritten with zeros in a `finally` block as soon as the signature
+is made, also when something throws. That shortens the time the bytes sit in this process's
+memory. It does not remove every copy: Node's `KeyObject` holds the key inside OpenSSL until it is
+garbage-collected, and neither V8 nor OpenSSL promises that freed memory is wiped; the operating
+system may have written pages to swap or to a core dump; and the master key itself stays in the
+process for as long as it runs, because every signature needs it. Someone who can read this
+process's memory can get the keys. A KMS or HSM, where the key never enters the process, is the
+real answer, and the `KeyWrapper` interface is where it plugs in.
+
 ## Logs
 
 One JSON line per request: `requestId`, `method`, the route pattern (`/v1/titles/:id`, never the

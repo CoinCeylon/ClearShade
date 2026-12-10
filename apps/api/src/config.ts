@@ -34,6 +34,12 @@ function secretBytes(value: string): Buffer | undefined {
   return bytes.length >= 32 ? bytes : undefined;
 }
 
+/** Exactly 32 bytes, written as base64 or base64url. */
+function custodyKeyBytes(value: string): Buffer | undefined {
+  const bytes = secretBytes(value);
+  return bytes?.length === 32 ? bytes : undefined;
+}
+
 const Variables = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]),
   API_HOST: z.string().min(1).default("127.0.0.1"),
@@ -62,6 +68,14 @@ const Variables = z.object({
     .string()
     .refine((value) => secretBytes(value) !== undefined)
     .transform((value) => secretBytes(value) ?? Buffer.alloc(0)),
+  // Wraps the data keys of the custody module (#16): exactly 32 bytes, a stand-in for a cloud KMS.
+  // Optional here: the API starts without it, and nothing can be signed or seeded until it is set.
+  CUSTODY_MASTER_KEY: z
+    .string()
+    .refine((value) => custodyKeyBytes(value) !== undefined)
+    .transform((value) => custodyKeyBytes(value) ?? Buffer.alloc(0))
+    .optional(),
+  CUSTODY_MASTER_KEY_VERSION: z.coerce.number().int().min(1).max(1_000_000).default(1),
   // Whether the session cookie is sent over HTTPS only. On by default.
   COOKIE_SECURE: z
     .enum(["true", "false"])
@@ -97,7 +111,33 @@ const EXPECTED: Record<ConfigKey, string> = {
   DEMO_MODE: "true or false",
   SESSION_SECRET: "at least 32 random bytes in base64 (openssl rand -base64 32)",
   COOKIE_SECURE: "true or false, and true when NODE_ENV is production",
+  CUSTODY_MASTER_KEY: "exactly 32 random bytes in base64 (openssl rand -base64 32), or left out",
+  CUSTODY_MASTER_KEY_VERSION: "a whole number from 1",
 };
+
+/**
+ * The custody master key and its version, read from the environment by the scripts that need them
+ * (the seed). Undefined when the key is not set. Throws `ConfigError`, naming the variable and
+ * never its value, when it is set and wrong.
+ */
+export function readCustodyMasterKey(
+  env: Record<string, string | undefined> = process.env,
+): { key: Buffer; version: number } | undefined {
+  const picked = Variables.pick({ CUSTODY_MASTER_KEY: true, CUSTODY_MASTER_KEY_VERSION: true }).safeParse(
+    Object.fromEntries(
+      (["CUSTODY_MASTER_KEY", "CUSTODY_MASTER_KEY_VERSION"] as const)
+        .map((name) => [name, env[name]] as const)
+        .filter(([, value]) => value !== undefined && value !== ""),
+    ),
+  );
+  if (!picked.success)
+    throw new ConfigError(
+      [],
+      [...new Set(picked.error.issues.map((issue) => String(issue.path[0] ?? "")))].sort(),
+    );
+  const { CUSTODY_MASTER_KEY: key, CUSTODY_MASTER_KEY_VERSION: version } = picked.data;
+  return key === undefined ? undefined : { key, version };
+}
 
 /** Thrown by `loadConfig`. Holds variable names only. */
 export class ConfigError extends Error {

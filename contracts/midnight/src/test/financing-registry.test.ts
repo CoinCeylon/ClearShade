@@ -658,9 +658,9 @@ describe("financing_registry", () => {
       );
     });
 
-    // 1,022 circuit calls to fill the tree: about 11 seconds on an idle laptop, which is over
-    // the default 5 second limit of one test.
-    it("refuses a leaf once all 1,024 places are taken", { timeout: 120_000 }, async () => {
+    // 1,022 circuit calls to fill the tree: about 11 seconds on an idle laptop. On a CI runner,
+    // beside the other packages' tests and builds, the same loop took about three minutes.
+    it("refuses a leaf once all 1,024 places are taken", { timeout: 600_000 }, async () => {
       const simulator = await deployWithMembers();
       simulator.as(ADMIN);
       for (let index = 2; index < MAX_MEMBERS; index += 1) {

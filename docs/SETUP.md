@@ -176,7 +176,7 @@ Test networks only. One headless wallet per party: `bank-a`, `bank-b`, `bank-c` 
    ```powershell
    corepack pnpm midnight:wallet info --network preview
    ```
-   The first sync of a new wallet is the slow one: about 18 minutes on Preview, almost all of it the DUST wallet. The synced state is saved in `.keys/<party>/wallet-state/` and the next run syncs only the gap (about a minute). Run this first, while you do the faucet, so the later steps are quick. A state from another chain (Preview was reset on 7 November 2026) is detected and thrown away.
+   The first sync on Preview can take tens of minutes, mostly to process DUST history. The synced state is saved in `.keys/<party>/wallet-state/` and the next run syncs only the gap. Run this first, while you do the faucet, so the later steps are quick. A state from another chain (Preview was reset on 7 November 2026) is detected and thrown away.
 3. **Fund `consortium` only** with tNIGHT at the faucet. The faucet has a captcha (a person does this, never a script) and allows one request a day, so the other wallets get their share from `consortium` in step 6.
 4. **Register its tNIGHT for DUST** (Midnight fees are paid in DUST, which registered tNIGHT generates over time):
    ```powershell
@@ -200,10 +200,13 @@ Measured on Preview, 10 December 2026:
 | Party | First sync | DUST after registering | Time until DUST is usable |
 | --- | --- | --- | --- |
 | consortium (5000 tNIGHT from the faucet) | 18 min (a dropped DUST connection; see below) | 6.86 DUST about 1 minute after registering | Enough for a transfer fee within a minute |
-| bank-b (1250 tNIGHT from consortium) | 65 s | Registered | Not measured yet |
-| bank-a, bank-c | Not finished: their DUST connection dropped | Not registered yet | Not measured yet |
+| bank-a (7500 tNIGHT in a follow-up `info` check) | First attempt timed out. A separate retry finished in about 30 min | 538.050740 DUST after three outputs were registered in Preview block `479540` | Ready on the next `info` check |
+| bank-b (1250 tNIGHT from consortium) | 65 s | 79.684101 DUST in a follow-up `info` check | Reached the 60 DUST readiness threshold |
+| bank-c (1250 tNIGHT from consortium) | First attempt timed out. A separate retry finished in about 30 min | 79.880292 DUST after one output was registered in Preview block `479544` | Ready on the next `info` check |
 
-A first sync with a healthy connection takes about a minute. Preview's node often drops connections; the script notices when a part stops advancing for 4 minutes, saves what it has, and starts that wallet again (3 attempts). The `RPC-CORE … disconnected` and `Wallet.Sync` lines in the output are the node library reporting those drops.
+The Preview indexer showed that `consortium` had spent its earlier NIGHT outputs. After it was funded from Bank A, `info --network preview` showed all three banks ready and `consortium` generating DUST with 1250 tNIGHT. A second check confirmed `consortium` was ready at 60.783117 DUST.
+
+First sync times vary with the amount of DUST history to scan. If a wallet stops advancing for 4 minutes or reaches the 30-minute limit, the script attempts to save its progress and restart it, up to 3 attempts in total. The `RPC-CORE … disconnected` and `Wallet.Sync` lines are node library messages. Rising sync counters mean the wallet is still processing history.
 
 ### Do not use
 
@@ -216,6 +219,8 @@ These are out of date for ledger 9, Compact 0.37 and Midnight.js 6, or not part 
 - Agent skills that teach the old stack, such as `mzf11125/midnight_agent_skills` (Preprod, testnet-02, Midnight.js 5)
 
 The reference is `midnightntwrk/midnight-examples` at commit `e8e469d0c8a88eae6b3d37fbf1f9a6471213d0cc` (Midnight.js 6.0.0, wallet SDK 2.0.1, proof server 9.0.2), the commit `infra/docker-compose.yml` copies.
+
+Verified on Ubuntu under WSL 2 on 10 December 2026. `compact --version` reported `0.5.3` and `compact compile --version` reported `0.37.0 (60d8bf030 2026-12-01)`. At the pinned examples commit, both contracts compiled with `npm run compile`, and `npm run test:sim` passed 46 tests for `voting` and 75 for `zk-loan`, including the attestation API tests. These results cover the in-memory suites. The proof server on `127.0.0.1:6300` returned `status: ok` from `/health`.
 
 ## 6. Still to write (#51)
 

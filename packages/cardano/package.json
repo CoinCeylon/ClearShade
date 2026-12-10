@@ -20,7 +20,9 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "verify-deployment": "tsc -p tsconfig.build.json && node dist/bin/verify-deployment.js"
+    "verify-deployment": "tsc -p tsconfig.build.json && node dist/bin/verify-deployment.js",
+    "test:devnet": "CLEARSHADE_FLOW_NETWORK=devnet vitest run --config vitest.integration.config.ts",
+    "test:preprod": "CLEARSHADE_FLOW_NETWORK=preprod vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
     "@meshsdk/core": "1.9.2",

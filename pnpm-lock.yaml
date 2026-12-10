@@ -211,7 +211,18 @@ importers:
 
   apps/worker: {}
 
-  contracts/midnight: {}
+  contracts/midnight:
+    dependencies:
+      '@midnight-ntwrk/compact-runtime':
+        specifier: 0.22.0
+        version: 0.22.0
+      '@midnightntwrk/midnight-js-protocol':
+        specifier: 6.0.0
+        version: 6.0.0
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.7
+        version: 22.20.7
 
   e2e:
     devDependencies:
@@ -292,13 +303,34 @@ importers:
       '@clearshade/cardano':
         specifier: workspace:*
         version: link:../packages/cardano
+      '@clearshade/financing-registry':
+        specifier: workspace:*
+        version: link:../contracts/midnight
       '@clearshade/shared':
         specifier: workspace:*
         version: link:../packages/shared
       '@meshsdk/core':
         specifier: 1.9.2
         version: 1.9.2(@bufbuild/protobuf@1.10.1)(@harmoniclabs/bytestring@1.0.0)(@harmoniclabs/crypto@0.2.5)(rxjs@7.8.2)
+      '@midnightntwrk/midnight-js-contracts':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@midnightntwrk/midnight-js-http-client-proof-provider':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@midnightntwrk/midnight-js-indexer-public-data-provider':
+        specifier: 6.0.0
+        version: 6.0.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@midnightntwrk/midnight-js-node-zk-config-provider':
+        specifier: 6.0.0
+        version: 6.0.0
       '@midnightntwrk/midnight-js-protocol':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@midnightntwrk/midnight-js-types':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@midnightntwrk/midnight-js-utils':
         specifier: 6.0.0
         version: 6.0.0
       '@midnightntwrk/testkit-js':

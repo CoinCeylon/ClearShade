@@ -1,0 +1,112 @@
+pragma language_version 0.29;
+import CompactStandardLibrary;
+
+// financing_registry: "no two member banks finance the same shipment" (DESIGN §6).
+//
+// What is public: the admin commitment, the lifetime cap, the member leaves, and every
+// claim (shipment key, two commitments, two times). What stays private: the member
+// secret, the audit tag and leaf derived from it, the Merkle path, the claim secret and
+// the admin secret. Nothing published by registerClaim or releaseClaim depends on the
+// caller's identity except audit_commitment, which only the holder of the caller's audit
+// tag (the caller and the consortium auditor) can recompute.
+//
+// Block time is in seconds since the Unix epoch (DESIGN §17). ONE_HOUR below and the
+// max_claim_life the constructor receives are in the same unit.
+
+export struct Claim {
+  owner_commitment: Bytes<32>,
+  audit_commitment: Bytes<32>,
+  registered_at: Uint<64>,
+  expires_at: Uint<64>
+}
+
+export sealed ledger admin_commitment: Bytes<32>;
+export sealed ledger max_claim_life: Uint<64>;
+export ledger members: MerkleTree<10, Bytes<32>>;
+export ledger claims: Map<Bytes<32>, Claim>;
+
+witness memberSecret(): Bytes<32>;
+witness memberPath(leaf: Bytes<32>): MerkleTreePath<10, Bytes<32>>;
+witness claimSecret(key: Bytes<32>): Bytes<32>;
+witness adminSecret(): Bytes<32>;
+
+constructor(life: Uint<64>) {
+  admin_commitment = disclose(adminKey(adminSecret()));
+  max_claim_life = disclose(life);
+}
+
+// The hashes of DESIGN §6.2, exported so that scripts, tests and the bank node compute
+// them with this code and no second implementation. Each has its own domain tag, so a
+// value of one kind can never stand in for another.
+export pure circuit adminKey(sk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "clearshade:admin"), sk]);
+}
+export pure circuit auditTag(memberSk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "clearshade:audit"), memberSk]);
+}
+export pure circuit memberLeaf(tag: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "clearshade:member"), tag]);
+}
+export pure circuit ownerCommitment(claimSk: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "clearshade:owner"), claimSk]);
+}
+export pure circuit auditCommitment(tag: Bytes<32>, key: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<3, Bytes<32>>>([pad(32, "clearshade:claim-audit"), tag, key]);
+}
+
+circuit requireAdmin(): [] {
+  assert(disclose(adminKey(adminSecret())) == admin_commitment, "Only the admin can do this");
+}
+
+// Minimal membership management (#27 adds removeMember and the full tests). The leaf is
+// memberLeaf(auditTag(member secret)), computed by the bank and handed to the consortium.
+export circuit addMember(leaf: Bytes<32>): [] {
+  requireAdmin();
+  assert(!members.isFull(), "Member list is full");
+  members.insert(disclose(leaf));
+}
+
+// Registers the caller's claim on a shipment key. Check and insert are one transaction,
+// so two banks cannot both pass.
+export circuit registerClaim(key: Bytes<32>, registered_at: Uint<64>, expires_at: Uint<64>): [] {
+  const k = disclose(key);
+  const reg = disclose(registered_at);
+  const exp = disclose(expires_at);
+
+  // Membership. The tag, the leaf and the path stay private: only the leaf-match
+  // boolean and the path's root (which must equal the public root) are disclosed.
+  const tag = auditTag(memberSecret());
+  const leaf = memberLeaf(tag);
+  const path = memberPath(leaf);
+  assert(disclose(path.leaf == leaf), "Path is not for this member");
+  assert(members.checkRoot(disclose(merkleTreePathRoot<10, Bytes<32>>(path))), "Not a member");
+
+  // Freshness: registered_at is the block time, to within one hour (3600 seconds).
+  assert(blockTimeGte(reg), "registered_at is in the future");
+  assert(blockTimeLt((reg + 3600) as Uint<64>), "registered_at is stale");
+
+  // Uniqueness: no claim on this key, or one that has expired.
+  if (claims.member(k)) {
+    assert(blockTimeGte(claims.lookup(k).expires_at), "Shipment already has an active claim");
+  }
+
+  // Limits.
+  assert(blockTimeLt(exp), "Expiry is not in the future");
+  assert(exp <= reg + max_claim_life, "Expiry beyond lifetime cap");
+
+  claims.insert(k, Claim {
+    owner_commitment: disclose(ownerCommitment(claimSecret(k))),
+    audit_commitment: disclose(auditCommitment(tag, k)),
+    registered_at: reg,
+    expires_at: exp
+  });
+}
+
+// Removes a claim. Needs the claim secret only, not membership, so a bank that has been
+// removed can still release what it registered.
+export circuit releaseClaim(key: Bytes<32>): [] {
+  const k = disclose(key);
+  assert(claims.member(k), "No claim for this key");
+  assert(disclose(ownerCommitment(claimSecret(k)) == claims.lookup(k).owner_commitment), "Not the claim owner");
+  claims.remove(k);
+}

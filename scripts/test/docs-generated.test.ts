@@ -29,6 +29,7 @@ describe("the committed documents", () => {
     const generated = generateDocs(inputs);
     expect(generated.contracts).toBe(inputs.contracts);
     expect(generated.api).toBe(inputs.api);
+    expect(generated.readme).toBe(inputs.readme);
   });
 
   it("come out the same when generated from their own output", () => {
@@ -44,6 +45,7 @@ describe("the committed documents", () => {
       "midnight-deployed",
     ]);
     expect(generatedBlocks(inputs.api)).toEqual(["problem-types", "platform", "bank-node"]);
+    expect(generatedBlocks(inputs.readme)).toEqual(["deployed-contracts", "demo-run"]);
   });
 });
 
@@ -102,6 +104,46 @@ describe("docs/CONTRACTS.md", () => {
   });
 });
 
+describe("README.md", () => {
+  const deployment = parseDeployment(JSON.parse(readFileSync(resolve(ROOT, PATHS.deployment), "utf8")));
+  const deployed = block(inputs.readme, "deployed-contracts");
+
+  it("shows the policy IDs and the registry address of the deployment file", () => {
+    const { registry, deposit } = deployment;
+    if (!registry || !deposit)
+      throw new Error("The Preprod deployment has no registry or no deposit policy.");
+    for (const value of [registry.policyId, registry.address, deposit.policyId])
+      expect(deployed).toContain(value);
+  });
+
+  it("shows no 28-byte hash and no address that the deployment file does not hold", () => {
+    const file = readFileSync(resolve(ROOT, PATHS.deployment), "utf8");
+    const values = new Set(deployed.match(/\b(?:[0-9a-f]{56}|addr_test1[0-9a-z]+)\b/g));
+    expect(values.size).toBeGreaterThan(0);
+    for (const value of values) expect(file).toContain(value);
+  });
+
+  it("says a contract is not deployed for as long as its deployment file has none", () => {
+    expect(deployed.includes("| Title | Cardano Preprod | Not deployed yet |")).toBe(
+      deployment.title === null,
+    );
+    expect(deployed.includes("| Financing registry | Midnight Preview | — | Not deployed yet |")).toBe(
+      inputs.midnight === null,
+    );
+  });
+
+  it("lists no demo transaction for as long as the final run is not written down", () => {
+    const run = block(inputs.readme, "demo-run");
+    expect(run.includes("The final run has not happened yet.")).toBe(inputs.demoRun === null);
+    if (inputs.demoRun === null) expect(run).not.toMatch(/[0-9a-f]{64}/);
+  });
+
+  it("names only test networks in its generated blocks", () => {
+    for (const name of ["deployed-contracts", "demo-run"])
+      expect(block(inputs.readme, name)).not.toMatch(/mainnet|https:\/\/cardanoscan\.io/i);
+  });
+});
+
 describe("docs/API.md", () => {
   it("lists every problem type of the shared schemas", () => {
     const types = block(inputs.api, "problem-types");
@@ -123,6 +165,7 @@ describe("readInputs", () => {
   const required = {
     "docs/CONTRACTS.md": "contracts",
     "docs/API.md": "api",
+    "README.md": "readme",
     "docs/DESIGN.md": "design",
     "contracts/cardano/plutus.json": '{"blueprint":true}',
     "deployments/preprod.json": '{"deployment":true}',
@@ -138,6 +181,7 @@ describe("readInputs", () => {
       expect(readInputs(root)).toEqual({
         contracts: "contracts",
         api: "api",
+        readme: "readme",
         design: "design",
         blueprint: { blueprint: true },
         deployment: { deployment: true },
@@ -149,6 +193,7 @@ describe("readInputs", () => {
           { path: "contracts/cardano/validators/b.ak", text: "test b() {}" },
         ],
         problemTypes: Object.values(PROBLEM_TYPES),
+        demoRun: null,
       });
     } finally {
       rmSync(root, { recursive: true });
@@ -161,12 +206,14 @@ describe("readInputs", () => {
       "deployments/midnight-preview.json": '{"file":"midnight"}',
       "docs/openapi/platform.json": '{"file":"platform"}',
       "docs/openapi/bank-node.json": '{"file":"bank-node"}',
+      "docs/demo-run.json": '{"file":"demo-run"}',
     });
     try {
       const read = readInputs(root);
       expect(read.midnight).toEqual({ file: "midnight" });
       expect(read.platformApi).toEqual({ file: "platform" });
       expect(read.bankNodeApi).toEqual({ file: "bank-node" });
+      expect(read.demoRun).toEqual({ file: "demo-run" });
     } finally {
       rmSync(root, { recursive: true });
     }
@@ -219,6 +266,36 @@ describe("generateDocs", () => {
     expect(block(contracts, "midnight-deployed")).toContain(
       "From `deployments/midnight-preview.json`:\n\n| Field | Value |\n| --- | --- |\n| `contractAddress` | `0200abcd` |",
     );
+  });
+
+  it("puts both chains' deployments and the final run into the README", () => {
+    const tx = "a1".repeat(32);
+    const { readme } = generateDocs({
+      ...inputs,
+      midnight: { contractAddress: "0200abcd" },
+      demoRun: {
+        date: "2026-12-12",
+        validators: "validators-v1",
+        steps: [{ step: "Issue", chain: "cardano", tx }],
+      },
+    });
+    expect(block(readme, "deployed-contracts")).toContain(
+      "| Financing registry | Midnight Preview | — | `0200abcd` |",
+    );
+    expect(block(readme, "demo-run")).toContain(
+      "From `docs/demo-run.json`: the run of 2026-12-12, on the validators tagged `validators-v1`.",
+    );
+    expect(block(readme, "demo-run")).toContain(
+      `| 1 | Issue | Cardano Preprod | [\`${tx}\`](https://preprod.cardanoscan.io/transaction/${tx}) |`,
+    );
+    // The hand-written text around the blocks is not touched.
+    const outside = (text: string) =>
+      text.replace(/<!-- BEGIN GENERATED[\s\S]*?<!-- END GENERATED: [a-z-]+ -->/g, "");
+    expect(outside(readme)).toBe(outside(inputs.readme));
+  });
+
+  it("refuses a final run that is not in the expected form, and writes nothing", () => {
+    expect(() => generateDocs({ ...inputs, demoRun: { steps: [] } })).toThrow();
   });
 
   it("refuses a blueprint with a hash that is not a script hash", () => {

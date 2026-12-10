@@ -15,7 +15,8 @@
     "deploy:cardano": "tsx src/deploy-cardano.ts",
     "registry:update": "tsx src/registry-update.ts",
     "cardano:send": "tsx src/cardano-send.ts",
-    "docs:gen": "tsx src/docs-gen.ts"
+    "docs:gen": "tsx src/docs-gen.ts",
+    "docs:links": "tsx src/docs-links.ts"
   },
   "devDependencies": {
     "@types/node": "22.20.7",

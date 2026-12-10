@@ -1,23 +1,23 @@
 /*
  * pnpm docs:gen [--check]
  *
- * Fills the generated blocks of docs/CONTRACTS.md and docs/API.md (#52) from the blueprint, the
- * deployment files, the Aiken sources, DESIGN §5.7 and the exported OpenAPI documents. The
- * hand-written text around the blocks is left as it is.
+ * Fills the generated blocks of docs/CONTRACTS.md and docs/API.md (#52) and of the README (#53)
+ * from the blueprint, the deployment files, the Aiken sources, DESIGN §5.7, the exported OpenAPI
+ * documents and docs/demo-run.json. The hand-written text around the blocks is left as it is.
  *
  * With --check nothing is written: the script fails if a document is out of date. CI runs that.
  * It reads no network and no secret.
  */
 import { resolve } from "node:path";
 
-import { generateDocs, PATHS, readInputs } from "./docs/generate.js";
+import { DOCUMENTS, generateDocs, PATHS, readInputs } from "./docs/generate.js";
 import { cliOptions, ROOT, writeFileAtomic } from "./lib/env.js";
 
 function main(): void {
   const options = cliOptions({ check: { type: "boolean" } });
   const inputs = readInputs(ROOT);
   const generated = generateDocs(inputs);
-  const stale = (["contracts", "api"] as const).filter((name) => generated[name] !== inputs[name]);
+  const stale = DOCUMENTS.filter((name) => generated[name] !== inputs[name]);
 
   if (stale.length === 0) {
     console.log("The generated documents are up to date.");

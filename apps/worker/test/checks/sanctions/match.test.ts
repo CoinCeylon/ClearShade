@@ -2,11 +2,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { SanctionsEntry, type SanctionsSnapshot } from "@clearshade/shared";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   buildSanctionsList,
   DEFAULT_MATCH_THRESHOLD,
+  type SanctionsList,
   bestScore,
   isPotentialMatch,
   nameScore,
@@ -387,7 +388,7 @@ describe("screening is local and fast", () => {
     }
   });
 
-  it("screens 10 names against a list of 40,000 made-up names in well under a second", () => {
+  describe("against a list as large as a real one", () => {
     // Syllables, not names: the list only has to be as large as a real one.
     const syllables = [
       "ZA",
@@ -409,28 +410,37 @@ describe("screening is local and fast", () => {
     ];
     const word = (n: number) =>
       `${syllables[n % 16]}${syllables[(n >> 4) % 16]}${syllables[(n >> 8) % 16]}${syllables[(n >> 12) % 16]}`;
-    const entries = Array.from({ length: 20_000 }, (_, i) =>
-      entity(`GEN-${i}`, `${word(i)} ${word(i * 7 + 3)} TRADING`, `${word(i * 13 + 5)} ${word(i)}`),
-    );
-    const list = buildSanctionsList(snapshot(entries));
-    expect(list.entries).toBe(20_000);
-    const names = [
-      "Demo Tea Exporters (Pvt) Ltd",
-      "Demo Importer GmbH",
-      "Bank C",
-      "Demo Ocean Line",
-      "Demo Voyager",
-      "Harbour Trading Hamburg",
-      "General Trading Company",
-      `${word(4242)} ${word(4242 * 7 + 3)} Trading`,
-      `${word(77)} Shipping`,
-      "Zaquovexmir Tolbrukep Trading",
-    ].map((name) => normaliseName(name));
-    const started = performance.now();
-    const found = names.map((name) => list.screen(name));
-    const elapsed = performance.now() - started;
-    expect(found[7]?.map((match) => match.id)).toContain("GEN-4242");
-    expect(found[0]).toEqual([]);
-    expect(elapsed).toBeLessThan(1000);
+    let list: SanctionsList;
+
+    // Indexing 40,000 names happens once, when the worker starts. It is the set-up here, not what is measured.
+    beforeAll(() => {
+      const entries = Array.from({ length: 20_000 }, (_, i) =>
+        entity(`GEN-${i}`, `${word(i)} ${word(i * 7 + 3)} TRADING`, `${word(i * 13 + 5)} ${word(i)}`),
+      );
+      list = buildSanctionsList(snapshot(entries));
+    });
+
+    it("screens 10 names against 40,000 made-up names in well under a second of processor time", () => {
+      expect(list.entries).toBe(20_000);
+      const names = [
+        "Demo Tea Exporters (Pvt) Ltd",
+        "Demo Importer GmbH",
+        "Bank C",
+        "Demo Ocean Line",
+        "Demo Voyager",
+        "Harbour Trading Hamburg",
+        "General Trading Company",
+        `${word(4242)} ${word(4242 * 7 + 3)} Trading`,
+        `${word(77)} Shipping`,
+        "Zaquovexmir Tolbrukep Trading",
+      ].map((name) => normaliseName(name));
+      // Processor time of this test's own process, not the clock: a busy machine does not change it.
+      const before = process.cpuUsage();
+      const found = names.map((name) => list.screen(name));
+      const used = process.cpuUsage(before);
+      expect(found[7]?.map((match) => match.id)).toContain("GEN-4242");
+      expect(found[0]).toEqual([]);
+      expect((used.user + used.system) / 1000).toBeLessThan(1000);
+    });
   });
 });

@@ -1,0 +1,57 @@
+{
+  "schema": "clearshade.sanctions-snapshot/v1",
+  "listsVersion": "2026-12-01",
+  "fictional": true,
+  "entries": [
+    {
+      "source": "OFAC-SDN",
+      "id": "TEST-SDN-0001",
+      "kind": "entity",
+      "names": ["BLACKLISTED TRADING COMPANY LIMITED", "Blacklisted Trading FZE"]
+    },
+    {
+      "source": "OFAC-SDN",
+      "id": "TEST-SDN-0002",
+      "kind": "individual",
+      "names": ["EXAMPLOV, Ivan Testovich", "Ivan EXAMPLOV"]
+    },
+    {
+      "source": "OFAC-SDN",
+      "id": "TEST-SDN-0003",
+      "kind": "vessel",
+      "names": ["SANCTIONED STAR"],
+      "imo": "9999999"
+    },
+    {
+      "source": "OFAC-SDN",
+      "id": "TEST-SDN-0004",
+      "kind": "entity",
+      "names": ["Ocean Shadow Logistics S.A."]
+    },
+    {
+      "source": "OFAC-SDN",
+      "id": "TEST-SDN-0005",
+      "kind": "entity",
+      "names": ["Xörnqvist Façade Handel GmbH"]
+    },
+    {
+      "source": "UN",
+      "id": "TEST-UN-0001",
+      "kind": "entity",
+      "names": ["Fictional Front Organisation", "FFO Holdings"]
+    },
+    {
+      "source": "UN",
+      "id": "TEST-UN-0002",
+      "kind": "individual",
+      "names": ["Placeholder Qwertyson"]
+    },
+    {
+      "source": "UN",
+      "id": "TEST-UN-0003",
+      "kind": "vessel",
+      "names": ["MV Grey Heron Seven"],
+      "imo": "9999998"
+    }
+  ]
+}

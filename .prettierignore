@@ -12,3 +12,6 @@ infra/yaci
 
 # written by pnpm deploy:cardano (#10) in its own layout
 deployments/*.json
+
+# written by pnpm sanctions:snapshot (#59) in its own layout; the manifest pins each snapshot by its SHA-256
+apps/worker/data/sanctions

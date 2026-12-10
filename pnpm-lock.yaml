@@ -307,7 +307,54 @@ importers:
         specifier: 22.20.7
         version: 22.20.7
 
-  packages/midnight: {}
+  packages/midnight:
+    dependencies:
+      '@clearshade/financing-registry':
+        specifier: workspace:*
+        version: link:../../contracts/midnight
+      '@midnight-ntwrk/compact-runtime':
+        specifier: 0.22.0
+        version: 0.22.0
+      '@midnightntwrk/midnight-js-contracts':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@midnightntwrk/midnight-js-http-client-proof-provider':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@midnightntwrk/midnight-js-indexer-public-data-provider':
+        specifier: 6.0.0
+        version: 6.0.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@midnightntwrk/midnight-js-level-private-state-provider':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@midnightntwrk/midnight-js-node-zk-config-provider':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@midnightntwrk/midnight-js-protocol':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@midnightntwrk/midnight-js-types':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@midnightntwrk/midnight-js-utils':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@midnightntwrk/wallet-sdk':
+        specifier: 2.0.1
+        version: 2.0.1(@effect/platform@0.97.2(effect@3.22.6))(tar-stream@3.3.0(bare-buffer@3.7.4))(testcontainers@12.2.2(bare-buffer@3.7.4))(ws@8.23.2)
+      rxjs:
+        specifier: 7.8.2
+        version: 7.8.2
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@midnightntwrk/testkit-js':
+        specifier: 6.0.0
+        version: 6.0.0(@effect/platform@0.97.2(effect@3.22.6))(bare-buffer@3.7.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tar-stream@3.3.0(bare-buffer@3.7.4))
+      '@types/node':
+        specifier: 22.20.7
+        version: 22.20.7
 
   packages/shared:
     dependencies:
@@ -370,31 +417,16 @@ importers:
       '@clearshade/financing-registry':
         specifier: workspace:*
         version: link:../contracts/midnight
+      '@clearshade/midnight':
+        specifier: workspace:*
+        version: link:../packages/midnight
       '@clearshade/shared':
         specifier: workspace:*
         version: link:../packages/shared
       '@meshsdk/core':
         specifier: 1.9.2
         version: 1.9.2(@bufbuild/protobuf@1.10.1)(@harmoniclabs/bytestring@1.0.0)(@harmoniclabs/crypto@0.2.5)(rxjs@7.8.2)
-      '@midnightntwrk/midnight-js-contracts':
-        specifier: 6.0.0
-        version: 6.0.0
-      '@midnightntwrk/midnight-js-http-client-proof-provider':
-        specifier: 6.0.0
-        version: 6.0.0
-      '@midnightntwrk/midnight-js-indexer-public-data-provider':
-        specifier: 6.0.0
-        version: 6.0.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@midnightntwrk/midnight-js-node-zk-config-provider':
-        specifier: 6.0.0
-        version: 6.0.0
       '@midnightntwrk/midnight-js-protocol':
-        specifier: 6.0.0
-        version: 6.0.0
-      '@midnightntwrk/midnight-js-types':
-        specifier: 6.0.0
-        version: 6.0.0
-      '@midnightntwrk/midnight-js-utils':
         specifier: 6.0.0
         version: 6.0.0
       '@midnightntwrk/testkit-js':

@@ -1,5 +1,7 @@
 //// Tests for the mint rules of `clearshade/title_rules` (DESIGN §5.4 "Mint redeemers" and
 //// "Mint-time invariant"). Names are stable: issue #20 and DESIGN §5.7 list them.
+//// The named loophole tests are in `clearshade/tests/loopholes` and the signer matrix in
+//// `clearshade/tests/signers`.
 //// Every transaction is `testkit.issue_tx` or `testkit.retire_tx` with one thing changed.
 ////
 //// A test marked `fail` covers a rule that halts the script (an `expect`); the others cover a
@@ -8,7 +10,7 @@
 use aiken/cbor
 use aiken/collection/list
 use aiken/primitive/bytearray
-use cardano/address.{Address, Inline, Script, VerificationKey}
+use cardano/address.{Address, Inline, Script}
 use cardano/assets.{AssetName}
 use cardano/transaction.{
   DatumHash, InlineDatum, Input, NoDatum, Output, OutputReference, Transaction,
@@ -108,10 +110,6 @@ test title_asset_name_differs_per_output_index() {
 
 // --- mint Issue: happy paths -------------------------------------------------
 
-test issue_ok() {
-  issue(issue_tx())
-}
-
 /// The validator does not check `holder` at mint: custody checks it off-chain (#16).
 test issue_any_holder_ok() {
   issue_with_datum(
@@ -160,37 +158,6 @@ test issue_real_registry_beside_copy_ok() {
 
 // --- mint Issue: the mint-time invariant (T1, T6) ----------------------------
 
-/// T1: the title goes to the carrier's key address, where no lock would apply.
-test mint_into_wallet_fails() {
-  !issue(
-    issue_tx()
-      |> testkit.with_title_output(
-          Output {
-            ..title_output(),
-            address: address.from_verification_key(fixtures.carrier),
-          },
-        ),
-  )
-}
-
-/// T6: the title script is the payment credential, but the address has a staking part.
-test mint_to_staked_address_fails() {
-  !issue(
-    issue_tx()
-      |> testkit.with_title_output(
-          Output {
-            ..title_output(),
-            address: Address {
-              payment_credential: Script(fixtures.title_policy),
-              stake_credential: Some(
-                Inline(VerificationKey(fixtures.stake_key)),
-              ),
-            },
-          },
-        ),
-  )
-}
-
 /// The same with a script as the staking part.
 test mint_to_script_staked_address_fails() {
   !issue(
@@ -229,7 +196,7 @@ test issue_by_non_carrier_fails() {
       fixtures.seed,
       TitleDatum { ..fixtures.title_active, carrier: fixtures.stranger },
     )
-      |> testkit.with_signers([fixtures.stranger]),
+      |> testkit.tx_signed_by([fixtures.stranger]),
   )
 }
 
@@ -240,17 +207,17 @@ test issue_by_registry_bank_fails() {
       fixtures.seed,
       TitleDatum { ..fixtures.title_active, carrier: fixtures.bank_c },
     )
-      |> testkit.with_signers([fixtures.bank_c]),
+      |> testkit.tx_signed_by([fixtures.bank_c]),
   )
 }
 
 /// The datum names a registry carrier who did not sign.
 test issue_carrier_not_signing_fails() {
-  !issue(issue_tx() |> testkit.with_signers([fixtures.stranger]))
+  !issue(issue_tx() |> testkit.tx_signed_by([fixtures.stranger]))
 }
 
 test issue_unsigned_fails() {
-  !issue(issue_tx() |> testkit.with_signers([]))
+  !issue(issue_tx() |> testkit.tx_signed_by([]))
 }
 
 /// A registry carrier signs, but the datum names somebody else as the carrier.
@@ -262,32 +229,6 @@ test issue_datum_names_other_carrier_fails() {
 
 test issue_without_registry_fails() fail {
   issue(issue_tx() |> testkit.with_reference_inputs([]))
-}
-
-/// The signer is a carrier only in a registry copy that does not hold the auth NFT.
-test issue_registry_copy_without_nft_fails() fail {
-  issue(
-    testkit.issue_tx(
-      fixtures.seed,
-      TitleDatum { ..fixtures.title_active, carrier: fixtures.stranger },
-    )
-      |> testkit.with_signers([fixtures.stranger])
-      |> testkit.with_reference_inputs([fake_registry()]),
-  )
-}
-
-/// With the real registry and a copy beside it, a carrier listed only in the copy counts for nothing.
-test issue_carrier_only_in_copy_beside_real_fails() {
-  !issue(
-    testkit.issue_tx(
-      fixtures.seed,
-      TitleDatum { ..fixtures.title_active, carrier: fixtures.stranger },
-    )
-      |> testkit.with_signers([fixtures.stranger])
-      |> testkit.with_reference_inputs(
-          [fake_registry(), fixtures.registry_input()],
-        ),
-  )
 }
 
 /// The registry is spent, not referenced: it is not among the reference inputs.

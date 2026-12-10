@@ -163,8 +163,12 @@ One trade lane: Colombo tea or apparel exports to the EU, with two banks and one
 
 ## 8. Legal basis
 
-- Electronic transferable records are recognised in jurisdictions that adopted the UNCITRAL Model Law on Electronic Transferable Records (MLETR), for example Singapore and the UK.
-- Sri Lanka's position under its Electronic Transactions Act is **pending** (#54). Commentary in the Sri Lankan press says local banks do not yet accept electronic bills of lading for letters of credit, which matches the ESCAP findings.
+This section is research from public sources, read on 10 December 2026. It is **not legal advice**. The full note and its sources are in DESIGN [§17](DESIGN.md#17-open-items-to-verify).
+
+- Electronic transferable records are recognised where the law provides for them. Singapore adopted the UNCITRAL Model Law on Electronic Transferable Records (MLETR) in 2021. The UK passed its own Electronic Trade Documents Act in 2023, which UNCITRAL lists as influenced by the Model Law.
+- **Sri Lanka has not adopted the MLETR.** Its Electronic Transactions Act, No. 19 of 2006, recognises electronic records in general and does not list bills of lading among its exclusions. But it has no rule that makes holding or transferring an electronic record equal to holding or transferring a paper bill of lading.
+- Practice matches the law: the ESCAP working paper finds that Sri Lankan banks do not accept electronic bills of lading for trade finance, that Customs relies on paper, and that stakeholders stay cautious without explicit recognition in statute.
+- **For the pilot:** phase 1, the financing check, does not depend on this, because the bank lends on its usual paper documents. In phase 2 the paper bill, or the carrier's own electronic bill, stays the legal document, and the ClearShade title is a record the members agree by contract to follow. A Sri Lankan lawyer must confirm this before real use.
 - Mode A follows documents against payment as described in the ICC Uniform Rules for Collections (URC 522).
 - The API is inspired by DCSA's electronic bill of lading standards. It is **not** DCSA-certified.
 
@@ -185,4 +189,5 @@ One trade lane: Colombo tea or apparel exports to the EU, with two banks and one
 - Association of Banks in Singapore and SGTraDex (2025). [Trade Finance Registry and SGTraDex launch bill of lading genuineness check](https://abs.org.sg/docs/library/trade-finance-registry-and-sgtradex-further-strengthen-trade-finance-risk-mitigation-with-real-time-bill-of-lading-genuineness-check.pdf).
 - Global Trade Review. [Singapore's anti-fraud trade registry eyes expansion](https://www.gtreview.com/news/digital-trade/singapores-anti-fraud-trade-registry-eyes-expansion/).
 - Maersk. [How to transfer the bill of lading ownership to another party](https://www.maersk.com/support/faqs/how-to-transfer-the-bill-of-lading-ownership-to-another-party) and [easy online release of cargo to your consignee](https://www.maersk.com/news/articles/2024/05/20/easy-online-release-of-cargo-to-your-consignee).
+- Sri Lanka's Electronic Transactions Act, UNCITRAL's MLETR status page and the Singapore and UK Acts: links in DESIGN [§17](DESIGN.md#17-open-items-to-verify).
 - Daily FT (Sri Lanka). [Global shipping is going paperless — Sri Lanka risks being left behind on electronic bill of lading](https://www.ft.lk/shippingaviation/Global-shipping-is-going-paperlessSri-Lanka-risks-being-left-behind-on-electronic-Bill-of-Lading/21-785935). Commentary, not an official source.

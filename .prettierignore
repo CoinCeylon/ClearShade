@@ -12,3 +12,6 @@ infra/yaci
 
 # written by pnpm deploy:cardano (#10) in its own layout
 deployments/*.json
+
+# written by drizzle-kit (#14) in its own layout
+apps/api/drizzle/meta

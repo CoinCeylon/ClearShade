@@ -23,7 +23,8 @@ pnpm --filter @clearshade/api dev         # http://127.0.0.1:4000, restarts on c
 | `GET /v1/ping` | The example route                                                                                               |
 
 `pnpm --filter @clearshade/api build` then `start` runs the compiled server. `test` needs no
-network and no database: the readiness checks and the pool are passed in, and the tests pass fakes.
+network. Apart from the database tests (below), it needs no database either: the readiness checks
+and the pool are passed in, and the tests pass fakes.
 
 ## Configuration
 
@@ -59,6 +60,54 @@ Test networks only: `KOIOS_URL` is refused if it points at Koios mainnet.
 
 Test a route with `app.inject(...)`; `test/helpers.ts` builds an app with fake dependencies and
 checks problem documents (`expectProblem`).
+
+## Database
+
+PostgreSQL, through Drizzle. `src/db/schema.ts` is the schema (DESIGN §8.6); the SQL migrations in
+`drizzle/` are generated from it and committed.
+
+| Command | What it does | Connects as |
+| --- | --- | --- |
+| `pnpm --filter @clearshade/api db:migrate` | Applies the migrations that are not yet applied | `DATABASE_MIGRATION_URL` (`clearshade_owner`) |
+| `pnpm --filter @clearshade/api db:seed` | The demo's organisations, one user per role, API keys for the bank nodes and the carrier simulator | `DATABASE_URL` (`clearshade_app`) |
+| `pnpm --filter @clearshade/api db:generate` | Writes a new migration after `schema.ts` changed. Needs no database | nothing |
+| `pnpm --filter @clearshade/api db:studio` | drizzle-kit's table browser | `DATABASE_MIGRATION_URL` |
+
+Two roles (made by `infra/postgres/init`): the owner changes the schema and runs migrations; the API
+runs as `clearshade_app`, which can read and write rows and nothing else.
+
+The seed can be run again at any time and changes nothing the second time. A new API key is printed
+once and stored only as its SHA-256; a password is stored only as an argon2id hash. Passwords come
+from `SEED_DEMO_PASSWORD`, or one is made up and printed once. `-- --reset-passwords` gives existing
+users the password again; `-- --rotate-keys` replaces every seeded key. Put what the seed prints in
+your own `.env` or the bank nodes' env files. Never commit it.
+
+What this database never holds: a loan amount, tenor, rate or client. `financing_requests` has no
+such column, and `listings` takes amounts only for an atomic swap, whose terms are public on Cardano
+(a CHECK constraint refuses them for a bank-confirmed sale). `audit_log` is append-only: a trigger
+refuses UPDATE, DELETE and TRUNCATE for every role.
+
+To change the schema: edit `schema.ts`, run `db:generate`, read the SQL it wrote, commit both. A test
+fails while the two differ. A migration that adds a table should state the runtime role's grants,
+as `drizzle/0001_audit_log_append_only.sql` does.
+
+Other packages import the schema and client as `@clearshade/api/db`.
+
+### Database tests
+
+The tests in `test/db` need a real PostgreSQL 16. They read `DATABASE_URL`, which must be a
+**superuser** connection to a database whose name ends in `_test`, as the CI service gives:
+
+```sh
+DATABASE_URL=postgres://postgres:<password>@127.0.0.1:5432/clearshade_test pnpm --filter @clearshade/api test
+```
+
+Each test file makes a database of its own beside that one and drops it afterwards; the two roles
+are made if they are missing. A database whose name does not end in `_test` is never touched.
+
+Without a usable `DATABASE_URL` these tests are skipped and say so on stderr. On CI (`CI` set) they
+fail instead, so they cannot be left out there. `turbo.json` in this package passes `DATABASE_URL`
+to the test task: turbo does not hand a task any variable that is not declared.
 
 ## Logs
 

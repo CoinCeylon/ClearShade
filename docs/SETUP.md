@@ -243,7 +243,56 @@ The AI check signs each report with an Ed25519 key (DESIGN §12.2). The key is a
 
 Never commit the seed and never paste it anywhere. Replacing the key makes earlier reports fail verification against the new public key; key rotation is not built.
 
-## 8. Sanctions snapshot (#59)
+## 8. The financing registry on the local Midnight network (#12)
+
+Test networks only. The contract is `contracts/midnight/financing_registry.compact`; its compiled output is committed in `contracts/midnight/managed/financing_registry/`, so the tests run without the compiler:
+
+```bash
+pnpm --filter @clearshade/financing-registry test
+```
+
+To deploy it on the local network (network ID `undeployed`) and call it:
+
+1. **Start the local services:** `pnpm infra:up` (node, indexer and proof server; see [§2](#2-first-run)).
+2. **Write the prover keys.** They are not in git (11 MB, 45 MB and 11 MB), and the proof server needs them. This needs the Compact toolchain 0.37.0:
+   ```bash
+   pnpm --filter @clearshade/financing-registry compact
+   git status --short contracts/midnight/managed   # must print nothing: the committed files do not change
+   ```
+   The committed manifest (`compiler/contract-manifest.json`) holds the SHA-256 of every file, the prover keys included. The deploy script checks the folder against it and stops if a file is missing or differs.
+3. **Create the secrets**, once. Each is 32 random bytes in `.keys/`, which git ignores; the script never overwrites one and never prints one:
+   ```bash
+   pnpm midnight:member gen --party consortium   # .keys/consortium/admin-secret.hex
+   pnpm midnight:member gen --party bank-a       # .keys/bank-a/member-secret.hex
+   pnpm midnight:member gen --party bank-b
+   ```
+4. **Deploy and onboard the two banks:**
+   ```bash
+   pnpm deploy:midnight --network undeployed
+   ```
+   It pays with the wallet the local node funds at genesis (the one the official examples use), deploys with a lifetime cap of 365 days, adds the leaves of `bank-a` and `bank-b`, and writes `deployments/midnight-undeployed.json`. Git ignores that file: `pnpm infra:down` or `infra:reset` starts a new chain, and the next run deploys again. Run twice on one chain, it keeps the contract and adds only leaves that are missing.
+5. **Smoke run:**
+   ```bash
+   pnpm midnight:smoke --network undeployed
+   ```
+   A run that went well prints six steps and ends with `SMOKE OK`. The transaction IDs and block numbers below are placeholders:
+   ```text
+   unit       registered_at in milliseconds refused (registered_at_in_future): block time is in seconds
+   register   bank-a registered a claim  tx <id>  block <n>
+   indexer    shows the claim (registered_at <seconds>, expires_at <seconds>)
+   refusal    bank-b refused on the same key (already_financed)
+   release    bank-a released the claim  tx <id>  block <n>
+   indexer    shows the key free again
+
+   SMOKE OK: register, refusal, release
+   ```
+   Any other outcome is an error and exit code 1. A claim the run registered is released before it stops.
+
+`--network preview` is refused by both scripts until the Preview deployment (#27).
+
+After a change to the `.compact` file, run step 2 again and commit `contracts/midnight/managed/` with it: the tests run against the committed output, and CI compiles the source separately.
+
+## 9. Sanctions snapshot (#59)
 
 Rule R12 screens the party and vessel names of a check against a snapshot of sanctions lists kept as a file on the worker's machine. Nothing is downloaded at run time and no name leaves the machine. A potential match is for a person to review; it never fails a check by itself. This is a demonstration of screening, not compliance advice.
 

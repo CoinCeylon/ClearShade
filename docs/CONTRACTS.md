@@ -28,8 +28,8 @@ Test networks only: Cardano Preprod and Midnight Preview. Nothing here has value
 | `always_fail` | Cardano | Built and deployed. Holds the reference scripts |
 | `registry` | Cardano | Built, tested and deployed |
 | `deposit` | Cardano | Built, tested and deployed |
-| `title` | Cardano | **Designed, not built yet.** [§7](#7-title) gives its rules from DESIGN §5.4. Its types appear in [§4](#4-validators-and-their-types) once it is in the blueprint |
-| `financing_registry` | Midnight | **Designed, not built yet.** [§9](#9-midnight-financing_registry) gives its design from DESIGN §6 |
+| `title` | Cardano | **Partly built, not deployed.** Built and tested: the minting policy (`Issue`, `Retire`), the six spend invariants, and `Transfer`, `Pledge`, `ReleasePledge` and `Enforce`. Not built yet: `List`, `CancelListing`, `Buy`, `ConfirmRelease` and `Surrender`, which refuse every use. [§7](#7-title) gives its rules from DESIGN §5.4; its types are in [§4](#4-validators-and-their-types) |
+| `financing_registry` | Midnight | **Built in part, not deployed.** `registerClaim`, `releaseClaim` and a minimal `addMember` are written and pass their simulator tests (#12). `renewClaim`, `removeMember` and the Preview deployment follow in #27. See [§9](#9-midnight-financing_registry) |
 
 The table above is written by hand. The generated parts below show what the blueprint and the deployment files hold, so they are the check on it.
 
@@ -118,9 +118,31 @@ Script hash in the blueprint, **before** parameters are applied: `b503ecb9227c12
 | `spend` | `RegistryDatum` | `RegistryAction` |
 | `else` | — | — |
 
+### `title`
+
+Script hash in the blueprint, **before** parameters are applied: `0650df788ae504bd01226f2427c55e0365fe211a5085f23904c70e5f`. This is not the deployed hash: see the table of what is deployed.
+
+| Parameter | Type |
+| --- | --- |
+| `registry_policy` | `PolicyId` |
+| `deposit_policy` | `PolicyId` |
+
+| Handler | Datum | Redeemer |
+| --- | --- | --- |
+| `mint` | — | `TitleMint` |
+| `spend` | `TitleDatum` | `TitleAction` |
+| `else` | — | — |
+
 ### Types
 
 A constructor's index and the order of its fields are the on-chain data format.
+
+#### `Option<Pledge>`
+
+| Constructor (index) | Field | Type | Note |
+| --- | --- | --- | --- |
+| `Some` (0) | (field 0) | `Pledge` |  |
+| `None` (1) | — | — |  |
 
 #### `OutputReference`
 
@@ -130,6 +152,15 @@ An `OutputReference` is a unique reference to an output on-chain. The `output_in
 | --- | --- | --- | --- |
 | `OutputReference` (0) | `transaction_id` | `ByteArray` |  |
 |  | `output_index` | `Int` |  |
+
+#### `Pledge`
+
+| Constructor (index) | Field | Type | Note |
+| --- | --- | --- | --- |
+| `Pledge` (0) | `lender` | `VerificationKeyHash` | One-time key for this loan, not the bank's known key. |
+|  | `claim_commitment` | `ByteArray` | Links to the Midnight claim; only the lender can open it. |
+|  | `report_hash` | `ByteArray` | Hash of the AI report the lender relied on. |
+|  | `enforceable_after` | `Int` | POSIX ms, rounded up to a whole week (one hour in demo mode); the lender may enforce after this. |
 
 #### `RegistryAction`
 
@@ -158,6 +189,70 @@ Mint redeemer of the `registry` policy.
 | Constructor (index) | Field | Type | Note |
 | --- | --- | --- | --- |
 | `Bootstrap` (0) | — | — |  |
+
+#### `SaleTerms`
+
+| Constructor (index) | Field | Type | Note |
+| --- | --- | --- | --- |
+| `SaleTerms` (0) | `buyer` | `VerificationKeyHash` |  |
+|  | `expires_at` | `Int` | POSIX ms. |
+|  | `settlement` | `Settlement` |  |
+
+#### `Settlement`
+
+| Constructor (index) | Field | Type | Note |
+| --- | --- | --- | --- |
+| `AtomicSwap` (0) | `price` | `Int` |  |
+|  | `lender_amount` | `Int` |  |
+| `BankConfirmed` (1) | `buyer_bank` | `VerificationKeyHash` |  |
+|  | `terms_hash` | `ByteArray` |  |
+
+#### `TitleAction`
+
+Spend redeemer of a title UTxO.
+
+| Constructor (index) | Field | Type | Note |
+| --- | --- | --- | --- |
+| `Transfer` (0) | `new_holder` | `VerificationKeyHash` |  |
+| `Pledge` (1) | `pledge` | `Pledge` |  |
+| `ReleasePledge` (2) | — | — |  |
+| `Enforce` (3) | `new_holder` | `VerificationKeyHash` |  |
+| `List` (4) | `terms` | `SaleTerms` |  |
+| `CancelListing` (5) | — | — |  |
+| `Buy` (6) | — | — |  |
+| `ConfirmRelease` (7) | `payment_ref` | `ByteArray` |  |
+| `Surrender` (8) | — | — |  |
+
+#### `TitleDatum`
+
+The datum of a title UTxO (DESIGN §5.4).
+
+| Constructor (index) | Field | Type | Note |
+| --- | --- | --- | --- |
+| `TitleDatum` (0) | `version` | `Int` | 1 |
+|  | `carrier` | `VerificationKeyHash` | Issuing carrier, a registry member at mint time. |
+|  | `bl_commitment` | `ByteArray` | blake2b_256("clearshade:bl" \|\| bl_salt \|\| normalise(bl_number)); anchors the Midnight key. |
+|  | `doc_commitment` | `ByteArray` | blake2b_256(doc_salt \|\| sha256(bill of lading PDF)). |
+|  | `holder` | `VerificationKeyHash` | Current holder (exporter, then importer). |
+|  | `status` | `TitleStatus` |  |
+
+#### `TitleMint`
+
+Mint redeemer of the `title` policy.
+
+| Constructor (index) | Field | Type | Note |
+| --- | --- | --- | --- |
+| `Issue` (0) | `seed` | `OutputReference` |  |
+| `Retire` (1) | — | — |  |
+
+#### `TitleStatus`
+
+| Constructor (index) | Field | Type | Note |
+| --- | --- | --- | --- |
+| `Active` (0) | — | — |  |
+| `Pledged` (1) | `pledge` | `Pledge` |  |
+| `Listed` (2) | `pledge` | `Option<Pledge>` |  |
+|  | `terms` | `SaleTerms` |  |
 
 #### Plain types
 
@@ -203,7 +298,7 @@ A test token that stands in for a tokenised bank deposit in Mode B settlement. I
 
 ## 7. `title`
 
-**Not built yet.** This section states the design from DESIGN [§5.4](DESIGN.md#54-title-validator), so that the names here are the names the code must use. When the validator is in the blueprint, its datum and redeemer types appear in [§4](#4-validators-and-their-types).
+**Partly built, not deployed.** Built and tested: the minting policy (`Issue` and `Retire`, with the mint-time invariant), the six invariants on every spend, and the redeemers `Transfer`, `Pledge`, `ReleasePledge` and `Enforce`. Not built yet: `List`, `CancelListing`, `Buy`, `ConfirmRelease` and `Surrender`; until they are, the validator refuses every use of them, so a title cannot be listed, sold or surrendered. Source: `contracts/cardano/validators/title.ak` and `lib/clearshade/title_rules.ak`. The rest of this section states the design from DESIGN [§5.4](DESIGN.md#54-title-validator), so that the names here are the names the code must use. The datum and redeemer types are in [§4](#4-validators-and-their-types).
 
 **Token.** The policy ID is the `title` script hash. The asset name is `blake2b_256(cbor(seed))`, where `seed` is a UTxO reference spent in the minting transaction, so every name is unique. The quantity is always 1. There is no CIP-25 or CIP-68 metadata with trade data, because metadata is public. Every title lives at the title script's enterprise address.
 
@@ -275,13 +370,13 @@ The threat numbers in the first table are this document's reading of DESIGN [§1
 
 <!-- BEGIN GENERATED: tests -->
 
-**Named loophole tests (DESIGN §5.7):** 0 of 22 are in the Aiken sources.
+**Named loophole tests (DESIGN §5.7):** 5 of 22 are in the Aiken sources.
 
 | Test | Rule it proves | Threat (§12.1) | State |
 | --- | --- | --- | --- |
-| `mint_into_wallet_fails` | Mint-time invariant: a title is minted only into the title script | T1 | Not written yet |
-| `mint_to_staked_address_fails` | Mint-time invariant: only the enterprise address, with no staking part | T1, T6 | Not written yet |
-| `transfer_cannot_clear_pledge` | Invariant 4: only permitted fields change | T2 | Not written yet |
+| `mint_into_wallet_fails` | Mint-time invariant: a title is minted only into the title script | T1 | Written: `contracts/cardano/lib/clearshade/tests/title_mint.ak` |
+| `mint_to_staked_address_fails` | Mint-time invariant: only the enterprise address, with no staking part | T1, T6 | Written: `contracts/cardano/lib/clearshade/tests/title_mint.ak` |
+| `transfer_cannot_clear_pledge` | Invariant 4: only permitted fields change | T2 | Written: `contracts/cardano/lib/clearshade/tests/title_spend.ak` |
 | `cancel_restores_pledge` | `CancelListing` returns to Pledged with the same pledge | T3 | Not written yet |
 | `fake_registry_ignored` | The registry is found only by its auth NFT | T4 | Not written yet |
 | `one_payment_two_titles_fails` | Invariant 1: one title per transaction | T5 | Not written yet |
@@ -296,23 +391,26 @@ The threat numbers in the first table are this document's reading of DESIGN [§1
 | `buy_unpledged_pays_holder_only` | `Buy`: with no pledge, the whole price goes to the holder | — | Not written yet |
 | `buy_lender_amount_equals_price` | `Buy`: no holder output is needed when the lender takes the whole price | — | Not written yet |
 | `confirm_release_without_holder_fails` | `ConfirmRelease`: the holder must sign | T13 | Not written yet |
-| `enforce_before_maturity_fails` | `Enforce`: the validity range starts at or after `enforceable_after` | T22 | Not written yet |
-| `enforce_by_holder_fails` | `Enforce`: only the lender signs | T22 | Not written yet |
+| `enforce_before_maturity_fails` | `Enforce`: the validity range starts at or after `enforceable_after` | T22 | Written: `contracts/cardano/lib/clearshade/tests/title_spend.ak` |
+| `enforce_by_holder_fails` | `Enforce`: only the lender signs | T22 | Written: `contracts/cardano/lib/clearshade/tests/title_spend.ak` |
 | `lender_cancels_listing` | `CancelListing`: the lender may cancel | T22 | Not written yet |
 | `stranger_cancels_before_expiry_fails` | `CancelListing`: before expiry, only the holder or the lender | — | Not written yet |
 | `anyone_cancels_after_expiry` | `CancelListing`: anyone, once the listing has expired | — | Not written yet |
 
-**Every test in the Aiken sources:** 105. `aiken check` runs them all.
+**Every test in the Aiken sources:** 261. `aiken check` runs them all.
 
 | File | Tests | Names |
 | --- | --- | --- |
 | `contracts/cardano/lib/clearshade/golden.ak` | 26 | `golden_registry_datum_bytes`, `golden_title_active_bytes`, `golden_title_pledged_bytes`, `golden_title_listed_swap_unpledged_bytes`, `golden_title_listed_swap_pledged_bytes`, `golden_title_listed_bank_confirmed_bytes`, `golden_action_transfer_bytes`, `golden_action_pledge_bytes`, `golden_action_release_pledge_bytes`, `golden_action_enforce_bytes`, `golden_action_list_bytes`, `golden_action_cancel_listing_bytes`, `golden_action_buy_bytes`, `golden_action_confirm_release_bytes`, `golden_action_surrender_bytes`, `golden_mint_issue_bytes`, `golden_mint_retire_bytes`, `golden_registry_bootstrap_bytes`, `golden_registry_update_bytes`, `golden_seed_bytes`, `golden_title_asset_name_bytes`, `golden_data_integers_bytes`, `golden_data_integer_wide_bytes`, `golden_data_byte_strings_bytes`, `golden_data_constructors_bytes`, `golden_data_maps_and_lists_bytes` |
 | `contracts/cardano/lib/clearshade/tests/deposit.ak` | 17 | `mint_by_registry_bank_ok`, `mint_by_any_listed_bank_among_other_signers_ok`, `mint_without_registry_reference_fails`, `mint_with_fake_registry_fails`, `mint_fake_registry_beside_real_ignored`, `mint_by_carrier_fails`, `mint_by_admin_only_fails`, `mint_unsigned_fails`, `mint_wrong_asset_name_fails`, `mint_two_asset_names_fails`, `mint_nothing_under_policy_fails`, `mint_beside_other_policy_ok`, `burn_without_signer_ok`, `burn_without_registry_ok`, `burn_wrong_asset_name_fails`, `burn_two_asset_names_fails`, `burn_in_place_at_one_time_address_ok` |
 | `contracts/cardano/lib/clearshade/tests/registry.ak` | 31 | `datum_valid_accepts_demo_datum`, `datum_valid_accepts_single_admin`, `bootstrap_ok`, `bootstrap_without_seed_fails`, `bootstrap_two_tokens_fails`, `bootstrap_wrong_asset_name_fails`, `bootstrap_extra_asset_name_fails`, `bootstrap_to_wallet_fails`, `bootstrap_to_staked_script_address_fails`, `bootstrap_junk_token_in_output_fails`, `bootstrap_datum_hash_not_inline_fails`, `bootstrap_threshold_zero_fails`, `bootstrap_threshold_above_admins_fails`, `bootstrap_duplicate_admin_fails`, `bootstrap_duplicate_bank_fails`, `bootstrap_duplicate_carrier_key_fails`, `bootstrap_duplicate_carrier_code_fails`, `update_two_of_three_ok`, `update_three_of_three_ok`, `update_one_of_three_fails`, `update_non_admin_signers_not_counted_fails`, `update_uses_current_threshold_fails`, `update_no_continuing_output_fails`, `update_two_continuing_outputs_fails`, `update_moves_to_other_address_fails`, `update_nft_sent_to_wallet_fails`, `update_junk_token_fails`, `update_invalid_new_datum_fails`, `update_burns_nft_fails`, `update_spend_without_nft_fails`, `fake_registry_ignored_by_lookup` |
+| `contracts/cardano/lib/clearshade/tests/title_mint.ak` | 51 | `seed_cbor_has_no_transaction_id_wrapper`, `title_asset_name_matches_known_vector`, `title_asset_name_differs_per_output_index`, `issue_ok`, `issue_any_holder_ok`, `issue_title_output_last_ok`, `issue_beside_other_policy_mint_ok`, `issue_real_registry_beside_copy_ok`, `mint_into_wallet_fails`, `mint_to_staked_address_fails`, `mint_to_script_staked_address_fails`, `mint_to_other_script_fails`, `issue_by_non_carrier_fails`, `issue_by_registry_bank_fails`, `issue_carrier_not_signing_fails`, `issue_unsigned_fails`, `issue_datum_names_other_carrier_fails`, `issue_without_registry_fails`, `issue_registry_copy_without_nft_fails`, `issue_carrier_only_in_copy_beside_real_fails`, `issue_registry_as_input_only_fails`, `issue_second_token_fails`, `issue_second_token_to_wallet_fails`, `issue_two_title_outputs_fails`, `issue_token_in_two_outputs_fails`, `issue_second_name_in_title_output_fails`, `issue_wrong_asset_name_fails`, `issue_mint_field_has_other_name_fails`, `issue_mint_field_quantity_two_fails`, `issue_nothing_minted_fails`, `issue_token_in_no_output_fails`, `issue_seed_not_spent_fails`, `issue_seed_only_referenced_fails`, `issue_seed_other_index_spent_fails`, `issue_junk_token_in_output_fails`, `issue_datum_hash_not_inline_fails`, `issue_no_datum_fails`, `issue_datum_of_other_type_fails`, `issue_version_not_1_fails`, `issue_status_not_active_fails`, `issue_short_bl_commitment_fails`, `issue_short_doc_commitment_fails`, `retire_ok`, `retire_two_titles_ok`, `retire_quantity_minus_two_fails`, `retire_positive_quantity_fails`, `retire_redeemer_on_issue_fails`, `retire_burn_beside_mint_fails`, `retire_nothing_under_policy_fails`, `issue_redeemer_on_retire_fails`, `testkit_fee_sponsor_is_a_separate_key` |
+| `contracts/cardano/lib/clearshade/tests/title_spend.ak` | 97 | `baselines_ok`, `baselines_are_sponsored_and_time_bounded`, `transfer_ok`, `transfer_to_any_other_key_ok`, `transfer_without_holder_fails`, `transfer_to_same_holder_fails`, `transfer_from_listed_fails`, `transfer_cannot_clear_pledge`, `transfer_output_holder_differs_from_redeemer_fails`, `transfer_cannot_change_status`, `pledge_ok`, `pledge_any_enforceable_after_ok`, `pledge_without_holder_fails`, `pledge_without_lender_fails`, `pledge_unsigned_fails`, `pledge_lender_is_holder_fails`, `pledge_short_claim_commitment_fails`, `pledge_short_report_hash_fails`, `pledge_output_differs_from_redeemer_fails`, `pledge_output_not_pledged_fails`, `pledge_changes_holder_fails`, `pledge_already_pledged_fails`, `pledge_from_listed_fails`, `release_pledge_ok`, `release_pledge_without_lender_fails`, `release_pledge_changes_holder_fails`, `release_pledge_output_not_active_fails`, `release_pledge_on_active_fails`, `release_pledge_on_listed_fails`, `enforce_ok`, `enforce_baseline_is_at_maturity_by_lender_alone`, `enforce_long_after_maturity_ok`, `enforce_to_current_holder_ok`, `enforce_before_maturity_fails`, `enforce_exclusive_bound_before_maturity_fails`, `enforce_without_lower_bound_fails`, `enforce_without_lender_fails`, `enforce_by_holder_fails`, `enforce_with_holder_before_maturity_fails`, `enforce_output_holder_differs_from_redeemer_fails`, `enforce_output_still_pledged_fails`, `enforce_on_active_fails`, `enforce_on_listed_fails`, `second_title_input_fails`, `second_title_input_and_output_fails`, `second_title_input_with_stake_part_fails`, `second_input_without_token_fails`, `input_without_title_token_fails`, `input_with_other_policy_token_fails`, `input_with_two_title_names_fails`, `input_with_two_units_fails`, `own_ref_not_among_inputs_fails`, `no_continuing_output_fails`, `title_output_missing_fails`, `two_continuing_outputs_fails`, `second_output_with_stake_part_fails`, `output_at_staked_address_fails`, `output_at_other_script_fails`, `staked_input_to_enterprise_address_fails`, `staked_input_continues_at_same_address_ok`, `output_with_junk_token_fails`, `output_with_other_title_token_fails`, `output_without_token_fails`, `ada_drained_fails`, `ada_increase_ok`, `version_change_fails`, `carrier_change_fails`, `bl_commitment_change_fails`, `doc_commitment_change_fails`, `mint_during_spend_fails`, `burn_during_spend_fails`, `mint_other_policy_during_spend_ok`, `output_datum_hash_fails`, `output_without_datum_fails`, `output_datum_of_other_type_fails`, `pledge_second_title_input_fails`, `pledge_output_at_staked_address_fails`, `pledge_ada_drained_fails`, `pledge_mint_during_spend_fails`, `pledge_output_datum_hash_fails`, `release_pledge_second_title_input_fails`, `release_pledge_output_at_staked_address_fails`, `release_pledge_ada_drained_fails`, `release_pledge_mint_during_spend_fails`, `release_pledge_output_datum_hash_fails`, `enforce_second_title_input_fails`, `enforce_output_at_staked_address_fails`, `enforce_ada_drained_fails`, `enforce_mint_during_spend_fails`, `enforce_output_datum_hash_fails`, `list_halts_until_built`, `cancel_listing_halts_until_built`, `buy_halts_until_built`, `confirm_release_halts_until_built`, `surrender_halts_until_built`, `pledged_title_stays_put_under_other_redeemers`, `fixtures_have_expected_statuses` |
 | `contracts/cardano/lib/clearshade/tests/utils.ak` | 26 | `find_registry_returns_nft_datum`, `find_registry_ignores_copy_without_nft`, `find_registry_fails_without_reference`, `find_registry_fails_with_two_nft_inputs`, `signed_by_accepts_signer`, `signed_by_rejects_non_signer`, `valid_before_inclusive_bound`, `valid_before_exclusive_bound`, `valid_before_rejects_positive_infinity`, `valid_from_at_exact_time`, `valid_from_rejects_negative_infinity`, `starts_after_is_strict`, `starts_after_rejects_negative_infinity`, `ada_plus_token_ok`, `ada_plus_token_rejects_junk_token`, `ada_plus_token_rejects_quantity_two`, `ada_plus_token_rejects_ada_only`, `enterprise_address_has_no_stake_part`, `pays_to_key_ignores_stake_part`, `has_script_credential_checks_payment_part`, `is_hash32_accepts_32_bytes`, `is_hash32_rejects_key_hash`, `all_unique_accepts_distinct`, `all_unique_detects_duplicate`, `fixture_key_hashes_are_28_bytes`, `fixture_hashes_are_32_bytes_and_distinct` |
 | `contracts/cardano/validators/always_fail.ak` | 1 | `always_fail_refuses_any_spend` |
 | `contracts/cardano/validators/deposit.ak` | 2 | `deposit_mint_rejects_empty_transaction`, `deposit_burn_through_handler_ok` |
 | `contracts/cardano/validators/registry.ak` | 2 | `registry_spend_without_datum_fails`, `registry_mint_rejects_empty_transaction` |
+| `contracts/cardano/validators/title.ak` | 8 | `title_issue_through_handler_ok`, `title_retire_through_handler_ok`, `title_mint_rejects_empty_transaction`, `title_mint_uses_first_parameter_as_registry`, `title_transfer_through_handler_ok`, `title_spend_refusal_through_handler`, `title_spend_without_datum_fails`, `title_spend_uses_given_out_ref` |
 
 <!-- END GENERATED: tests -->
 
@@ -320,7 +418,15 @@ The TypeScript codecs in `packages/cardano` are held to Aiken's bytes by the gol
 
 ## 9. Midnight: `financing_registry`
 
-**Not built yet.** One Compact contract, to be deployed to Midnight Preview. This section states the design from DESIGN [§6](DESIGN.md#6-midnight-on-chain-design).
+**Built in part, not deployed.** One Compact contract, to be deployed to Midnight Preview. This section states the design from DESIGN [§6](DESIGN.md#6-midnight-on-chain-design) and says what of it exists.
+
+| What | Where |
+| --- | --- |
+| Source | `contracts/midnight/financing_registry.compact` (Compact language 0.29, toolchain 0.37.0) |
+| Compiled output | `contracts/midnight/managed/financing_registry/`: the contract module, the circuit files and the verifier keys, committed. The prover keys (67 MB) are not committed; `pnpm --filter @clearshade/financing-registry compact` writes them again, and the committed manifest holds their SHA-256 |
+| Witnesses, constants, error codes | `contracts/midnight/src/` (`witnesses.ts`, `constants.ts`, `errors.ts`) |
+| Simulator tests | `contracts/midnight/src/test/`, run with `pnpm --filter @clearshade/financing-registry test`. They need no compiler, node or proof server |
+| Local deployment and smoke run | `pnpm deploy:midnight --network undeployed`, then `pnpm midnight:smoke --network undeployed` ([SETUP.md §8](SETUP.md#8-the-financing-registry-on-the-local-midnight-network-12)) |
 
 <!-- BEGIN GENERATED: midnight-deployed -->
 
@@ -369,6 +475,20 @@ struct Claim {
 
 Checking whether a shipment is financed needs no transaction: a bank node computes the key and reads `claims` from the Midnight indexer.
 
+In the contract today: `registerClaim`, `releaseClaim` and `addMember`. `renewClaim` and `removeMember` are designed and not written yet (#27). `releaseClaim` asks for the claim secret only, not for membership, so a bank that has been removed can still release what it registered.
+
+### What a call makes public
+
+Read from the public part of each call in the simulator tests (`register_reveals_no_member_identity`):
+
+| Call | Public | Private (goes to the bank's own proof server only) |
+| --- | --- | --- |
+| `registerClaim` | The shipment key, `registered_at`, `expires_at`, the member tree's root, `owner_commitment`, `audit_commitment`, and whether a claim was already stored under the key | The member secret, the audit tag, the member's leaf, the Merkle path, the claim secret |
+| `releaseClaim` | The shipment key and the claim that was stored under it | The claim secret |
+| `addMember` | The new leaf and the admin commitment it is checked against | The admin secret |
+
+Two members registering the same key at the same time with the same claim secret produce the same public data except for `audit_commitment`, and that value can be recomputed only with the member's audit tag, which the member and the consortium auditor hold. An observer therefore learns that some member financed the shipment behind a key, when, and until when; not which member. The contract does not hide who paid the transaction fee: that is a wallet question, open in DESIGN [§17](DESIGN.md#17-open-items-to-verify).
+
 ### Witnesses
 
 | Witness | Provides |
@@ -380,11 +500,12 @@ Checking whether a shipment is financed needs no transaction: a bank node comput
 
 No witness value is published. The secrets stay in the bank node or the admin tooling and are never sent to the platform or the web app.
 
-### Still to confirm
+### Settled, and still to confirm
 
-- **The unit of block time** that `blockTimeLt` and `blockTimeGte` compare (seconds or milliseconds), and so the number `max_claim_life` is set to. It is an open item in DESIGN [§17](DESIGN.md#17-open-items-to-verify) and is to be confirmed by the first simulator test.
-- **The contract address on Preview**, which the generated part above shows once the contract is deployed.
-- **The compiled output** (verifier keys and circuit files) of the deployed version is to be committed under `contracts/midnight/managed/`, because recompiling can change the verifier keys the bank nodes must match. That folder does not exist yet.
+- **The unit of block time is seconds.** `blockTimeLt` and `blockTimeGte` compare whole seconds since the Unix epoch, so `max_claim_life` is `31536000` and the one-hour window is `3600`. The evidence is in DESIGN [§17](DESIGN.md#17-open-items-to-verify). The Midnight indexer reports block times in milliseconds; `toBlockTime` converts them.
+- **Still to confirm: the same check against a node.** The smoke script repeats it on the local network. It has not been run yet.
+- **Still to confirm: the contract address on Preview**, which the generated part above shows once the contract is deployed (#27).
+- **The compiled output will change.** #27 adds two circuits and compiles again; the output committed then is the deployed one and is frozen, because recompiling can change the verifier keys the bank nodes must match.
 
 ## 10. Values shared between the chains
 

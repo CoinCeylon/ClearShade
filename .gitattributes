@@ -2,3 +2,6 @@
 *.png binary
 *.jpg binary
 *.pdf binary
+# Compiled financing_registry output (#12): stored byte for byte as the compiler wrote it, because
+# its manifest holds the SHA-256 of every file.
+contracts/midnight/managed/** -text

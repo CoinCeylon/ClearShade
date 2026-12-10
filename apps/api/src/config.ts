@@ -1,0 +1,113 @@
+/*
+ * The API's configuration: read from the environment once, checked with zod, and never read again.
+ *
+ * A missing or wrong value stops start-up. The error names the variables and says what each one
+ * must be, in words fixed here. It never carries a value, because a value may be a secret.
+ *
+ * Later issues add their variables to `Env` (session secret, custody master key, checker key), and
+ * to `.env.example`: a test checks that every key here is listed there.
+ */
+import { z } from "zod";
+
+/** Koios's mainnet hosts. This project runs on test networks only. */
+const MAINNET_KOIOS_HOSTS = new Set(["api.koios.rest", "koios.rest"]);
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+const httpUrl = z.url({ protocol: /^https?$/ });
+
+/**
+ * A Koios test network: https (plain http only to this machine), no credentials, query or
+ * fragment, and not a mainnet host.
+ */
+function isTestKoios(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  if (url.protocol !== "https:" && !LOOPBACK_HOSTS.has(url.hostname)) return false;
+  if (url.username || url.password || url.search || url.hash) return false;
+  return !MAINNET_KOIOS_HOSTS.has(url.hostname);
+}
+
+export const Env = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]),
+  API_HOST: z.string().min(1).default("127.0.0.1"),
+  // 0 lets the system choose a free port, for tests.
+  API_PORT: z.coerce.number().int().min(0).max(65535).default(4000),
+  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
+  DATABASE_URL: z.url({ protocol: /^postgres(?:ql)?$/ }),
+  // Kept as an origin (scheme, host, port), which is what a browser sends in the Origin header.
+  WEB_ORIGIN: httpUrl.transform((value) => new URL(value).origin),
+  // Cardano Preprod is read through Koios (DESIGN §15.1). Test networks only.
+  KOIOS_URL: httpUrl
+    .default("https://preprod.koios.rest/api/v1")
+    .refine(isTestKoios)
+    .transform((value) => value.replace(/\/+$/, "")),
+  // Optional: a Koios token only raises the request limits.
+  KOIOS_API_TOKEN: z.string().min(1).optional(),
+  PROOF_SERVER_URL: httpUrl.transform((value) => value.replace(/\/+$/, "")),
+  MIDNIGHT_INDEXER_URL: httpUrl,
+  // Not z.coerce.boolean(): it turns the string "false" into true.
+  DEMO_MODE: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+});
+
+export type Config = z.infer<typeof Env>;
+export type ConfigKey = keyof Config;
+
+/** What each variable must be. Fixed text: nothing from the environment is ever put in a message. */
+const EXPECTED: Record<ConfigKey, string> = {
+  NODE_ENV: "development, test or production",
+  API_HOST: "a host name or IP address",
+  API_PORT: "a port number from 0 to 65535",
+  LOG_LEVEL: "fatal, error, warn, info, debug or trace",
+  DATABASE_URL: "a postgres:// URL",
+  WEB_ORIGIN: "an http or https URL",
+  KOIOS_URL: "an https URL of a Koios test network (never mainnet), with no credentials or query",
+  KOIOS_API_TOKEN: "a Koios token, or left out",
+  PROOF_SERVER_URL: "an http or https URL",
+  MIDNIGHT_INDEXER_URL: "an http or https URL",
+  DEMO_MODE: "true or false",
+};
+
+/** Thrown by `loadConfig`. Holds variable names only. */
+export class ConfigError extends Error {
+  readonly missing: readonly string[];
+  readonly invalid: readonly string[];
+
+  constructor(missing: string[], invalid: string[]) {
+    const lines = [
+      "Invalid configuration. The API did not start.",
+      ...missing.map((name) => `  ${name}: missing. Expected ${expectedFor(name)}.`),
+      ...invalid.map((name) => `  ${name}: not valid. Expected ${expectedFor(name)}.`),
+      "See .env.example for every variable.",
+    ];
+    super(lines.join("\n"));
+    this.name = "ConfigError";
+    this.missing = missing;
+    this.invalid = invalid;
+  }
+}
+
+function expectedFor(name: string): string {
+  return name in EXPECTED ? EXPECTED[name as ConfigKey] : "a valid value";
+}
+
+/**
+ * Reads and checks the configuration. Throws `ConfigError` if anything is missing or wrong.
+ * A variable set to the empty string counts as not set, as in `.env.example` (`KOIOS_API_TOKEN=`).
+ */
+export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
+  const present = Object.fromEntries(
+    Object.keys(Env.shape)
+      .map((name) => [name, env[name]] as const)
+      .filter(([, value]) => value !== undefined && value !== ""),
+  );
+  const parsed = Env.safeParse(present);
+  if (parsed.success) return Object.freeze(parsed.data);
+
+  const names = [...new Set(parsed.error.issues.map((issue) => String(issue.path[0] ?? "")))];
+  const missing = names.filter((name) => !(name in present)).sort();
+  const invalid = names.filter((name) => name in present).sort();
+  throw new ConfigError(missing, invalid);
+}

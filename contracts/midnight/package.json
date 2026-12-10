@@ -10,6 +10,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./public": {
+      "types": "./dist/public.d.ts",
+      "import": "./dist/public.js"
+    },
     "./simulator": {
       "types": "./dist/test/simulator.d.ts",
       "import": "./dist/test/simulator.js"

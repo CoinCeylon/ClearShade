@@ -32,6 +32,7 @@ export {
   type AssertionMessage,
   type RegistryErrorCode,
 } from "./errors.js";
+export { MANAGED_DIR } from "./managed-dir.js";
 export {
   WITNESS_ERRORS,
   createRegistryPrivateState,

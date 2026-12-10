@@ -22,7 +22,25 @@ export const API_INFO = { title: "ClearShade platform API", version: "0.1.0" } a
 export const API_TAGS = [
   { name: "Health", description: "Whether the process is up and its dependencies answer." },
   { name: "Meta", description: "About the API itself." },
+  { name: "Auth", description: "Sign-in, sign-out and the current session." },
+  { name: "API keys", description: "Keys for an organisation's own systems." },
 ];
+
+/** The two ways to prove who is calling. A route names the ones it accepts in `security`. */
+export const SECURITY_SCHEMES = {
+  session: {
+    type: "apiKey",
+    in: "cookie",
+    name: "cs_session",
+    description:
+      "The session cookie set by sign-in. A request that changes something must also send `X-CSRF-Token` (from GET /v1/auth/session) and come from the web app's origin.",
+  },
+  apiKey: {
+    type: "http",
+    scheme: "bearer",
+    description: "An organisation's API key: `Authorization: Bearer cs_test_xxxxxxxx`.",
+  },
+} as const;
 
 /**
  * Gives a schema a name in the OpenAPI document. It uses zod's global registry, the one
@@ -72,7 +90,12 @@ const transformObject: typeof withComponents = (input) => {
 export const openApiPlugin = fp(
   async (app: FastifyInstance) => {
     await app.register(swagger, {
-      openapi: { openapi: "3.1.0", info: API_INFO, tags: API_TAGS },
+      openapi: {
+        openapi: "3.1.0",
+        info: API_INFO,
+        tags: API_TAGS,
+        components: { securitySchemes: SECURITY_SCHEMES },
+      },
       transform: jsonSchemaTransform,
       transformObject,
     });

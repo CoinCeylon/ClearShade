@@ -3,6 +3,7 @@ import { expect } from "vitest";
 
 import { buildApp, type App, type AppDeps } from "../src/app.js";
 import { loadConfig, type Config } from "../src/config.js";
+import type { Db } from "../src/db/client.js";
 import type { ReadinessChecks } from "../src/plugins/health.js";
 
 /** A complete, valid environment. Every address points at this machine; nothing is ever called. */
@@ -14,6 +15,8 @@ export const VALID_ENV: Record<string, string> = {
   KOIOS_URL: "https://preprod.koios.rest/api/v1",
   PROOF_SERVER_URL: "http://127.0.0.1:6300",
   MIDNIGHT_INDEXER_URL: "http://127.0.0.1:8088/api/v4/graphql",
+  // 32 bytes of 0x01: a fixed, obviously fake secret, made here so that no secret is written down.
+  SESSION_SECRET: Buffer.alloc(32, 1).toString("base64"),
 };
 
 export function testConfig(overrides: Record<string, string> = {}): Config {
@@ -26,6 +29,15 @@ export const passingChecks = (): ReadinessChecks => ({
   proofServer: () => Promise.resolve(),
   midnightIndexer: () => Promise.resolve(),
 });
+
+/** For tests that never reach the database: any use of it is an error that names the cause. */
+export function noDatabase(): Db {
+  return new Proxy({} as Db, {
+    get: (_target, property) => {
+      throw new Error(`this test has no database, but db.${String(property)} was used`);
+    },
+  });
+}
 
 /** Collects the log lines an app writes, as text and as parsed JSON. */
 export class LogCapture {
@@ -60,6 +72,7 @@ export async function testApp(
         return Promise.resolve();
       },
     },
+    db: noDatabase(),
     readiness: passingChecks(),
     logStream: logs,
     ...options.deps,

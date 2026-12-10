@@ -1,41 +1,31 @@
+import { pureCircuits, toHex } from "@clearshade/financing-registry";
 import {
-  createRegistryPrivateState,
-  pureCircuits,
-  registryErrorCode,
-  toBlockTime,
-  toHex,
-  type Ledger,
+  createClaimsReader,
+  MidnightError,
+  RegistryRefusal,
+  type ClaimsReader,
   type RegistryErrorCode,
-  type RegistryPrivateState,
-} from "@clearshade/financing-registry";
+  type RegistrySnapshot,
+} from "@clearshade/midnight";
+import {
+  claimOwnedBy,
+  deployRegistry as deployContract,
+  joinRegistry,
+  memberLeafOf,
+  type FinancingRegistryClient,
+  type MidnightTx,
+  type RegistryDeps,
+} from "@clearshade/midnight/registry";
 
 /*
- * What `pnpm deploy:midnight` and `pnpm midnight:smoke` do (#12, steps 8 and 9), written against
- * an interface. The scripts pass a chain backed by Midnight.js (lib/midnight-registry.ts); the
- * tests pass one backed by the contract simulator, so the steps and their refusals are checked
- * without a network.
+ * What `pnpm deploy:midnight`, `pnpm midnight:smoke` and `pnpm midnight:warm` do (#12 steps 8
+ * and 9, #29), written on the registry client and the claims reader of @clearshade/midnight.
+ * The scripts pass dependencies backed by Midnight.js (lib/midnight-session.ts); the tests pass
+ * the simulated registry of `@clearshade/midnight/testing`, so the steps and their refusals are
+ * checked without a network.
  *
- * Nothing here prints a secret, a claim secret or a shipment key.
+ * Nothing here prints a secret, a claim secret, a leaf or a shipment key.
  */
-
-export type TxInfo = { txId: string; blockHeight: number };
-
-export type RegistryCall =
-  | { circuit: "addMember"; leaf: Uint8Array }
-  | { circuit: "registerClaim"; key: Uint8Array; registeredAt: bigint; expiresAt: bigint }
-  | { circuit: "releaseClaim"; key: Uint8Array };
-
-/** One deployed (or deployable) financing_registry, as a script sees it. */
-export interface RegistryChain {
-  /** Deploys the contract; the admin secret in `admin` becomes `admin_commitment`. */
-  deploy(admin: RegistryPrivateState, life: bigint): Promise<TxInfo & { contractAddress: string }>;
-  /** Submits one circuit call as the party whose private state is `as`, and waits for it. */
-  call(contractAddress: string, as: RegistryPrivateState, call: RegistryCall): Promise<TxInfo>;
-  /** The public ledger from the indexer. No transaction. `null`: no contract at that address. */
-  readLedger(contractAddress: string): Promise<Ledger | null>;
-  /** The latest block's time as the indexer reports it: MILLISECONDS since the epoch. */
-  latestBlockTimestamp(): Promise<number>;
-}
 
 export type Log = (line: string) => void;
 
@@ -53,32 +43,26 @@ type Waiting = { attempts?: number; delayMs?: number; sleep?: (ms: number) => Pr
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** Reads the ledger until `accept` holds: the indexer can be a block behind a finished call. */
-async function ledgerWhen(
-  chain: RegistryChain,
-  contractAddress: string,
-  accept: (ledger: Ledger) => boolean,
+/** Reads until `accept` holds: the indexer can be a block behind a transaction that is final. */
+async function when<T>(
+  read: () => Promise<T>,
+  accept: (value: T) => boolean,
   what: string,
   { attempts = 30, delayMs = 2_000, sleep = defaultSleep }: Waiting = {},
-): Promise<Ledger> {
+): Promise<T> {
   for (let attempt = 1; ; attempt += 1) {
-    const ledger = await chain.readLedger(contractAddress);
-    if (ledger !== null && accept(ledger)) return ledger;
-    if (attempt >= attempts)
-      throw new Error(
-        ledger === null
-          ? `the indexer has no contract at ${contractAddress}`
-          : `the indexer does not show ${what} after ${attempts} reads`,
-      );
+    const value = await read();
+    if (accept(value)) return value;
+    if (attempt >= attempts) throw new Error(`the indexer does not show ${what} after ${attempts} reads`);
     await sleep(delayMs);
   }
 }
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) => toHex(a) === toHex(b);
 
-/** The leaf a bank hands to the consortium: memberLeaf(auditTag(member secret)). */
-export const leafOf = (memberSecret: Uint8Array) =>
-  pureCircuits.memberLeaf(pureCircuits.auditTag(memberSecret));
+/** "tx <id> block <n>", with the explorer link where the network has one. */
+const txLine = (tx: MidnightTx) =>
+  `tx ${tx.txId}  block ${tx.blockHeight}${tx.explorerUrl ? `  ${tx.explorerUrl}` : ""}`;
 
 /* ------------------------------------------------------------------------------------------ */
 /* Deploy                                                                                     */
@@ -106,7 +90,8 @@ export type DeployResult = {
   deployed: boolean;
   maxClaimLife: bigint;
   memberCount: number;
-  added: { party: string; txId: string }[];
+  /** The leaves this run added, with their place in the member tree. */
+  added: { party: string; txId: string; index: bigint }[];
 };
 
 /**
@@ -115,70 +100,73 @@ export type DeployResult = {
  * contract keeps no duplicate set, so the script is what prevents duplicates.
  */
 export async function deployRegistry(
-  chain: RegistryChain,
+  deps: RegistryDeps,
   input: DeployInput,
   log: Log,
 ): Promise<DeployResult> {
-  const leaves = input.members.map(({ party, memberSecret }) => ({ party, leaf: leafOf(memberSecret) }));
+  const leaves = input.members.map(({ party, memberSecret }) => ({
+    party,
+    leaf: memberLeafOf(memberSecret),
+  }));
   if (new Set(leaves.map(({ leaf }) => toHex(leaf))).size !== leaves.length)
     throw new Error("two parties have the same member secret: each bank needs its own");
 
-  const admin = createRegistryPrivateState({ adminSecret: input.adminSecret });
   const kept =
-    input.existing !== undefined && (await chain.readLedger(input.existing.contractAddress)) !== null
+    input.existing !== undefined && (await deps.source.snapshot(input.existing.contractAddress)) !== null
       ? input.existing
       : undefined;
   let at: { contractAddress: string; deployTx: string; deployBlock: number };
+  let admin: FinancingRegistryClient;
   if (kept) {
     at = kept;
+    admin = await joinRegistry(deps, kept.contractAddress, { adminSecret: input.adminSecret });
     log(`kept       ${kept.contractAddress}  (deployed by an earlier run)`);
   } else {
-    const deployed = await chain.deploy(admin, input.life);
+    const { client, deployTx } = await deployContract(deps, {
+      maxClaimLife: input.life,
+      adminSecret: input.adminSecret,
+    });
+    admin = client;
     at = {
-      contractAddress: deployed.contractAddress,
-      deployTx: deployed.txId,
-      deployBlock: deployed.blockHeight,
+      contractAddress: client.address,
+      deployTx: deployTx.txId,
+      deployBlock: Number(deployTx.blockHeight),
     };
-    log(`deployed   ${at.contractAddress}  tx ${at.deployTx}  block ${at.deployBlock}`);
+    log(`deployed   ${at.contractAddress}  ${txLine(deployTx)}`);
   }
 
-  let ledger = await ledgerWhen(chain, at.contractAddress, () => true, "the contract", input.waiting);
+  const snapshot = await when(
+    () => deps.source.snapshot(at.contractAddress),
+    (found): found is RegistrySnapshot => found !== null,
+    `a contract at ${at.contractAddress}`,
+    input.waiting,
+  );
+  if (snapshot === null) throw new Error(`the indexer has no contract at ${at.contractAddress}`);
   // Checked before any member is added: with another admin secret every addMember would fail,
   // and another cap would silently change how long a claim can block a shipment.
-  if (!sameBytes(ledger.admin_commitment, pureCircuits.adminKey(input.adminSecret)))
+  if (!sameBytes(snapshot.adminCommitment, pureCircuits.adminKey(input.adminSecret)))
     throw new Error(
       `the admin_commitment of ${at.contractAddress} is not the commitment of this admin secret`,
     );
-  if (ledger.max_claim_life !== input.life)
+  if (snapshot.maxClaimLife !== input.life)
     throw new Error(
-      `the max_claim_life of ${at.contractAddress} is ${ledger.max_claim_life}, not ${input.life}`,
+      `the max_claim_life of ${at.contractAddress} is ${snapshot.maxClaimLife}, not ${input.life}`,
     );
 
+  const reader = createClaimsReader(deps.source, at.contractAddress);
   const added: DeployResult["added"] = [];
   for (const { party, leaf } of leaves) {
-    if (ledger.members.findPathForLeaf(leaf) !== undefined) {
+    if ((await reader.memberIndex(leaf)) !== null) {
       log(`member     ${party}: already in the tree, skipped`);
       continue;
     }
-    const tx = await chain.call(at.contractAddress, admin, { circuit: "addMember", leaf });
-    ledger = await ledgerWhen(
-      chain,
-      at.contractAddress,
-      (current) => current.members.findPathForLeaf(leaf) !== undefined,
-      `${party}'s leaf`,
-      input.waiting,
-    );
-    added.push({ party, txId: tx.txId });
-    log(`member     ${party}: added  tx ${tx.txId}  block ${tx.blockHeight}`);
+    const tx = await admin.addMember(leaf);
+    added.push({ party, txId: tx.txId, index: tx.index });
+    log(`member     ${party}: added  ${txLine(tx)}`);
   }
 
-  return {
-    ...at,
-    deployed: kept === undefined,
-    maxClaimLife: ledger.max_claim_life,
-    memberCount: Number(ledger.members.firstFree()),
-    added,
-  };
+  const { maxClaimLife, memberCount } = await reader.readRegistry();
+  return { ...at, deployed: kept === undefined, maxClaimLife, memberCount: Number(memberCount), added };
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -200,15 +188,14 @@ export type SmokeInput = {
 export type SmokeStep = { step: string; detail: string };
 
 /** Runs `call` and returns the contract's refusal code; throws if the call went through. */
-async function refusal(call: Promise<TxInfo>, whenAccepted: string): Promise<RegistryErrorCode> {
-  let accepted: TxInfo;
+async function refusal(call: Promise<MidnightTx>, whenAccepted: string): Promise<RegistryErrorCode> {
+  let accepted: MidnightTx;
   try {
     accepted = await call;
   } catch (error) {
-    const code = registryErrorCode(error);
     // Anything but a refusal by the contract (no proof server, no DUST, a bug) is passed on.
-    if (code === undefined) throw error;
-    return code;
+    if (!(error instanceof RegistryRefusal)) throw error;
+    return error.code;
   }
   throw new Error(`${whenAccepted} (tx ${accepted.txId})`);
 }
@@ -216,14 +203,14 @@ async function refusal(call: Promise<TxInfo>, whenAccepted: string): Promise<Reg
 /**
  * bank-a registers a claim, the indexer shows it, bank-b's registration on the same key is
  * refused, bank-a releases it, the indexer shows it gone. The first step also settles the unit
- * of block time on a network (DESIGN §17): the indexer's latest block time is accepted as
- * `registered_at` in seconds and refused as "in the future" in milliseconds.
+ * of block time on a network (DESIGN §17): the latest block time is accepted as `registered_at`
+ * in seconds and refused as "in the future" in milliseconds.
  *
  * Throws on the first step that does not go as it must. A claim this run registered is
  * released before the error is passed on, so a failed run does not leave the key taken.
  */
 export async function smokeRegistry(
-  chain: RegistryChain,
+  deps: RegistryDeps,
   contractAddress: string,
   input: SmokeInput,
   log: Log,
@@ -235,31 +222,30 @@ export async function smokeRegistry(
   };
   const { key, waiting } = input;
   const life = input.life ?? 7n * 24n * 3_600n;
-  const stateOf = (memberSecret: Uint8Array, claimSecret: Uint8Array) =>
-    createRegistryPrivateState({ memberSecret, claimSecrets: { [toHex(key)]: claimSecret } });
-  const bankA = stateOf(input.bankA, input.claimSecretA);
-  const bankB = stateOf(input.bankB, input.claimSecretB);
 
-  const start = await ledgerWhen(chain, contractAddress, () => true, "the contract", waiting);
+  const reader = createClaimsReader(deps.source, contractAddress);
   for (const [party, secret] of [
     ["bank-a", input.bankA],
     ["bank-b", input.bankB],
   ] as const)
-    if (start.members.findPathForLeaf(leafOf(secret)) === undefined)
+    if ((await reader.memberIndex(memberLeafOf(secret))) === null)
       throw new Error(`${party} is not a member of ${contractAddress}: run the deploy first`);
-  if (start.claims.member(key)) throw new Error("the test key already has a claim: run again for a new key");
+  if ((await reader.readClaim(key)) !== null)
+    throw new Error("the test key already has a claim: run again for a new key");
+  const bankA = await joinRegistry(deps, contractAddress, { memberSecret: input.bankA });
+  const bankB = await joinRegistry(deps, contractAddress, { memberSecret: input.bankB });
 
   let registered = false;
   try {
-    // The unit of block time. The indexer reports milliseconds; the circuit compares seconds.
-    const timestamp = await chain.latestBlockTimestamp();
-    const asMilliseconds = BigInt(Math.floor(timestamp));
-    // Only registered_at decides this call: the expiry is valid in either unit.
-    const inMilliseconds = chain.call(contractAddress, bankA, {
-      circuit: "registerClaim",
+    // The unit of block time. The same instant as a number of milliseconds is a thousand times
+    // larger: a contract that compares seconds must refuse it as "in the future".
+    const now = await reader.latestBlockTime();
+    const inMilliseconds = bankA.registerClaim({
       key,
-      registeredAt: asMilliseconds,
-      expiresAt: asMilliseconds + life,
+      registeredAt: now * 1_000n,
+      // Valid in either unit, so that only registered_at decides this call.
+      expiresAt: now * 1_000n + life,
+      claimSecret: input.claimSecretA,
     });
     // If this call goes through, the claim exists and must be released below.
     const unit = await refusal(
@@ -275,38 +261,43 @@ export async function smokeRegistry(
       );
     done("unit", "registered_at in milliseconds refused (registered_at_in_future): block time is in seconds");
 
-    const registeredAt = toBlockTime(timestamp);
+    const registeredAt = now;
     const expiresAt = registeredAt + life;
-    const register = await chain.call(contractAddress, bankA, {
-      circuit: "registerClaim",
+    const register = await bankA.registerClaim({
       key,
       registeredAt,
       expiresAt,
+      claimSecret: input.claimSecretA,
     });
     registered = true;
-    done("register", `bank-a registered a claim  tx ${register.txId}  block ${register.blockHeight}`);
+    done("register", `bank-a registered a claim  ${txLine(register)}`);
 
-    const shown = await ledgerWhen(chain, contractAddress, (l) => l.claims.member(key), "the claim", waiting);
-    const claim = shown.claims.lookup(key);
+    const claim = await when(
+      () => reader.readClaim(key),
+      (found) => found !== null,
+      "the claim",
+      waiting,
+    );
     if (
-      !sameBytes(claim.owner_commitment, pureCircuits.ownerCommitment(input.claimSecretA)) ||
+      claim === null ||
+      !claimOwnedBy(claim, input.claimSecretA) ||
       !sameBytes(
-        claim.audit_commitment,
+        claim.auditCommitment,
         pureCircuits.auditCommitment(pureCircuits.auditTag(input.bankA), key),
       ) ||
-      claim.registered_at !== registeredAt ||
-      claim.expires_at !== expiresAt
+      claim.registeredAt !== registeredAt ||
+      claim.expiresAt !== expiresAt
     )
       throw new Error("the claim the indexer shows is not the claim bank-a registered");
-    done("indexer", `shows the claim (registered_at ${claim.registered_at}, expires_at ${claim.expires_at})`);
+    done("indexer", `shows the claim (registered_at ${claim.registeredAt}, expires_at ${claim.expiresAt})`);
 
-    const second = toBlockTime(await chain.latestBlockTimestamp());
+    const second = await reader.latestBlockTime();
     const refused = await refusal(
-      chain.call(contractAddress, bankB, {
-        circuit: "registerClaim",
+      bankB.registerClaim({
         key,
         registeredAt: second,
         expiresAt: second + life,
+        claimSecret: input.claimSecretB,
       }),
       "bank-b's registration on the same key was NOT refused",
     );
@@ -314,18 +305,23 @@ export async function smokeRegistry(
       throw new Error(`bank-b was refused as ${refused}, not as already_financed`);
     done("refusal", "bank-b refused on the same key (already_financed)");
 
-    const release = await chain.call(contractAddress, bankA, { circuit: "releaseClaim", key });
+    const release = await bankA.releaseClaim({ key, claimSecret: input.claimSecretA });
     registered = false;
-    done("release", `bank-a released the claim  tx ${release.txId}  block ${release.blockHeight}`);
+    done("release", `bank-a released the claim  ${txLine(release)}`);
 
-    await ledgerWhen(chain, contractAddress, (l) => !l.claims.member(key), "the key as free", waiting);
+    await when(
+      () => reader.readClaim(key),
+      (found) => found === null,
+      "the key as free",
+      waiting,
+    );
     done("indexer", "shows the key free again");
     return steps;
   } catch (error) {
     if (registered) {
       // Whoever holds the claim now, bank-a's secret or bank-b's opens it; try both, quietly.
-      for (const holder of [bankA, bankB]) {
-        const released = await chain.call(contractAddress, holder, { circuit: "releaseClaim", key }).then(
+      for (const claimSecret of [input.claimSecretA, input.claimSecretB]) {
+        const released = await bankA.releaseClaim({ key, claimSecret }).then(
           () => true,
           () => false,
         );
@@ -337,4 +333,52 @@ export async function smokeRegistry(
     }
     throw error;
   }
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Warm-up                                                                                    */
+/* ------------------------------------------------------------------------------------------ */
+
+/**
+ * Registers a claim on a random key and releases it at once, so that the proof server has
+ * loaded the prover keys of both circuits before the demo: its first proof after a start is
+ * slow. Returns how long each call took.
+ */
+export async function warmRegistry(
+  bank: FinancingRegistryClient,
+  reader: ClaimsReader,
+  input: { key: Uint8Array; claimSecret: Uint8Array; clock?: () => number },
+  log: Log,
+): Promise<{ registerMs: number; releaseMs: number }> {
+  const clock = input.clock ?? Date.now;
+  const { key, claimSecret } = input;
+  if ((await reader.readClaim(key)) !== null)
+    throw new Error("the warm-up key already has a claim: run again for a new key");
+
+  const registeredAt = await reader.latestBlockTime();
+  let started = clock();
+  const register = await bank.registerClaim({
+    key,
+    registeredAt,
+    expiresAt: registeredAt + 3_600n,
+    claimSecret,
+  });
+  const registerMs = clock() - started;
+  log(`register   ${registerMs} ms  ${txLine(register)}`);
+
+  started = clock();
+  let release: MidnightTx;
+  try {
+    release = await bank.releaseClaim({ key, claimSecret });
+  } catch (error) {
+    // The claim stays for at most an hour on a key nobody else uses.
+    const why = error instanceof MidnightError ? error.code : "an unexpected error";
+    throw new Error(
+      `the warm-up claim was registered but not released (${why}); it expires within the hour`,
+      { cause: error },
+    );
+  }
+  const releaseMs = clock() - started;
+  log(`release    ${releaseMs} ms  ${txLine(release)}`);
+  return { registerMs, releaseMs };
 }

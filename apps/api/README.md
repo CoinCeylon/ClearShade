@@ -23,7 +23,8 @@ pnpm --filter @clearshade/api dev         # http://127.0.0.1:4000, restarts on c
 | `GET /v1/ping` | The example route                                                                                               |
 
 `pnpm --filter @clearshade/api build` then `start` runs the compiled server. `test` needs no
-network and no database: the readiness checks and the pool are passed in, and the tests pass fakes.
+network. Apart from the database tests (below), it needs no database either: the readiness checks
+and the pool are passed in, and the tests pass fakes.
 
 ## Configuration
 
@@ -59,6 +60,103 @@ Test networks only: `KOIOS_URL` is refused if it points at Koios mainnet.
 
 Test a route with `app.inject(...)`; `test/helpers.ts` builds an app with fake dependencies and
 checks problem documents (`expectProblem`).
+
+## Database
+
+PostgreSQL, through Drizzle. `src/db/schema.ts` is the schema (DESIGN §8.6); the SQL migrations in
+`drizzle/` are generated from it and committed.
+
+| Command | What it does | Connects as |
+| --- | --- | --- |
+| `pnpm --filter @clearshade/api db:migrate` | Applies the migrations that are not yet applied | `DATABASE_MIGRATION_URL` (`clearshade_owner`) |
+| `pnpm --filter @clearshade/api db:seed` | The demo's organisations, one user per role, API keys for the bank nodes and the carrier simulator | `DATABASE_URL` (`clearshade_app`) |
+| `pnpm --filter @clearshade/api db:generate` | Writes a new migration after `schema.ts` changed. Needs no database | nothing |
+| `pnpm --filter @clearshade/api db:studio` | drizzle-kit's table browser | `DATABASE_MIGRATION_URL` |
+
+Two roles (made by `infra/postgres/init`): the owner changes the schema and runs migrations; the API
+runs as `clearshade_app`, which can read and write rows and nothing else.
+
+The seed can be run again at any time and changes nothing the second time. A new API key is printed
+once and stored only as its SHA-256; a password is stored only as an argon2id hash. Passwords come
+from `SEED_DEMO_PASSWORD`, or one is made up and printed once. `-- --reset-passwords` gives existing
+users the password again; `-- --rotate-keys` replaces every seeded key. Put what the seed prints in
+your own `.env` or the bank nodes' env files. Never commit it.
+
+What this database never holds: a loan amount, tenor, rate or client. `financing_requests` has no
+such column, and `listings` takes amounts only for an atomic swap, whose terms are public on Cardano
+(a CHECK constraint refuses them for a bank-confirmed sale). `audit_log` is append-only: a trigger
+refuses UPDATE, DELETE and TRUNCATE for every role.
+
+To change the schema: edit `schema.ts`, run `db:generate`, read the SQL it wrote, commit both. A test
+fails while the two differ. A migration that adds a table should state the runtime role's grants,
+as `drizzle/0001_audit_log_append_only.sql` does.
+
+Other packages import the schema and client as `@clearshade/api/db`.
+
+### Database tests
+
+The tests in `test/db` need a real PostgreSQL 16. They read `DATABASE_URL`, which must be a
+**superuser** connection to a database whose name ends in `_test`, as the CI service gives:
+
+```sh
+DATABASE_URL=postgres://postgres:<password>@127.0.0.1:5432/clearshade_test pnpm --filter @clearshade/api test
+```
+
+Each test file makes a database of its own beside that one and drops it afterwards; the two roles
+are made if they are missing. A database whose name does not end in `_test` is never touched.
+
+Without a usable `DATABASE_URL` these tests are skipped and say so on stderr. On CI (`CI` set) they
+fail instead, so they cannot be left out there. `turbo.json` in this package passes `DATABASE_URL`
+to the test task: turbo does not hand a task any variable that is not declared.
+
+## Sign-in and access
+
+`src/plugins/auth.ts` puts every `/v1` request through the same steps, in this order: rate limit,
+who is calling, CSRF, the role check, and (on routes that ask for it) the idempotency key. The parts
+are in `src/auth/`.
+
+| Caller | How it proves itself | Checked by |
+| --- | --- | --- |
+| A person | `POST /v1/auth/sign-in` with email and password, then the `cs_session` cookie | `sessions.ts` |
+| A system (bank node, carrier's system) | `Authorization: Bearer cs_test_xxxxxxxx` | `api-keys.ts` |
+| Nobody | no credentials | the caller is `public` |
+
+- **Passwords** are stored as argon2id hashes. Sign-in answers the same 401 for an unknown email, a
+  wrong password and a disabled user.
+- **Sessions.** The cookie is `HttpOnly`, `SameSite=Strict`, `Secure` (unless `COOKIE_SECURE=false`,
+  which production refuses), `Path=/`, no `Domain`. Its value is a random token; the database holds
+  only the token's SHA-256. A session ends after 8 hours, after 2 hours without a request, or at
+  sign-out. The token is never put in a body or in web storage.
+- **CSRF.** A cookie request that changes something must come from `WEB_ORIGIN` (the `Origin`
+  header) and carry `X-CSRF-Token`, which the web app reads from `GET /v1/auth/session`. Sign-in
+  checks the origin. API-key requests are exempt.
+- **API keys** are shown once, by `POST /v1/api-keys`, and stored as their SHA-256 with their first
+  12 characters. A revoked or expired key gets the same 401 as an unknown one. Test networks only:
+  every key starts `cs_test_`.
+- **Roles.** `src/auth/rbac.ts` is the matrix of DESIGN §8.3. Every `/v1` route declares
+  `config: { permission: "…" }`; the API does not start if one does not. An API key also needs the
+  permission among its scopes. A refusal is a 403 and an entry in `audit_log`.
+- **Rate limits** (`rate-limit.ts`): 300 a minute per caller; sign-in 20 a minute per address and 5
+  per address and email; 20 refused API keys a minute per address. Over a limit: 429 with
+  `Retry-After`. The counters are in this process's memory: they start again after a restart and are
+  not shared between instances, which is enough for one instance.
+- **Idempotency.** A route with `config: { idempotent: true }` needs an `Idempotency-Key` header.
+  The same key and request get the first answer again (`Idempotent-Replayed: true`); the same key
+  with another request gets 422; a key whose first request is still running gets 409. Keys belong
+  to their caller and last 24 hours.
+- **Audit.** `audit(request, action, target, outcome, details)` from `src/auth/audit.ts` writes to
+  the append-only `audit_log`. It refuses a detail that looks like a secret.
+- **Demo mode.** With `DEMO_MODE=true` only, `GET /v1/auth/demo-users` and
+  `POST /v1/auth/demo-sign-in` exist, for the seeded demo users. Otherwise both are a 404.
+
+The browser must reach the API on the **same site** as the web app, or it will not send a
+`SameSite=Strict` cookie: with the web app on `http://localhost:3000`, use
+`http://localhost:4000` for the API, not `http://127.0.0.1:4000`.
+
+To add a protected route: give it a permission from `rbac.ts` (add one there, and to the test that
+copies DESIGN §8.3, if it is new). Checks that need the object ("the holder of this title", "a key
+of my organisation") belong in the handler; `request.principal` says who is calling. Give a route
+that builds, signs or submits a transaction `idempotent: true`.
 
 ## Logs
 

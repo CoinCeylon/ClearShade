@@ -42,8 +42,20 @@ describe("OpenAPI", () => {
 
   it("lists every route, and none of the Swagger UI's own", async () => {
     const doc = await document();
-    expect(Object.keys(doc.paths).sort()).toEqual(["/healthz", "/readyz", "/v1/ping"]);
-    for (const methods of Object.values(doc.paths)) expect(Object.keys(methods)).toEqual(["get"]);
+    const operations = Object.entries(doc.paths)
+      .flatMap(([path, methods]) => Object.keys(methods).map((method) => `${method.toUpperCase()} ${path}`))
+      .sort();
+    expect(operations).toEqual([
+      "GET /healthz",
+      "GET /readyz",
+      "GET /v1/api-keys",
+      "GET /v1/auth/session",
+      "GET /v1/ping",
+      "POST /v1/api-keys",
+      "POST /v1/api-keys/{id}/revoke",
+      "POST /v1/auth/sign-in",
+      "POST /v1/auth/sign-out",
+    ]);
   });
 
   it("gives every operation a tag the document declares, a summary and its responses", async () => {
@@ -54,8 +66,17 @@ describe("OpenAPI", () => {
         expect(operation.tags?.length, path).toBe(1);
         expect(declared, path).toContain(operation.tags?.[0]);
         expect(operation.summary, path).toBeTruthy();
-        expect(Object.keys(operation.responses ?? {}), path).toContain("200");
-        expect(Object.keys(operation.responses ?? {}), path).toContain("500");
+        const statuses = Object.keys(operation.responses ?? {});
+        expect(
+          statuses.some((status) => status.startsWith("2")),
+          path,
+        ).toBe(true);
+        expect(statuses, path).toContain("500");
+        // What each status means is said in words, for the reference.
+        for (const response of Object.values(operation.responses ?? {})) {
+          expect(response.description, path).toBeTruthy();
+          expect(response.description, path).not.toBe("Default Response");
+        }
       }
   });
 
@@ -83,8 +104,7 @@ describe("OpenAPI", () => {
             "application/problem+json": { schema: { $ref: "#/components/schemas/ProblemDetails" } },
           });
         }
-    // /healthz: 500. /readyz: 500, 503. /v1/ping: 400, 500.
-    expect(errorResponses).toBe(5);
+    expect(errorResponses).toBeGreaterThan(20);
   });
 
   it("serves the Swagger UI at /docs", async () => {
@@ -101,5 +121,37 @@ describe("OpenAPI", () => {
     }
     // The page has no inline script: its policy would block one.
     expect(page.body).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/);
+  });
+
+  it("says who may call each route: a session, or nobody in particular", async () => {
+    const doc = (await document()) as unknown as {
+      components: {
+        securitySchemes: Record<string, { type: string; in?: string; name?: string; scheme?: string }>;
+      };
+      paths: Record<string, Record<string, { security?: Record<string, string[]>[] }>>;
+    };
+    expect(doc.components.securitySchemes).toMatchObject({
+      session: { type: "apiKey", in: "cookie", name: "cs_session" },
+      apiKey: { type: "http", scheme: "bearer" },
+    });
+    const security = (path: string, method: string) => doc.paths[path]?.[method]?.security;
+    expect(security("/v1/auth/sign-in", "post")).toEqual([]);
+    expect(security("/v1/ping", "get")).toEqual([]);
+    for (const [path, method] of [
+      ["/v1/auth/session", "get"],
+      ["/v1/auth/sign-out", "post"],
+      ["/v1/api-keys", "get"],
+      ["/v1/api-keys", "post"],
+      ["/v1/api-keys/{id}/revoke", "post"],
+    ] as const)
+      expect(security(path, method), `${method} ${path}`).toEqual([{ session: [] }]);
+  });
+
+  it("lists the demo routes only in demo mode", async () => {
+    app = (await testApp({ env: { DEMO_MODE: "true" } })).app;
+    const doc = (await app.inject({ method: "GET", url: "/docs/json" })).json<Document>();
+    expect(Object.keys(doc.paths)).toEqual(
+      expect.arrayContaining(["/v1/auth/demo-users", "/v1/auth/demo-sign-in"]),
+    );
   });
 });

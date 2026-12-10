@@ -160,6 +160,9 @@ importers:
 
   apps/bank-node:
     dependencies:
+      '@clearshade/cardano':
+        specifier: workspace:*
+        version: link:../../packages/cardano
       '@clearshade/financing-registry':
         specifier: workspace:*
         version: link:../../contracts/midnight

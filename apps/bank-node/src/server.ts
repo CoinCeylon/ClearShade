@@ -21,6 +21,8 @@ import { createReadinessChecks } from "./health.js";
 import { createKeyManager } from "./keys/key-manager.js";
 import { startMidnight, type MidnightService } from "./midnight/client.js";
 import { sdkWalletOpener } from "./midnight/sdk.js";
+import { createPlatformClient } from "./platform/client.js";
+import { cardanoWiring, createSaga, readCardanoDeployment } from "./saga/wire.js";
 import { prepare, startFailureMessage } from "./start.js";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -36,8 +38,9 @@ async function main(): Promise<void> {
   const audit = createAudit(db, scrubber);
   const keys = createKeyManager({ bankId: config.BANK_ID, secrets, db, audit });
 
-  // Filled in below: the app is built first, because the wallet logs through it.
+  // Filled in below: the app is built first, because the wallet and the saga log through it.
   const midnight: { service?: MidnightService } = {};
+  const saga: { loop?: ReturnType<typeof createSaga> } = {};
   const app = await buildApp(config, {
     pool,
     db,
@@ -60,6 +63,7 @@ async function main(): Promise<void> {
           : Promise.resolve({ phase: "opening", synced: false, dust: null, lowDust: false, member: null }),
     },
     midnight: { stop: async () => midnight.service?.stop() },
+    saga: { stop: async () => saga.loop?.stop() },
   });
 
   midnight.service = startMidnight({
@@ -78,6 +82,46 @@ async function main(): Promise<void> {
       warn: (fields, message) => app.log.warn(fields, message),
     },
   });
+
+  // The financing saga (#31): recovery from both chains, then the loop. It reads Cardano through
+  // Koios and never through the platform; it registers and releases claims through the wallet
+  // above, and waits while that wallet is still syncing.
+  const service = midnight.service;
+  const log = {
+    info: (fields: Record<string, unknown>, message: string) => app.log.info(fields, message),
+    warn: (fields: Record<string, unknown>, message: string) => app.log.warn(fields, message),
+    error: (fields: Record<string, unknown>, message: string) => app.log.error(fields, message),
+  };
+  const cardano = cardanoWiring({
+    deployment: readCardanoDeployment(config.CARDANO_DEPLOYMENT),
+    koiosUrl: config.KOIOS_URL,
+    koiosApiToken: config.KOIOS_API_TOKEN,
+    feeSponsorAddress: config.FEE_SPONSOR_ADDRESS,
+    explorerTxUrl: config.console.explorers.cardanoTx,
+  });
+  if (cardano.settings === null) log.warn({}, "this node does not pledge titles yet: claim-only loans only");
+  saga.loop = createSaga({
+    db,
+    audit,
+    scrubber,
+    keys,
+    platform: createPlatformClient({
+      baseUrl: config.PLATFORM_API_URL,
+      apiKey: secrets.reveal().platformApiKey,
+    }),
+    chain: cardano.chain,
+    midnight: {
+      reader: service.reader,
+      registry: () => service.registry(),
+      releaser: () => service.registry(),
+      maxClaimLife: async () => (await service.reader.readRegistry()).maxClaimLife,
+    },
+    cardano: cardano.settings,
+    checkerPublicKey: config.CHECKER_PUBLIC_KEY,
+    enforceRounding: config.ENFORCE_ROUNDING,
+    log,
+  });
+  saga.loop.start();
 
   let closing = false;
   const shutdown = (signal: string) => {

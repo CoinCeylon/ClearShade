@@ -77,6 +77,15 @@ export const Env = z.object({
   SESSION_SECRET: z.string().regex(/^[A-Za-z0-9+/_-]{43,}={0,2}$/),
   // Bank C only: the Cardano member key file written by `pnpm keys:generate` (#10).
   CARDANO_MEMBER_KEY_FILE: path.optional(),
+  // How `enforceable_after` is rounded up (#31): to a week, so the chain shows only a rough
+  // tenor. "hour" is for showing Enforce live, and is taken only when DEMO_MODE is true.
+  ENFORCE_ROUNDING: z.enum(["week", "hour"]).default("week"),
+  // The platform's fee sponsor (#31): the only party, beside the title, that a Pledge
+  // transaction may take inputs from or pay change to. Left out, the node does not pledge.
+  FEE_SPONSOR_ADDRESS: z
+    .string()
+    .regex(/^addr_test1[02-9ac-hj-np-z]{50,110}$/)
+    .optional(),
   // The built console (apps/bank-console/dist). Left out, the node serves its API only.
   CONSOLE_DIST: path.optional(),
   DEMO_MODE: flag,
@@ -126,6 +135,8 @@ const EXPECTED: Record<EnvKey, string> = {
   SESSION_SECRET: "at least 32 random bytes, base64",
   CARDANO_MEMBER_KEY_FILE:
     "the path of Bank C's Cardano member key file; set for bank-c and for no other bank",
+  ENFORCE_ROUNDING: "week, or hour when DEMO_MODE is true",
+  FEE_SPONSOR_ADDRESS: "the fee sponsor's test-network address (addr_test1...), or left out",
   CONSOLE_DIST: "the folder of the built console, or left out",
   DEMO_MODE: "true or false",
 };
@@ -197,6 +208,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (bank === "bank-c" && !("CARDANO_MEMBER_KEY_FILE" in present)) missing.add("CARDANO_MEMBER_KEY_FILE");
   if (bank !== undefined && bank !== "bank-c" && "CARDANO_MEMBER_KEY_FILE" in present)
     invalid.add("CARDANO_MEMBER_KEY_FILE");
+
+  // Rounding to the hour shows a loan's tenor almost exactly: for the demo only, never by accident.
+  if (present.ENFORCE_ROUNDING === "hour" && present.DEMO_MODE !== "true") invalid.add("ENFORCE_ROUNDING");
 
   let consoleConfig: ConsoleConfig | undefined;
   try {

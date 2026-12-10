@@ -165,6 +165,10 @@ export const inbox = pgTable("inbox", {
   requestId: text("request_id").notNull().unique(),
   titleId: text("title_id"),
   instrument: text("instrument").notNull(),
+  /** Where the case came from: the platform's event feed, or the bank's own loan system (#65). */
+  source: text("source").notNull().default("platform"),
+  /** The carrier's registry code, when the case names it (a shipment with no title). */
+  carrierCode: text("carrier_code"),
   blNumber: text("bl_number").notNull(),
   blSalt: bytea("bl_salt"),
   report: jsonb("report"),

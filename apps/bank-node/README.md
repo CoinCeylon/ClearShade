@@ -35,12 +35,12 @@ If a variable is missing or wrong, the node prints the variable's name and what 
 exits with status 1. If a secret file is missing, is readable by other users or has the wrong
 shape, it prints the file's path and exits with status 1. It never prints a value.
 
-| Address | What it is |
-| --- | --- |
-| `GET /healthz` | The process is up. Checks nothing else |
-| `GET /readyz` | 200 when the bank's database, the platform API, Koios, the proof server and the Midnight indexer answer and the wallet is synced; 503 naming the ones that do not. A 200 also reports the wallet's DUST and warns when it is low |
-| `GET /api/config` | The bank's name, theme and roles, for the console. Public |
-| `POST /api/auth/sign-in`, `POST /api/auth/sign-out`, `GET /api/me` | Officer sign-in and the current session |
+| Address                                                            | What it is                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /healthz`                                                     | The process is up. Checks nothing else                                                                                                                                                                                           |
+| `GET /readyz`                                                      | 200 when the bank's database, the platform API, Koios, the proof server and the Midnight indexer answer and the wallet is synced; 503 naming the ones that do not. A 200 also reports the wallet's DUST and warns when it is low |
+| `GET /api/config`                                                  | The bank's name, theme and roles, for the console. Public                                                                                                                                                                        |
+| `POST /api/auth/sign-in`, `POST /api/auth/sign-out`, `GET /api/me` | Officer sign-in and the current session                                                                                                                                                                                          |
 
 The wallet syncs in the background: minutes on a first start, seconds after. Until it has, `/readyz`
 answers 503 naming `midnightWallet`; the node already serves the console and reads claims.
@@ -58,12 +58,12 @@ differ from what issue #30 first named:
 
 ## Keys and secrets
 
-| File in `SECRETS_DIR` (`.keys/<bank>/`) | What it is | Made by |
-| --- | --- | --- |
-| `midnight-wallet.seed` | The Midnight wallet's seed | `pnpm midnight:wallet new --party <bank>` |
-| `member-secret.hex` | The Midnight member secret | `pnpm midnight:member gen --party <bank>` |
-| `pepper.hex` | The consortium's shared pepper for shipment keys | Given to each member bank |
-| `one-time-root.seed` | The root of the one-time pledge keys | `keys:init` |
+| File in `SECRETS_DIR` (`.keys/<bank>/`) | What it is                                       | Made by                                   |
+| --------------------------------------- | ------------------------------------------------ | ----------------------------------------- |
+| `midnight-wallet.seed`                  | The Midnight wallet's seed                       | `pnpm midnight:wallet new --party <bank>` |
+| `member-secret.hex`                     | The Midnight member secret                       | `pnpm midnight:member gen --party <bank>` |
+| `pepper.hex`                            | The consortium's shared pepper for shipment keys | Given to each member bank                 |
+| `one-time-root.seed`                    | The root of the one-time pledge keys             | `keys:init`                               |
 
 Each is 32 bytes as hexadecimal and must be readable by its owner only (`chmod 600`); the node
 checks both at start-up. The platform API key, the private-state password and, for Bank C only,
@@ -126,6 +126,68 @@ Open each console on its own host name (`http://bank-a.localhost:4101`), never o
 
 Roles on routes and the CSRF check come with #39. Until then the only routes that change anything
 are sign-in and sign-out.
+
+## The financing saga
+
+The saga is the only link between the two chains, and it protects one rule: **a live pledge
+always has a live claim**. It runs each financing case through the eleven steps of
+[DESIGN §7.1](../../docs/DESIGN.md#71-financing-saga-run-by-the-lending-banks-node), keeps its
+place in the bank's database after every step, and after a crash rebuilds what happened from the
+two chains before it does anything else.
+
+| Step                | What happens                                                                                                                                                                     |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 Intake            | A case opens: a financing request from the platform's event feed, or a case from the bank's own loan system. A request seen twice opens nothing                                  |
+| 2 Verify            | The bank reads the title from Cardano by its policy token and checks it itself: Active, carrier in the registry, holder, bill commitment, and the AI report's hash and signature |
+| 3 Already financed? | The shipment's key is looked up on Midnight. A live claim ends the case with "Already financed by a member bank", and never more                                                 |
+| 4 Approval          | The saga waits for an officer, who fixes the amount, the tenor and the collateral method                                                                                         |
+| 5 Secrets first     | The claim secret, and for a pledge the nonce and the one-time key, are committed to the database before anything is sent                                                         |
+| 6 Claim             | `registerClaim` on Midnight. The step looks at the chain first, so a repeat finds its own claim                                                                                  |
+| 7 Pledge request    | The platform is asked to build the Pledge transaction, from public fields only                                                                                                   |
+| 8 Signing policy    | The transaction is checked against what the bank approved. Its ID and upper bound are stored before anything is signed                                                           |
+| 9 Sign and confirm  | The one-time key signs; the bank watches Cardano itself until 3 confirmations                                                                                                    |
+| 10 Compensation     | If the pledge did not happen and cannot happen any more, the claim is given up                                                                                                   |
+| 11 Disburse         | The bank's own system is told to pay, once                                                                                                                                       |
+
+A loan is secured by the claim alone or by the claim and a pledge of the title
+([DESIGN §7.4](../../docs/DESIGN.md#74-claim-only-loans)). A **claim-only** loan goes from step 6
+straight to step 11: it has no one-time key, no nonce and nothing on Cardano.
+
+Until the console exists (#39), a waiting case is approved from the command line:
+
+```sh
+pnpm --filter @clearshade/bank-node saga:approve <requestId> --amount 250000.00 --tenor-days 90 --bank a
+#   --method claim_and_pledge | claim_only     --currency USD     --client-ref <text>
+```
+
+**The signing policy** (`src/policy/signing-policy.ts`) decides whether the one-time key signs.
+The platform builds the transaction and is not trusted. The key signs only if the transaction
+spends exactly the title the bank verified, returns it to the title address with exactly the
+`Pledged` datum the bank encodes itself, carries the `Pledge` redeemer with exactly that pledge,
+takes its other inputs and collateral from the fee sponsor and pays change only to it, mints
+nothing, withdraws nothing, carries no certificate, names the holder and the one-time key as
+its only required signers, is for Preprod, and stops being valid within 10 minutes. Any
+difference is a refusal with its reasons recorded; nothing is ever fixed up, and no setting
+switches a check off. The transaction is decoded by a small strict reader of its own
+(`src/chain/tx-decode.ts`): a field it does not know is a refusal.
+
+**Compensation** gives a claim up only when the chain's tip is past the upper bound of every
+transaction the saga signed, by a margin of 120 slots, and none of them is on the chain. The tip
+is the chain's own; the node's clock is never used for this, because a fast clock would release
+a claim while the pledge can still land.
+
+**The release guard** (`src/policy/release-guard.ts`) is the only code that calls `releaseClaim`.
+It refuses while a signed Pledge can still land, and while the title is Pledged, or Listed with
+a pledge, to the loan's one-time key. A claim that never had a pledge is released when the bank
+says the loan is closed.
+
+Cardano is read through Koios (`src/chain/cardano-reader.ts`), never through the platform, and a
+title is always found by its policy token.
+
+| Variable              | For                                                                                                                                           |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FEE_SPONSOR_ADDRESS` | The platform's fee sponsor. Without it, and until the title contract is in `deployments/preprod.json`, the node lends against the claim alone |
+| `ENFORCE_ROUNDING`    | `week` (default): `enforceable_after` is rounded up to a week. `hour` is taken only with `DEMO_MODE=true`                                     |
 
 ## Tests
 

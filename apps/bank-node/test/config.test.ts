@@ -105,6 +105,13 @@ describe("config_refuses_missing_variables", () => {
     ["SESSION_SECRET", Buffer.alloc(31, 7).toString("base64url")],
     ["SESSION_SECRET", "not base64 at all !!"],
     ["DEMO_MODE", "yes"],
+    ["ENFORCE_ROUNDING", "day"],
+    ["ENFORCE_ROUNDING", "hour"],
+    [
+      "FEE_SPONSOR_ADDRESS",
+      "addr1qx2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzer3n0d3vllmyqwsx5wktcd8cc3sq835lu7drv2xwl2wywfgse35a3x",
+    ],
+    ["FEE_SPONSOR_ADDRESS", "not-an-address"],
     ["BANK_ROLES", "owner"],
     ["BANK_THEME", "bank-z"],
     ["CARDANO_TX_URL_TEMPLATE", "https://explorer.example/tx/"],
@@ -136,6 +143,21 @@ describe("config_refuses_missing_variables", () => {
     expect(loadConfig({ ...ENV, KOIOS_URL: "https://preview.koios.rest/api/v1/" }).KOIOS_URL).toBe(
       "https://preview.koios.rest/api/v1",
     );
+  });
+});
+
+describe("rounding the enforcement date", () => {
+  it("is to the week unless said otherwise", () => {
+    expect(loadConfig(ENV).ENFORCE_ROUNDING).toBe("week");
+    expect(loadConfig({ ...ENV, ENFORCE_ROUNDING: "week", DEMO_MODE: "true" }).ENFORCE_ROUNDING).toBe("week");
+  });
+
+  it("is to the hour only in demo mode: the node refuses to start otherwise", () => {
+    expect(loadConfig({ ...ENV, ENFORCE_ROUNDING: "hour", DEMO_MODE: "true" }).ENFORCE_ROUNDING).toBe("hour");
+    for (const demo of [undefined, "false"])
+      expect(refusal({ ...ENV, ENFORCE_ROUNDING: "hour", DEMO_MODE: demo }).invalid).toEqual([
+        "ENFORCE_ROUNDING",
+      ]);
   });
 });
 

@@ -46,6 +46,8 @@ export type AppDeps = {
   readiness: Readiness;
   /** The Midnight side, stopped when the app closes. */
   midnight?: { stop(): Promise<void> };
+  /** The saga loop (#31), stopped first when the app closes: no step starts on a closing node. */
+  saga?: { stop(): Promise<void> };
   /** Where log lines go. Left out, they go to stdout. */
   logStream?: LogStream;
   /** Time each readiness check is given. Left out, 2 seconds. */
@@ -124,6 +126,7 @@ export async function buildApp(config: Config, deps: AppDeps) {
     next(null, payload);
   });
   app.addHook("onClose", async () => {
+    await deps.saga?.stop();
     await deps.midnight?.stop();
     await deps.pool.end();
   });

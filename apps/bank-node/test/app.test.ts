@@ -260,6 +260,25 @@ describe("the bank node's API", () => {
   });
 });
 
+describe("closing a bank node", () => {
+  it("stops the saga first, then the wallet, then the database pool", async () => {
+    const order: string[] = [];
+    const stopper = (name: string) => ({
+      stop: () => {
+        order.push(name);
+        return Promise.resolve();
+      },
+    });
+    const { app, poolEnded } = await testApp({
+      deps: { saga: stopper("saga"), midnight: stopper("wallet") },
+    });
+    await app.close();
+    // No saga step may start on a node whose wallet or database is already gone.
+    expect(order).toEqual(["saga", "wallet"]);
+    expect(poolEnded()).toBe(1);
+  });
+});
+
 describe("the bank node with the console mounted", () => {
   const dist = join(mkdtempSync(join(tmpdir(), "bank-node-console-")), "dist");
   mkdirSync(join(dist, "assets"), { recursive: true });

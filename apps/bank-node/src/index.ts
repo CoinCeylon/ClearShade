@@ -31,5 +31,18 @@ export {
   PlatformUnavailable,
   type PlatformClient,
 } from "./platform/client.js";
+export { createReleaseGuard, ReleaseRefused, type ReleaseGuard } from "./policy/release-guard.js";
+export {
+  checkPledgeTx,
+  REFUSALS,
+  type PledgeExpectation,
+  type PolicyVerdict,
+} from "./policy/signing-policy.js";
+export { recover } from "./saga/recovery.js";
+export { createSagaRunner, type SagaRunner } from "./saga/runner.js";
+export { openCase, type LoanSystemCase } from "./saga/steps/01-intake.js";
+export { ApprovalRefused, approveLoan, type LoanApproval } from "./saga/steps/04-approval.js";
+export type { Saga, SagaData, SagaDeps, SagaState } from "./saga/types.js";
+export { createSaga } from "./saga/wire.js";
 export { createScrubber, type Scrubber } from "./scrubber.js";
 export { loadSecrets, Secrets, SecretsError, SECRET_FILES } from "./secrets.js";

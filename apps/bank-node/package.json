@@ -27,9 +27,11 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/cli/migrate.ts",
     "keys:init": "tsx src/cli/keys-init.ts",
-    "seed": "tsx src/cli/seed.ts"
+    "seed": "tsx src/cli/seed.ts",
+    "saga:approve": "tsx src/cli/saga-approve.ts"
   },
   "dependencies": {
+    "@clearshade/cardano": "workspace:*",
     "@clearshade/financing-registry": "workspace:*",
     "@clearshade/midnight": "workspace:*",
     "@clearshade/shared": "workspace:*",

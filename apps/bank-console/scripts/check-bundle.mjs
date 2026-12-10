@@ -8,7 +8,8 @@
  *   - a web address, other than the few that libraries carry as names and never fetch
  *     (XML namespaces, links to documentation in error messages);
  *   - an inline <script> or <style>, or an inline event handler, in index.html;
- *   - an index.html without the nonce placeholder that the node replaces.
+ *   - an index.html without the nonce placeholder that the node replaces;
+ *   - the end-to-end test wallet (#62), which is for tests only.
  *
  * It runs after `vite build`. It prints file names and what was found, nothing else.
  */
@@ -32,6 +33,12 @@ export const NAMED_NOT_FETCHED = [
   "json-schema.org", // names of JSON Schema dialects in zod
   "tailwindcss.com", // the licence line at the top of the style sheet
 ];
+
+/**
+ * The two names the end-to-end test wallet goes by. The same text as SHIM_WALLET_ID and SHIM_BRIDGE
+ * in e2e/fixtures/wallet-shim.ts; a test there holds them equal.
+ */
+export const TEST_WALLET_MARKERS = ["e2etest", "__e2eCip30"];
 
 const TEXT_FILE = /\.(?:js|mjs|css|html|json|map|txt|svg)$/;
 const WEB_ADDRESS = /\bhttps?:\/\/([A-Za-z0-9.-]+)/g;
@@ -64,6 +71,9 @@ export function problemsIn(name, text) {
     if (!NAMED_NOT_FETCHED.includes(host)) hosts.add(host);
   }
   for (const host of hosts) problems.push(`a web address on another host (${host})`);
+
+  if (TEST_WALLET_MARKERS.some((marker) => text.includes(marker)))
+    problems.push("the end-to-end test wallet");
 
   if (name.endsWith(".html")) {
     if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(text)) problems.push("an inline <script>");

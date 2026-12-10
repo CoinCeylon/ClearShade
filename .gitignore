@@ -35,3 +35,7 @@ Thumbs.db
 
 # local devnet deployments (#10): written by `pnpm deploy:cardano --network devnet`
 deployments/devnet.json
+
+# Playwright output (#62): reports and traces can hold what a page showed
+e2e/test-results/
+e2e/playwright-report/

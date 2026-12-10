@@ -18,6 +18,7 @@
     "format:check": "prettier --check .",
     "prepare": "husky",
     "test:secrets": "bash scripts/test-secret-scan.sh",
+    "e2e:smoke": "pnpm --filter @clearshade/e2e smoke --",
     "infra:up": "node scripts/infra.mjs up",
     "infra:down": "node scripts/infra.mjs down",
     "infra:reset": "node scripts/infra.mjs reset",

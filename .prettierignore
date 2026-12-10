@@ -15,3 +15,5 @@ deployments/*.json
 
 # written by pnpm sanctions:snapshot (#59) in its own layout; the manifest pins each snapshot by its SHA-256
 apps/worker/data/sanctions
+# written by drizzle-kit (#14) in its own layout
+apps/api/drizzle/meta

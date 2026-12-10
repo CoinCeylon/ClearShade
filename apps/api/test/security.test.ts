@@ -73,7 +73,8 @@ describe("CORS", () => {
     const allowed = await app.inject({ method: "GET", url: "/v1/ping", headers: { origin: WEB } });
     expect(allowed.headers["access-control-allow-origin"]).toBe(WEB);
     expect(allowed.headers["access-control-allow-credentials"]).toBe("true");
-    expect(allowed.headers["access-control-expose-headers"]).toBe("x-request-id");
+    // A page may read the request ID, and how long to wait after a 429.
+    expect(allowed.headers["access-control-expose-headers"]).toBe("x-request-id, retry-after");
 
     for (const origin of [
       "https://evil.example",

@@ -1,23 +1,19 @@
 //// Tests for the spend rules of `clearshade/title_rules` (DESIGN §5.4 "Spend redeemers" and
 //// "Invariants checked on every spend except `Surrender`"): the six invariants, and `Transfer`,
 //// `Pledge`, `ReleasePledge` and `Enforce`. Names are stable: issue #21 and DESIGN §5.7 list them.
-//// Every scenario is a `testkit` baseline with one thing changed.
+//// Every scenario is a `testkit` baseline with one thing changed. The listing and settlement
+//// redeemers are tested in `clearshade/tests/title_sale`.
 ////
 //// A test marked `fail` covers a rule that halts the script (an `expect`); the others cover a
 //// rule that makes the handler return False.
 
 use aiken/collection/list
 use aiken/interval.{Finite, Interval, IntervalBound, NegativeInfinity}
-use cardano/address.{Address, Inline, Script, VerificationKey}
+use cardano/address
 use cardano/assets
-use cardano/transaction.{
-  DatumHash, InlineDatum, Input, NoDatum, Output, Transaction,
-}
+use cardano/transaction.{InlineDatum, Input, NoDatum, Output, Transaction}
 use clearshade/fixtures
-use clearshade/redeemers.{
-  Buy, CancelListing, ConfirmRelease, Enforce, List, ReleasePledge, Surrender,
-  TitleAction, Transfer,
-}
+use clearshade/redeemers.{Buy, Enforce, ReleasePledge, Transfer}
 use clearshade/testkit.{Scenario}
 use clearshade/types.{Active, Listed, Pledged, TitleDatum}
 
@@ -27,13 +23,23 @@ fn run(s: Scenario) -> Bool {
   testkit.run_spend(s)
 }
 
-/// The four baselines of this issue.
+/// One baseline for every redeemer the invariants apply to, in each state it starts from.
 fn baselines() -> List<Scenario> {
   [
     testkit.transfer(),
     testkit.pledge(),
     testkit.release_pledge(),
     testkit.enforce(),
+    testkit.list_swap(True),
+    testkit.list_swap(False),
+    testkit.list_bank(True),
+    testkit.list_bank(False),
+    testkit.cancel(True),
+    testkit.cancel(False),
+    testkit.buy(True),
+    testkit.buy(False),
+    testkit.confirm_release(True),
+    testkit.confirm_release(False),
   ]
 }
 
@@ -95,127 +101,20 @@ fn until(upper: Int) -> transaction.ValidityRange {
   }
 }
 
-/// The title script as payment credential, with a staking part.
-fn staked_title_address() -> Address {
-  Address {
-    payment_credential: Script(fixtures.title_policy),
-    stake_credential: Some(Inline(VerificationKey(fixtures.stake_key))),
-  }
-}
-
-/// Another real title: the token "second" with 3 ADA at the title address.
-fn second_title_input() -> Input {
-  Input {
-    output_reference: fixtures.out_ref(12),
-    output: testkit.title_output("second", fixtures.title_active),
-  }
-}
-
-fn add_input(s: Scenario, input: Input) -> Scenario {
-  testkit.map_tx(
-    s,
-    fn(tx) { Transaction { ..tx, inputs: list.concat(tx.inputs, [input]) } },
-  )
-}
-
-fn add_output(s: Scenario, output: Output) -> Scenario {
-  testkit.map_tx(
-    s,
-    fn(tx) { Transaction { ..tx, outputs: list.concat(tx.outputs, [output]) } },
-  )
-}
-
-/// Replaces the title UTxO being spent, keeping its out-ref.
-fn with_own_output(s: Scenario, output: Output) -> Scenario {
-  testkit.map_tx(
-    s,
-    fn(tx) {
-      Transaction {
-        ..tx,
-        inputs: list.map(
-          tx.inputs,
-          fn(i) {
-            if i.output_reference == s.own_ref {
-              Input { ..i, output }
-            } else {
-              i
-            }
-          },
-        ),
-      }
-    },
-  )
-}
-
-// --- Breaches of the invariants, each applied to a valid scenario -----------
-
-/// Invariant 1: a second real title is spent in the same transaction.
-fn with_second_title(s: Scenario) -> Scenario {
-  add_input(s, second_title_input())
-}
-
-/// Invariant 2: the continuing output keeps the script but gains a staking part.
-fn at_staked_address(s: Scenario) -> Scenario {
-  testkit.map_title_output(
-    s,
-    fn(out) { Output { ..out, address: staked_title_address() } },
-  )
-}
-
-/// Invariant 3: the continuing output holds one lovelace less than the input.
-fn drained(s: Scenario) -> Scenario {
-  testkit.map_title_output(
-    s,
-    fn(out) {
-      Output {
-        ..out,
-        value: assets.add(
-          out.value,
-          assets.ada_policy_id,
-          assets.ada_asset_name,
-          -1,
-        ),
-      }
-    },
-  )
-}
-
-/// Invariant 5: another token is minted under the title policy, into a wallet.
-fn minting(s: Scenario) -> Scenario {
-  s
-    |> testkit.map_tx(testkit.with_mint(_, testkit.title_token("minted")))
-    |> add_output(
-        fixtures.key_output(
-          fixtures.stranger,
-          assets.merge(
-            assets.from_lovelace(2_000_000),
-            testkit.title_token("minted"),
-          ),
-        ),
-      )
-}
-
-/// Invariant 6: the continuing output carries a datum hash instead of an inline datum.
-fn with_datum_hash(s: Scenario) -> Scenario {
-  testkit.map_title_output(
-    s,
-    fn(out) { Output { ..out, datum: DatumHash(fixtures.terms_hash) } },
-  )
-}
-
 // --- Baselines ---------------------------------------------------------------
 
 test baselines_ok() {
   list.all(baselines(), run)
 }
 
-/// Every baseline is signed by the fee sponsor and has a finite validity range.
+/// Every baseline has a finite validity range, and the fee sponsor signs all of them except
+/// `Buy`, where the buyer's own wallet pays the fee (DESIGN §5.5).
 test baselines_are_sponsored_and_time_bounded() {
   list.all(
     baselines(),
     fn(s) {
       and {
-        list.has(s.tx.extra_signatories, testkit.fee_sponsor),
+        list.has(s.tx.extra_signatories, testkit.fee_sponsor) || s.redeemer == Buy,
         when
           (
             s.tx.validity_range.lower_bound.bound_type,
@@ -789,27 +688,29 @@ test enforce_on_listed_fails() fail {
 
 /// T5. Two real titles are spent, and one continues.
 test second_title_input_fails() fail {
-  run(with_second_title(testkit.transfer()))
+  run(testkit.with_second_title(testkit.transfer()))
 }
 
 /// Two real titles are spent, and both continue.
 test second_title_input_and_output_fails() fail {
   run(
-    with_second_title(testkit.transfer())
-      |> add_output(testkit.title_output("second", fixtures.title_active)),
+    testkit.with_second_title(testkit.transfer())
+      |> testkit.add_output(
+          testkit.title_output("second", fixtures.title_active),
+        ),
   )
 }
 
 /// T6. The second input has the title script as payment credential and a staking part.
 test second_title_input_with_stake_part_fails() fail {
   run(
-    add_input(
+    testkit.add_input(
       testkit.transfer(),
       Input {
-        ..second_title_input(),
+        ..testkit.second_title_input(),
         output: Output {
-          ..second_title_input().output,
-          address: staked_title_address(),
+          ..testkit.second_title_input().output,
+          address: testkit.staked_title_address(),
         },
       },
     ),
@@ -819,12 +720,12 @@ test second_title_input_with_stake_part_fails() fail {
 /// The second input is a forged UTxO at the title address: no token, a made-up datum.
 test second_input_without_token_fails() fail {
   run(
-    add_input(
+    testkit.add_input(
       testkit.transfer(),
       Input {
-        ..second_title_input(),
+        ..testkit.second_title_input(),
         output: Output {
-          ..second_title_input().output,
+          ..testkit.second_title_input().output,
           value: assets.from_lovelace(testkit.title_lovelace),
         },
       },
@@ -838,7 +739,7 @@ test input_without_title_token_fails() fail {
   let s = testkit.transfer()
   run(
     s
-      |> with_own_output(
+      |> testkit.with_own_output(
           Output { ..testkit.title_input(s.datum).output, value: ada_only },
         )
       |> testkit.map_title_output(fn(out) { Output { ..out, value: ada_only } }),
@@ -852,7 +753,7 @@ test input_with_other_policy_token_fails() fail {
   let s = testkit.transfer()
   run(
     s
-      |> with_own_output(
+      |> testkit.with_own_output(
           Output { ..testkit.title_input(s.datum).output, value: junk },
         )
       |> testkit.map_title_output(fn(out) { Output { ..out, value: junk } }),
@@ -865,7 +766,7 @@ test input_with_two_title_names_fails() fail {
   let s = testkit.transfer()
   run(
     s
-      |> with_own_output(
+      |> testkit.with_own_output(
           Output {
             ..testkit.title_input(s.datum).output,
             value: assets.merge(
@@ -874,7 +775,7 @@ test input_with_two_title_names_fails() fail {
             ),
           },
         )
-      |> add_output(
+      |> testkit.add_output(
           fixtures.key_output(
             fixtures.exporter,
             assets.merge(
@@ -891,7 +792,7 @@ test input_with_two_units_fails() fail {
   let s = testkit.transfer()
   run(
     s
-      |> with_own_output(
+      |> testkit.with_own_output(
           Output {
             ..testkit.title_input(s.datum).output,
             value: assets.merge(
@@ -900,7 +801,7 @@ test input_with_two_units_fails() fail {
             ),
           },
         )
-      |> add_output(
+      |> testkit.add_output(
           fixtures.key_output(
             fixtures.exporter,
             assets.merge(
@@ -947,7 +848,7 @@ test title_output_missing_fails() fail {
 /// A second output goes to the title script: ADA and a made-up datum, no token.
 test two_continuing_outputs_fails() fail {
   run(
-    add_output(
+    testkit.add_output(
       testkit.transfer(),
       Output {
         ..testkit.title_output_of(testkit.transfer()),
@@ -960,11 +861,11 @@ test two_continuing_outputs_fails() fail {
 /// The second output has the title script as payment credential and a staking part.
 test second_output_with_stake_part_fails() fail {
   run(
-    add_output(
+    testkit.add_output(
       testkit.transfer(),
       Output {
         ..testkit.title_output_of(testkit.transfer()),
-        address: staked_title_address(),
+        address: testkit.staked_title_address(),
         value: assets.from_lovelace(testkit.title_lovelace),
       },
     ),
@@ -973,7 +874,7 @@ test second_output_with_stake_part_fails() fail {
 
 /// T6. The continuing output keeps the script but gains a staking part.
 test output_at_staked_address_fails() fail {
-  run(at_staked_address(testkit.transfer()))
+  run(testkit.at_staked_address(testkit.transfer()))
 }
 
 /// The title goes to another script.
@@ -993,11 +894,11 @@ test output_at_other_script_fails() fail {
 test staked_input_to_enterprise_address_fails() fail {
   let s = testkit.transfer()
   run(
-    with_own_output(
+    testkit.with_own_output(
       s,
       Output {
         ..testkit.title_input(s.datum).output,
-        address: staked_title_address(),
+        address: testkit.staked_title_address(),
       },
     ),
   )
@@ -1008,14 +909,14 @@ test staked_input_to_enterprise_address_fails() fail {
 test staked_input_continues_at_same_address_ok() {
   let s = testkit.transfer()
   run(
-    with_own_output(
+    testkit.with_own_output(
       s,
       Output {
         ..testkit.title_input(s.datum).output,
-        address: staked_title_address(),
+        address: testkit.staked_title_address(),
       },
     )
-      |> at_staked_address,
+      |> testkit.at_staked_address,
   )
 }
 
@@ -1053,7 +954,7 @@ test output_without_token_fails() fail {
         Output { ..out, value: assets.from_lovelace(testkit.title_lovelace) }
       },
     )
-      |> add_output(
+      |> testkit.add_output(
           fixtures.key_output(
             fixtures.importer,
             testkit.title_value(fixtures.title_name),
@@ -1066,7 +967,7 @@ test output_without_token_fails() fail {
 
 /// One lovelace less than the input.
 test ada_drained_fails() fail {
-  run(drained(testkit.transfer()))
+  run(testkit.drained(testkit.transfer()))
 }
 
 test ada_increase_ok() {
@@ -1131,7 +1032,7 @@ test doc_commitment_change_fails() {
 
 /// Another title token is minted beside the spend.
 test mint_during_spend_fails() fail {
-  run(minting(testkit.transfer()))
+  run(testkit.minting(testkit.transfer()))
 }
 
 /// The mint field burns the title token while the output still holds it. No balanced
@@ -1166,7 +1067,7 @@ test mint_other_policy_during_spend_ok() {
 // --- Invariant 6: inline datum -----------------------------------------------
 
 test output_datum_hash_fails() fail {
-  run(with_datum_hash(testkit.transfer()))
+  run(testkit.with_datum_hash(testkit.transfer()))
 }
 
 test output_without_datum_fails() fail {
@@ -1192,160 +1093,63 @@ test output_datum_of_other_type_fails() fail {
 // Invariant 4 is covered for all four redeemers above.
 
 test pledge_second_title_input_fails() fail {
-  run(with_second_title(testkit.pledge()))
+  run(testkit.with_second_title(testkit.pledge()))
 }
 
 test pledge_output_at_staked_address_fails() fail {
-  run(at_staked_address(testkit.pledge()))
+  run(testkit.at_staked_address(testkit.pledge()))
 }
 
 test pledge_ada_drained_fails() fail {
-  run(drained(testkit.pledge()))
+  run(testkit.drained(testkit.pledge()))
 }
 
 test pledge_mint_during_spend_fails() fail {
-  run(minting(testkit.pledge()))
+  run(testkit.minting(testkit.pledge()))
 }
 
 test pledge_output_datum_hash_fails() fail {
-  run(with_datum_hash(testkit.pledge()))
+  run(testkit.with_datum_hash(testkit.pledge()))
 }
 
 test release_pledge_second_title_input_fails() fail {
-  run(with_second_title(testkit.release_pledge()))
+  run(testkit.with_second_title(testkit.release_pledge()))
 }
 
 test release_pledge_output_at_staked_address_fails() fail {
-  run(at_staked_address(testkit.release_pledge()))
+  run(testkit.at_staked_address(testkit.release_pledge()))
 }
 
 test release_pledge_ada_drained_fails() fail {
-  run(drained(testkit.release_pledge()))
+  run(testkit.drained(testkit.release_pledge()))
 }
 
 test release_pledge_mint_during_spend_fails() fail {
-  run(minting(testkit.release_pledge()))
+  run(testkit.minting(testkit.release_pledge()))
 }
 
 test release_pledge_output_datum_hash_fails() fail {
-  run(with_datum_hash(testkit.release_pledge()))
+  run(testkit.with_datum_hash(testkit.release_pledge()))
 }
 
 test enforce_second_title_input_fails() fail {
-  run(with_second_title(testkit.enforce()))
+  run(testkit.with_second_title(testkit.enforce()))
 }
 
 test enforce_output_at_staked_address_fails() fail {
-  run(at_staked_address(testkit.enforce()))
+  run(testkit.at_staked_address(testkit.enforce()))
 }
 
 test enforce_ada_drained_fails() fail {
-  run(drained(testkit.enforce()))
+  run(testkit.drained(testkit.enforce()))
 }
 
 test enforce_mint_during_spend_fails() fail {
-  run(minting(testkit.enforce()))
+  run(testkit.minting(testkit.enforce()))
 }
 
 test enforce_output_datum_hash_fails() fail {
-  run(with_datum_hash(testkit.enforce()))
-}
-
-// --- Redeemers of #22: not built yet, every use halts ------------------------
-
-/// A scenario for a redeemer that is not built: a title that continues unchanged, signed by
-/// every key in the fixtures.
-fn not_built(datum: TitleDatum, redeemer: TitleAction) -> Scenario {
-  testkit.spend_scenario(datum, redeemer, datum)
-    |> testkit.signed_by_only(
-        [
-          fixtures.exporter,
-          fixtures.importer,
-          fixtures.lender,
-          fixtures.carrier,
-          fixtures.bank_c,
-          testkit.fee_sponsor,
-        ],
-      )
-}
-
-test list_halts_until_built() fail {
-  run(
-    testkit.with_output_datum(
-      not_built(
-        fixtures.title_active,
-        List { terms: fixtures.atomic_swap_terms_unpledged },
-      ),
-      fixtures.title_listed_swap_unpledged,
-    ),
-  )
-}
-
-test cancel_listing_halts_until_built() fail {
-  run(
-    testkit.with_output_datum(
-      not_built(fixtures.title_listed_swap_unpledged, CancelListing),
-      fixtures.title_active,
-    ),
-  )
-}
-
-test buy_halts_until_built() fail {
-  run(
-    testkit.with_output_datum(
-      not_built(fixtures.title_listed_swap_unpledged, Buy),
-      TitleDatum { ..fixtures.title_active, holder: fixtures.importer },
-    ),
-  )
-}
-
-test confirm_release_halts_until_built() fail {
-  run(
-    testkit.with_output_datum(
-      not_built(
-        fixtures.title_listed_bank_confirmed,
-        ConfirmRelease { payment_ref: fixtures.payment_ref },
-      ),
-      TitleDatum { ..fixtures.title_active, holder: fixtures.importer },
-    ),
-  )
-}
-
-/// Surrender spends the title with no continuing output and burns its token.
-test surrender_halts_until_built() fail {
-  let s = not_built(fixtures.title_active, Surrender)
-  run(
-    testkit.map_tx(
-      s,
-      fn(tx) {
-        Transaction {
-          ..tx,
-          outputs: [testkit.change_output()],
-          mint: assets.from_asset(
-            fixtures.title_policy,
-            fixtures.title_name,
-            -1,
-          ),
-        }
-      },
-    ),
-  )
-}
-
-/// Until #22, a pledged title has exactly two ways on: ReleasePledge and Enforce.
-test pledged_title_stays_put_under_other_redeemers() {
-  let pledged = fixtures.title_pledged
-  let moved = TitleDatum { ..fixtures.title_active, holder: fixtures.importer }
-  none_pass(
-    [
-      transfer_to_importer(pledged, moved),
-      testkit.spend_scenario(
-        pledged,
-        redeemers.Pledge { pledge: fixtures.pledge },
-        moved,
-      ),
-    ],
-  )
+  run(testkit.with_datum_hash(testkit.enforce()))
 }
 
 // --- Datum shapes used above -------------------------------------------------

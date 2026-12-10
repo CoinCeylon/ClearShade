@@ -137,3 +137,54 @@ test title_spend_uses_given_out_ref() fail {
     s.tx,
   )
 }
+
+/// The handler hands `deposit_policy` to the rules: a Buy paid in tUSD-D of that policy passes.
+test title_buy_through_handler_ok() {
+  let s = testkit.buy(True)
+  title.spend(
+    fixtures.registry_policy,
+    fixtures.deposit_policy,
+    Some(s.datum),
+    s.redeemer,
+    s.own_ref,
+    s.tx,
+  )
+}
+
+/// The handler hands `registry_policy` to the rules: the buyer's bank is found in the registry.
+test title_confirm_release_through_handler_ok() {
+  let s = testkit.confirm_release(True)
+  title.spend(
+    fixtures.registry_policy,
+    fixtures.deposit_policy,
+    Some(s.datum),
+    s.redeemer,
+    s.own_ref,
+    s.tx,
+  )
+}
+
+test title_surrender_through_handler_ok() {
+  let s = testkit.surrender()
+  title.spend(
+    fixtures.registry_policy,
+    fixtures.deposit_policy,
+    Some(s.datum),
+    s.redeemer,
+    s.own_ref,
+    s.tx,
+  )
+}
+
+/// With the two parameters the other way round, the tUSD-D payment is not recognised.
+test title_spend_parameter_order_matters() {
+  let s = testkit.buy(True)
+  !title.spend(
+    fixtures.deposit_policy,
+    fixtures.registry_policy,
+    Some(s.datum),
+    s.redeemer,
+    s.own_ref,
+    s.tx,
+  )
+}

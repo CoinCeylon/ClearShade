@@ -74,7 +74,9 @@ describe("graceful shutdown", () => {
     const exited = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
 
     try {
-      await expect.poll(() => stdout, { timeout: 20_000, interval: 50 }).toContain("Server listening");
+      // The server is a new Node process that compiles the API's TypeScript before it listens. On the
+      // CI runner that took 7 to 18 seconds, and more than 20 once while other processes were starting.
+      await expect.poll(() => stdout, { timeout: 90_000, interval: 50 }).toContain("Server listening");
       const port = /Server listening at http:\/\/127\.0\.0\.1:(\d+)/.exec(stdout)?.[1];
       const health = await fetch(`http://127.0.0.1:${port}/healthz`);
       expect(health.status).toBe(200);
@@ -86,5 +88,5 @@ describe("graceful shutdown", () => {
     } finally {
       child.kill("SIGKILL");
     }
-  }, 30_000);
+  }, 120_000);
 });

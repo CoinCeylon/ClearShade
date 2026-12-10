@@ -14,9 +14,8 @@
  *   - ciphertext is `bytea`;
  *   - secrets are never stored: an API key and a session token as their SHA-256, a password as argon2id.
  *
- * DESIGN §8.6 also names `custody_intents` (#16), `events` (#33), `surrender_requests` and
- * `registry_state`. They are not here: each comes with the issue that defines its columns, in a
- * migration of its own. A migration that adds a table must repeat the grants of
+ * DESIGN §8.6 also names `events` (#33), `surrender_requests` and `registry_state`. They are not
+ * here yet: each comes with the issue that defines its columns, in a migration of its own. A migration that adds a table must repeat the grants of
  * 0001_audit_log_append_only.sql for the runtime role.
  */
 import { sql, type SQL } from "drizzle-orm";
@@ -593,5 +592,81 @@ export const auditLog = pgTable(
   (table) => [
     index("audit_log_at_idx").on(table.at),
     index("audit_log_organisation_id_at_idx").on(table.organisationId, table.at),
+  ],
+);
+
+export const custodyIntentAction = pgEnum("custody_intent_action", [
+  "issue",
+  "transfer",
+  "request_surrender",
+  "approve_surrender",
+  "list",
+  "cancel_listing",
+  "confirm_release",
+  "pledge",
+]);
+export const custodyIntentStatus = pgEnum("custody_intent_status", [
+  "approved",
+  "consumed",
+  "expired",
+  "revoked",
+]);
+
+/**
+ * What a custody key has agreed to sign (DESIGN §8.4): one row per approved action. `expected` is
+ * the transaction the action allows, worked out from the approved request and the chain, never
+ * from a transaction someone built. An intent is used once and expires.
+ *
+ * An intent has exactly one authority: the user who approved it in the portal, or, for a pledge,
+ * the open financing request and the bank whose node asked.
+ */
+export const custodyIntents = pgTable(
+  "custody_intents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    action: custodyIntentAction("action").notNull(),
+    organisationId: uuid("organisation_id")
+      .notNull()
+      .references(() => organisations.id, { onDelete: "restrict" }),
+    custodyKeyId: uuid("custody_key_id")
+      .notNull()
+      .references(() => custodyKeys.id, { onDelete: "restrict" }),
+    /** The title's ID. For an issue it is the ID the new title will have. */
+    titleId: text("title_id"),
+    approvedByUserId: uuid("approved_by_user_id").references(() => users.id, { onDelete: "restrict" }),
+    financingRequestId: uuid("financing_request_id").references(() => financingRequests.id, {
+      onDelete: "restrict",
+    }),
+    requestingBankOrgId: uuid("requesting_bank_org_id").references(() => organisations.id, {
+      onDelete: "restrict",
+    }),
+    expected: jsonb("expected").notNull(),
+    status: custodyIntentStatus("status").notNull().default("approved"),
+    expiresAt: timestamptz("expires_at").notNull(),
+    /** The body hash of the one transaction this intent was used for. */
+    consumedTxHash: text("consumed_tx_hash"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("custody_intents_status_expires_at_idx").on(table.status, table.expiresAt),
+    index("custody_intents_title_id_idx").on(table.titleId),
+    check("custody_intents_title_id_format", isHex(table.titleId, HASH_BYTES)),
+    check("custody_intents_consumed_tx_hash_format", isHex(table.consumedTxHash, HASH_BYTES)),
+    check(
+      "custody_intents_consumed_has_hash",
+      sql`(${table.status} = 'consumed') = (${table.consumedTxHash} IS NOT NULL)`,
+    ),
+    check(
+      "custody_intents_one_authority",
+      sql`(
+        ${table.action} <> 'pledge'
+        AND ${table.approvedByUserId} IS NOT NULL
+        AND ${table.financingRequestId} IS NULL AND ${table.requestingBankOrgId} IS NULL
+      ) OR (
+        ${table.action} = 'pledge'
+        AND ${table.approvedByUserId} IS NULL
+        AND ${table.financingRequestId} IS NOT NULL AND ${table.requestingBankOrgId} IS NOT NULL
+      )`,
+    ),
   ],
 );

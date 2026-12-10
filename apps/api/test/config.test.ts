@@ -173,6 +173,33 @@ describe("session settings", () => {
   });
 });
 
+describe("custody settings", () => {
+  it("starts without the custody master key, and refuses one that is set and wrong", () => {
+    const config = loadConfig(VALID_ENV);
+    expect(config.CUSTODY_MASTER_KEY).toBeUndefined();
+    expect(config.CUSTODY_MASTER_KEY_VERSION).toBe(1);
+
+    // A test value: 32 bytes of 0x4d.
+    const key = Buffer.alloc(32, 0x4d).toString("base64");
+    const set = loadConfig({ ...VALID_ENV, CUSTODY_MASTER_KEY: key, CUSTODY_MASTER_KEY_VERSION: "2" });
+    expect(set.CUSTODY_MASTER_KEY?.length).toBe(32);
+    expect(set.CUSTODY_MASTER_KEY_VERSION).toBe(2);
+
+    for (const value of [
+      "<random-32-bytes-base64>",
+      Buffer.alloc(16, 1).toString("base64"),
+      Buffer.alloc(48, 1).toString("base64"),
+    ]) {
+      const error = refusal({ ...VALID_ENV, CUSTODY_MASTER_KEY: value });
+      expect(error.invalid, value).toEqual(["CUSTODY_MASTER_KEY"]);
+      expect(error.message).not.toContain(value);
+    }
+    expect(refusal({ ...VALID_ENV, CUSTODY_MASTER_KEY_VERSION: "0" }).invalid).toEqual([
+      "CUSTODY_MASTER_KEY_VERSION",
+    ]);
+  });
+});
+
 describe("server start-up", () => {
   it("exits 1 and names the variable, without printing any value, when DATABASE_URL is missing", () => {
     const marker = "VALUE-THAT-MUST-NOT-BE-PRINTED";

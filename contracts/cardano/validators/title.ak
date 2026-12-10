@@ -101,7 +101,7 @@ test title_transfer_through_handler_ok() {
 
 /// The handler returns what the rules return: a Transfer the holder did not sign.
 test title_spend_refusal_through_handler() {
-  let s = testkit.signed_by_only(testkit.transfer(), [testkit.fee_sponsor])
+  let s = testkit.with_signers(testkit.transfer(), [testkit.fee_sponsor])
   !title.spend(
     fixtures.registry_policy,
     fixtures.deposit_policy,

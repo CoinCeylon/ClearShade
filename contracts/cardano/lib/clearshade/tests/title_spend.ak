@@ -3,6 +3,8 @@
 //// `Pledge`, `ReleasePledge` and `Enforce`. Names are stable: issue #21 and DESIGN §5.7 list them.
 //// Every scenario is a `testkit` baseline with one thing changed. The listing and settlement
 //// redeemers are tested in `clearshade/tests/title_sale`.
+//// The named loophole tests are in `clearshade/tests/loopholes` and the signer matrix in
+//// `clearshade/tests/signers`.
 ////
 //// A test marked `fail` covers a rule that halts the script (an `expect`); the others cover a
 //// rule that makes the handler return False.
@@ -20,7 +22,7 @@ use clearshade/types.{Active, Listed, Pledged, TitleDatum}
 // --- Builders ----------------------------------------------------------------
 
 fn run(s: Scenario) -> Bool {
-  testkit.run_spend(s)
+  testkit.run(s)
 }
 
 /// One baseline for every redeemer the invariants apply to, in each state it starts from.
@@ -131,10 +133,6 @@ test baselines_are_sponsored_and_time_bounded() {
 
 // --- Transfer ----------------------------------------------------------------
 
-test transfer_ok() {
-  run(testkit.transfer())
-}
-
 /// The new holder may be any key, the lender's or the carrier's included.
 test transfer_to_any_other_key_ok() {
   let to = fn(key) {
@@ -151,19 +149,6 @@ test transfer_to_any_other_key_ok() {
     to(fixtures.carrier),
     to(fixtures.stranger),
   }
-}
-
-/// Nobody signs; only the fee sponsor; the new holder; the carrier and a lender.
-test transfer_without_holder_fails() {
-  let signed = testkit.signed_by_only(testkit.transfer(), _)
-  none_pass(
-    [
-      signed([]),
-      signed([testkit.fee_sponsor]),
-      signed([fixtures.importer, testkit.fee_sponsor]),
-      signed([fixtures.carrier, fixtures.lender, testkit.fee_sponsor]),
-    ],
-  )
 }
 
 test transfer_to_same_holder_fails() {
@@ -193,35 +178,6 @@ test transfer_from_listed_fails() {
         TitleDatum { ..pledged, holder: fixtures.importer },
       ),
       transfer_to_importer(pledged, active),
-    ],
-  )
-}
-
-/// T2. A Pledged title: the output is tried Active with the new holder, and Pledged with the
-/// new holder. Neither passes, with the holder's signature or with everybody's.
-test transfer_cannot_clear_pledge() {
-  let pledged = fixtures.title_pledged
-  let cleared = transfer_to_importer(
-    pledged,
-    TitleDatum { ..fixtures.title_active, holder: fixtures.importer },
-  )
-  let kept = transfer_to_importer(
-    pledged,
-    TitleDatum { ..pledged, holder: fixtures.importer },
-  )
-  let everybody = [
-    fixtures.exporter,
-    fixtures.lender,
-    fixtures.importer,
-    fixtures.carrier,
-    testkit.fee_sponsor,
-  ]
-  none_pass(
-    [
-      cleared,
-      kept,
-      testkit.signed_by_only(cleared, everybody),
-      testkit.signed_by_only(kept, everybody),
     ],
   )
 }
@@ -260,10 +216,6 @@ test transfer_cannot_change_status() {
 
 // --- Pledge ------------------------------------------------------------------
 
-test pledge_ok() {
-  run(testkit.pledge())
-}
-
 /// The validator does not compare `enforceable_after` with the clock (#31 and #16 do).
 test pledge_any_enforceable_after_ok() {
   and {
@@ -276,28 +228,8 @@ test pledge_any_enforceable_after_ok() {
   }
 }
 
-test pledge_without_holder_fails() {
-  !run(
-    testkit.signed_by_only(
-      testkit.pledge(),
-      [fixtures.lender, testkit.fee_sponsor],
-    ),
-  )
-}
-
-/// The holder alone; the holder with a registry bank key that is not the pledge's lender.
-test pledge_without_lender_fails() {
-  let signed = testkit.signed_by_only(testkit.pledge(), _)
-  none_pass(
-    [
-      signed([fixtures.exporter, testkit.fee_sponsor]),
-      signed([fixtures.exporter, fixtures.bank_c, testkit.fee_sponsor]),
-    ],
-  )
-}
-
 test pledge_unsigned_fails() {
-  !run(testkit.signed_by_only(testkit.pledge(), []))
+  !run(testkit.with_signers(testkit.pledge(), []))
 }
 
 test pledge_lender_is_holder_fails() {
@@ -417,7 +349,7 @@ test pledge_already_pledged_fails() {
   none_pass(
     [
       again,
-      testkit.signed_by_only(
+      testkit.with_signers(
         again,
         [
           fixtures.exporter,
@@ -447,22 +379,6 @@ test pledge_from_listed_fails() {
 }
 
 // --- ReleasePledge -----------------------------------------------------------
-
-test release_pledge_ok() {
-  run(testkit.release_pledge())
-}
-
-/// Nobody; the holder; the carrier and a registry bank.
-test release_pledge_without_lender_fails() {
-  let signed = testkit.signed_by_only(testkit.release_pledge(), _)
-  none_pass(
-    [
-      signed([]),
-      signed([fixtures.exporter, testkit.fee_sponsor]),
-      signed([fixtures.carrier, fixtures.bank_c, testkit.fee_sponsor]),
-    ],
-  )
-}
 
 test release_pledge_changes_holder_fails() {
   none_pass(
@@ -502,7 +418,7 @@ test release_pledge_on_active_fails() fail {
       ReleasePledge,
       fixtures.title_active,
     )
-      |> testkit.signed_by_only(
+      |> testkit.with_signers(
           [fixtures.lender, fixtures.exporter, testkit.fee_sponsor],
         ),
   )
@@ -520,10 +436,6 @@ test release_pledge_on_listed_fails() fail {
 }
 
 // --- Enforce -----------------------------------------------------------------
-
-test enforce_ok() {
-  run(testkit.enforce())
-}
 
 /// The baseline starts exactly at `enforceable_after` and only the lender signs beside the fee
 /// sponsor: the holder's signature is not needed.
@@ -557,21 +469,6 @@ test enforce_to_current_holder_ok() {
   )
 }
 
-/// T22. The range starts one millisecond early; it starts now and ends after maturity.
-test enforce_before_maturity_fails() {
-  let maturity = fixtures.enforceable_after
-  none_pass(
-    [
-      enforce_within(
-        fixtures.range(maturity - 1, True, maturity + testkit.validity_ms, True),
-      ),
-      enforce_within(
-        fixtures.range(fixtures.now, True, maturity + testkit.validity_ms, True),
-      ),
-    ],
-  )
-}
-
 /// The helper reads the bound as given: an exclusive bound one millisecond early is refused,
 /// so builders set the lower bound at or after `enforceable_after`.
 test enforce_exclusive_bound_before_maturity_fails() {
@@ -593,28 +490,6 @@ test enforce_without_lower_bound_fails() {
   )
 }
 
-test enforce_without_lender_fails() {
-  let signed = testkit.signed_by_only(testkit.enforce(), _)
-  none_pass(
-    [
-      signed([]),
-      signed([testkit.fee_sponsor]),
-      signed([fixtures.carrier, fixtures.bank_c, testkit.fee_sponsor]),
-    ],
-  )
-}
-
-/// T22. The holder signs instead of the lender; so does the key that would receive the title.
-test enforce_by_holder_fails() {
-  let signed = testkit.signed_by_only(testkit.enforce(), _)
-  none_pass(
-    [
-      signed([fixtures.exporter, testkit.fee_sponsor]),
-      signed([fixtures.exporter, testkit.enforce_holder, testkit.fee_sponsor]),
-    ],
-  )
-}
-
 /// The holder's signature beside the lender's does not waive the maturity.
 test enforce_with_holder_before_maturity_fails() {
   let maturity = fixtures.enforceable_after
@@ -622,7 +497,7 @@ test enforce_with_holder_before_maturity_fails() {
     enforce_within(
       fixtures.range(maturity - 1, True, maturity + testkit.validity_ms, True),
     )
-      |> testkit.signed_by_only(
+      |> testkit.with_signers(
           [fixtures.lender, fixtures.exporter, testkit.fee_sponsor],
         ),
   )
@@ -659,7 +534,7 @@ test enforce_on_active_fails() fail {
       Enforce { new_holder: testkit.enforce_holder },
       TitleDatum { ..fixtures.title_active, holder: testkit.enforce_holder },
     )
-      |> testkit.signed_by_only(
+      |> testkit.with_signers(
           [fixtures.lender, fixtures.exporter, testkit.fee_sponsor],
         )
       |> testkit.map_tx(
@@ -701,22 +576,6 @@ test second_title_input_and_output_fails() fail {
   )
 }
 
-/// T6. The second input has the title script as payment credential and a staking part.
-test second_title_input_with_stake_part_fails() fail {
-  run(
-    testkit.add_input(
-      testkit.transfer(),
-      Input {
-        ..testkit.second_title_input(),
-        output: Output {
-          ..testkit.second_title_input().output,
-          address: testkit.staked_title_address(),
-        },
-      },
-    ),
-  )
-}
-
 /// The second input is a forged UTxO at the title address: no token, a made-up datum.
 test second_input_without_token_fails() fail {
   run(
@@ -730,19 +589,6 @@ test second_input_without_token_fails() fail {
         },
       },
     ),
-  )
-}
-
-/// A forged UTxO at the title address, with a valid datum and no token, cannot be spent.
-test input_without_title_token_fails() fail {
-  let ada_only = assets.from_lovelace(testkit.title_lovelace)
-  let s = testkit.transfer()
-  run(
-    s
-      |> testkit.with_own_output(
-          Output { ..testkit.title_input(s.datum).output, value: ada_only },
-        )
-      |> testkit.map_title_output(fn(out) { Output { ..out, value: ada_only } }),
   )
 }
 
@@ -872,11 +718,6 @@ test second_output_with_stake_part_fails() fail {
   )
 }
 
-/// T6. The continuing output keeps the script but gains a staking part.
-test output_at_staked_address_fails() fail {
-  run(testkit.at_staked_address(testkit.transfer()))
-}
-
 /// The title goes to another script.
 test output_at_other_script_fails() fail {
   run(
@@ -917,21 +758,6 @@ test staked_input_continues_at_same_address_ok() {
       },
     )
       |> testkit.at_staked_address,
-  )
-}
-
-/// T6. A junk token rides along in the continuing output.
-test output_with_junk_token_fails() fail {
-  run(
-    testkit.map_title_output(
-      testkit.transfer(),
-      fn(out) {
-        Output {
-          ..out,
-          value: assets.add(out.value, fixtures.junk_policy, "junk", 1),
-        }
-      },
-    ),
   )
 }
 

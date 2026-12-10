@@ -2,6 +2,8 @@
 //// redeemers"): `List`, `CancelListing`, `Buy` (Mode B), `ConfirmRelease` (Mode A) and
 //// `Surrender`. Names are stable: issue #22 and DESIGN §5.7 list them.
 //// Every scenario is a `testkit` baseline with one thing changed.
+//// The named loophole tests are in `clearshade/tests/loopholes` and the signer matrix in
+//// `clearshade/tests/signers`.
 ////
 //// A test marked `fail` covers a rule that halts the script (an `expect`); the others cover a
 //// rule that makes the handler return False.
@@ -30,7 +32,7 @@ use clearshade/utils
 // --- Builders ----------------------------------------------------------------
 
 fn run(s: Scenario) -> Bool {
-  testkit.run_spend(s)
+  testkit.run(s)
 }
 
 /// No scenario in the list is accepted.
@@ -154,22 +156,6 @@ fn with_references(s: Scenario, references: List<Input>) -> Scenario {
   testkit.map_tx(s, testkit.with_reference_inputs(_, references))
 }
 
-/// Every key in the fixtures except the one named.
-fn everybody_but(key: ByteArray) -> List<ByteArray> {
-  list.filter(
-    [
-      fixtures.exporter,
-      fixtures.importer,
-      fixtures.lender,
-      fixtures.carrier,
-      fixtures.bank_c,
-      fixtures.stranger,
-      testkit.fee_sponsor,
-    ],
-    fn(k) { k != key },
-  )
-}
-
 /// A Surrender of the fixture title with another datum.
 fn surrender_of(datum: TitleDatum) -> Scenario {
   let s = testkit.surrender()
@@ -240,35 +226,19 @@ test list_up_to_expiry_ok() {
 test list_without_holder_fails() {
   none_pass(
     [
-      testkit.signed_by_only(testkit.list_swap(False), []),
-      testkit.signed_by_only(testkit.list_swap(False), [testkit.fee_sponsor]),
-      testkit.signed_by_only(
+      testkit.with_signers(testkit.list_swap(False), []),
+      testkit.with_signers(testkit.list_swap(False), [testkit.fee_sponsor]),
+      testkit.with_signers(
         testkit.list_swap(False),
         [fixtures.importer, testkit.fee_sponsor],
       ),
-      testkit.signed_by_only(
+      testkit.with_signers(
         testkit.list_swap(True),
         [fixtures.lender, testkit.fee_sponsor],
       ),
-      testkit.signed_by_only(
+      testkit.with_signers(
         testkit.list_bank(False),
         [fixtures.bank_c, testkit.fee_sponsor],
-      ),
-    ],
-  )
-}
-
-/// The holder alone lists a pledged title, for a swap and for a bank-confirmed release.
-test list_pledged_without_lender_fails() {
-  none_pass(
-    [
-      testkit.signed_by_only(
-        testkit.list_swap(True),
-        [fixtures.exporter, testkit.fee_sponsor],
-      ),
-      testkit.signed_by_only(
-        testkit.list_bank(True),
-        [fixtures.exporter, fixtures.bank_c, testkit.fee_sponsor],
       ),
     ],
   )
@@ -487,7 +457,7 @@ test list_from_listed_pledged_fails() fail {
       List { terms: swap_terms(fixtures.price, 0) },
       listed_with(True, swap_terms(fixtures.price, 0)),
     )
-      |> testkit.signed_by_only(everybody_but(fixtures.stranger)),
+      |> testkit.with_signers(testkit.everybody_but(fixtures.stranger)),
   )
 }
 
@@ -561,74 +531,11 @@ test cancel_by_holder_ok() {
   )
 }
 
-/// T3. A listing with a pledge returns to Pledged with the same pledge.
-test cancel_restores_pledge() {
-  let s = testkit.cancel(True)
-  and {
-    s.datum.status == Listed {
-      pledge: Some(fixtures.pledge),
-      terms: fixtures.atomic_swap_terms,
-    },
-    output_datum(s) == fixtures.title_pledged,
-    run(s),
-  }
-}
-
-/// T22. Only the lender signs, before expiry.
-test lender_cancels_listing() {
-  let s = testkit.signed_by_only(testkit.cancel(True), [fixtures.lender])
-  and {
-    utils.valid_before(s.tx.validity_range, expiry),
-    run(s),
-  }
-}
-
-/// Nobody signs, and the range starts after `expires_at`: stale listings can be cleared.
-test anyone_cancels_after_expiry() {
-  let late = fn(pledged, signers) {
-    testkit.cancel(pledged)
-      |> testkit.signed_by_only(signers)
-      |> within(testkit.range_after(expiry))
-  }
-  all_pass(
-    [
-      late(True, []),
-      late(False, []),
-      late(True, [fixtures.stranger, testkit.fee_sponsor]),
-    ],
-  )
-}
-
-/// Neither the holder nor the lender signs, and the listing has not expired: the range is the
-/// baseline's; it starts exactly at `expires_at`; it starts before and ends after.
-test stranger_cancels_before_expiry_fails() {
-  let by_stranger = fn(pledged) {
-    testkit.signed_by_only(
-      testkit.cancel(pledged),
-      [fixtures.stranger, testkit.fee_sponsor],
-    )
-  }
-  none_pass(
-    [
-      by_stranger(True),
-      by_stranger(False),
-      within(
-        by_stranger(True),
-        fixtures.range(expiry, True, expiry + testkit.validity_ms, True),
-      ),
-      within(
-        by_stranger(True),
-        fixtures.range(fixtures.now, True, expiry + testkit.validity_ms, True),
-      ),
-    ],
-  )
-}
-
 /// An exclusive lower bound at `expires_at` starts after it.
 test cancel_after_exclusive_expiry_bound_ok() {
   run(
     testkit.cancel(True)
-      |> testkit.signed_by_only([])
+      |> testkit.with_signers([])
       |> within(
           fixtures.range(expiry, False, expiry + testkit.validity_ms, True),
         ),
@@ -640,10 +547,10 @@ test cancel_without_lower_bound_fails() {
   none_pass(
     [
       testkit.cancel(True)
-        |> testkit.signed_by_only([])
+        |> testkit.with_signers([])
         |> within(until(expiry + testkit.validity_ms)),
       testkit.cancel(True)
-        |> testkit.signed_by_only([])
+        |> testkit.with_signers([])
         |> within(interval.everything),
     ],
   )
@@ -653,16 +560,16 @@ test cancel_without_lower_bound_fails() {
 test cancel_by_buyer_or_other_bank_fails() {
   none_pass(
     [
-      testkit.signed_by_only(testkit.cancel(True), [fixtures.importer]),
-      testkit.signed_by_only(testkit.cancel(True), [fixtures.bank_c]),
-      testkit.signed_by_only(testkit.cancel(True), [fixtures.carrier]),
+      testkit.with_signers(testkit.cancel(True), [fixtures.importer]),
+      testkit.with_signers(testkit.cancel(True), [fixtures.bank_c]),
+      testkit.with_signers(testkit.cancel(True), [fixtures.carrier]),
     ],
   )
 }
 
 /// Without a pledge there is no lender: the key that lends elsewhere counts for nothing.
 test cancel_unpledged_by_lender_key_fails() {
-  !run(testkit.signed_by_only(testkit.cancel(False), [fixtures.lender]))
+  !run(testkit.with_signers(testkit.cancel(False), [fixtures.lender]))
 }
 
 // --- CancelListing: the output -----------------------------------------------
@@ -676,10 +583,10 @@ test cancel_drops_pledge_fails() {
   none_pass(
     [
       dropped,
-      testkit.signed_by_only(dropped, [fixtures.lender]),
-      testkit.signed_by_only(dropped, everybody_but(fixtures.stranger)),
+      testkit.with_signers(dropped, [fixtures.lender]),
+      testkit.with_signers(dropped, testkit.everybody_but(fixtures.stranger)),
       dropped
-        |> testkit.signed_by_only([])
+        |> testkit.with_signers([])
         |> within(testkit.range_after(expiry)),
     ],
   )
@@ -723,13 +630,13 @@ test cancel_changes_holder_fails() {
     testkit.cancel(True),
     TitleDatum { ..fixtures.title_pledged, holder: fixtures.stranger },
   )
-    |> testkit.signed_by_only([fixtures.stranger])
+    |> testkit.with_signers([fixtures.stranger])
     |> within(testkit.range_after(expiry))
   none_pass(
     [
       to_importer,
       to_lender,
-      testkit.signed_by_only(to_lender, [fixtures.lender]),
+      testkit.with_signers(to_lender, [fixtures.lender]),
       to_stranger,
     ],
   )
@@ -739,7 +646,7 @@ test cancel_changes_holder_fails() {
 test cancel_adds_pledge_fails() {
   !run(
     testkit.with_output_datum(testkit.cancel(False), fixtures.title_pledged)
-      |> testkit.signed_by_only(everybody_but(fixtures.stranger)),
+      |> testkit.with_signers(testkit.everybody_but(fixtures.stranger)),
   )
 }
 
@@ -772,7 +679,7 @@ test cancel_on_pledged_fails() fail {
       CancelListing,
       fixtures.title_pledged,
     )
-      |> testkit.signed_by_only(everybody_but(fixtures.stranger)),
+      |> testkit.with_signers(testkit.everybody_but(fixtures.stranger)),
   )
 }
 
@@ -791,37 +698,6 @@ test buy_ok_pledged() {
 test buy_signed_by_buyer_alone_ok() {
   let s = testkit.buy(True)
   s.tx.extra_signatories == [fixtures.importer] && run(s)
-}
-
-/// Without a pledge the whole price goes to the holder and no output pays a lender.
-test buy_unpledged_pays_holder_only() {
-  let s = testkit.buy(False)
-  and {
-    run(s),
-    list.count(
-      s.tx.outputs,
-      fn(o) {
-        assets.quantity_of(
-          o.value,
-          fixtures.deposit_policy,
-          utils.deposit_asset_name,
-        ) > 0
-      },
-    ) == 1,
-    !list.any(s.tx.outputs, utils.pays_to_key(_, fixtures.lender)),
-  }
-}
-
-/// The lender takes the whole price: no output to the holder is needed.
-test buy_lender_amount_equals_price() {
-  let s = testkit.buy_paying(
-    listed_with(True, swap_terms(fixtures.price, fixtures.price)),
-    [testkit.lender_payment(fixtures.price)],
-  )
-  and {
-    run(s),
-    !list.any(s.tx.outputs, utils.pays_to_key(_, fixtures.exporter)),
-  }
 }
 
 /// The lender agreed to `lender_amount` 0 when the title was listed: the holder is paid the
@@ -884,60 +760,7 @@ test buy_up_to_expiry_ok() {
 
 // --- Buy: signer and time ----------------------------------------------------
 
-/// Nobody; everybody but the buyer.
-test buy_without_buyer_fails() {
-  none_pass(
-    [
-      testkit.signed_by_only(testkit.buy(True), []),
-      testkit.signed_by_only(
-        testkit.buy(True),
-        everybody_but(fixtures.importer),
-      ),
-      testkit.signed_by_only(
-        testkit.buy(False),
-        everybody_but(fixtures.importer),
-      ),
-    ],
-  )
-}
-
-/// The range ends exactly at `expires_at`, or lies after it.
-test buy_after_expiry_fails() {
-  none_pass(
-    [
-      within(testkit.buy(True), ending(expiry, True)),
-      within(testkit.buy(True), ending(expiry + 1, False)),
-      within(testkit.buy(True), testkit.range_after(expiry)),
-      within(testkit.buy(False), ending(expiry, True)),
-    ],
-  )
-}
-
-/// No upper bound; no bounds at all.
-test buy_without_upper_bound_fails() {
-  none_pass(
-    [
-      within(testkit.buy(True), open_ended(fixtures.now)),
-      within(testkit.buy(True), interval.everything),
-      within(testkit.buy(False), open_ended(fixtures.now)),
-    ],
-  )
-}
-
 // --- Buy: payments -----------------------------------------------------------
-
-/// T22. The lender's output holds one base unit less than `lender_amount`.
-test underpay_lender_fails() {
-  !run(
-    testkit.buy_paying(
-      testkit.listed_swap(True),
-      [
-        testkit.lender_payment(fixtures.lender_amount - 1),
-        testkit.holder_payment(fixtures.price - fixtures.lender_amount),
-      ],
-    ),
-  )
-}
 
 /// The holder's output holds one base unit less than its share, pledged and unpledged.
 test underpay_holder_fails() {
@@ -1166,14 +989,14 @@ test buy_on_active_fails() fail {
       fixtures.title_active,
       [testkit.holder_payment(fixtures.price)],
     )
-      |> testkit.signed_by_only(everybody_but(fixtures.stranger)),
+      |> testkit.with_signers(testkit.everybody_but(fixtures.stranger)),
   )
 }
 
 test buy_on_pledged_fails() fail {
   run(
     testkit.buy_paying(fixtures.title_pledged, testkit.buy_payments(True))
-      |> testkit.signed_by_only(everybody_but(fixtures.stranger)),
+      |> testkit.with_signers(testkit.everybody_but(fixtures.stranger)),
   )
 }
 
@@ -1212,18 +1035,6 @@ test buy_output_not_active_fails() {
 
 // --- ConfirmRelease ----------------------------------------------------------
 
-test confirm_release_pledged_ok() {
-  let s = testkit.confirm_release(True)
-  and {
-    run(s),
-    output_datum(s) == testkit.sold(),
-  }
-}
-
-test confirm_release_unpledged_ok() {
-  run(testkit.confirm_release(False))
-}
-
 /// The buyer does not sign: the buyer's bank confirms the payment.
 test confirm_release_without_buyer_signature_ok() {
   let s = testkit.confirm_release(True)
@@ -1233,40 +1044,20 @@ test confirm_release_without_buyer_signature_ok() {
   }
 }
 
-/// T13. The buyer's bank and the lender sign, the holder does not; the buyer signs instead.
-test confirm_release_without_holder_fails() {
-  none_pass(
-    [
-      testkit.signed_by_only(
-        testkit.confirm_release(True),
-        [fixtures.bank_c, fixtures.lender, testkit.fee_sponsor],
-      ),
-      testkit.signed_by_only(
-        testkit.confirm_release(True),
-        everybody_but(fixtures.exporter),
-      ),
-      testkit.signed_by_only(
-        testkit.confirm_release(False),
-        [fixtures.bank_c, testkit.fee_sponsor],
-      ),
-    ],
-  )
-}
-
 /// The holder and the lender sign without the buyer's bank; everybody but that bank signs
 /// (the lender's key is a registry bank too, and the buyer is not a bank).
 test confirm_release_without_buyer_bank_fails() {
   none_pass(
     [
-      testkit.signed_by_only(
+      testkit.with_signers(
         testkit.confirm_release(True),
         [fixtures.exporter, fixtures.lender, testkit.fee_sponsor],
       ),
-      testkit.signed_by_only(
+      testkit.with_signers(
         testkit.confirm_release(True),
-        everybody_but(fixtures.bank_c),
+        testkit.everybody_but(fixtures.bank_c),
       ),
-      testkit.signed_by_only(
+      testkit.with_signers(
         testkit.confirm_release(False),
         [fixtures.exporter, testkit.fee_sponsor],
       ),
@@ -1277,13 +1068,13 @@ test confirm_release_without_buyer_bank_fails() {
 test confirm_release_without_lender_fails() {
   none_pass(
     [
-      testkit.signed_by_only(
+      testkit.with_signers(
         testkit.confirm_release(True),
         [fixtures.bank_c, fixtures.exporter, testkit.fee_sponsor],
       ),
-      testkit.signed_by_only(
+      testkit.with_signers(
         testkit.confirm_release(True),
-        everybody_but(fixtures.lender),
+        testkit.everybody_but(fixtures.lender),
       ),
     ],
   )
@@ -1362,7 +1153,7 @@ test confirm_release_on_atomic_swap_fails() fail {
       testkit.sold(),
     )
       |> testkit.with_registry
-      |> testkit.signed_by_only(everybody_but(fixtures.stranger)),
+      |> testkit.with_signers(testkit.everybody_but(fixtures.stranger)),
   )
 }
 
@@ -1374,7 +1165,7 @@ test confirm_release_on_active_fails() fail {
       testkit.sold(),
     )
       |> testkit.with_registry
-      |> testkit.signed_by_only(everybody_but(fixtures.stranger)),
+      |> testkit.with_signers(testkit.everybody_but(fixtures.stranger)),
   )
 }
 
@@ -1416,19 +1207,6 @@ test confirm_release_output_not_active_fails() {
 
 // --- Surrender ---------------------------------------------------------------
 
-/// The title leaves the contract: no output goes to the title script and the token is burned.
-test surrender_ok() {
-  let s = testkit.surrender()
-  and {
-    run(s),
-    !list.any(
-      s.tx.outputs,
-      utils.has_script_credential(_, fixtures.title_policy),
-    ),
-    s.tx.mint == title_mint(fixtures.title_name, -1),
-  }
-}
-
 /// A burn or mint under another policy beside the surrender is not this validator's business.
 test surrender_beside_other_policy_burn_ok() {
   run(
@@ -1442,55 +1220,12 @@ test surrender_beside_other_policy_burn_ok() {
   )
 }
 
-/// T2. A pledged title cannot be destroyed: the holder and the carrier sign and the token is
-/// burned; the same with the lender's signature too.
-test surrender_while_pledged_fails() {
-  none_pass(
-    [
-      surrender_of(fixtures.title_pledged),
-      surrender_of(fixtures.title_pledged)
-        |> testkit.signed_by_only(everybody_but(fixtures.stranger)),
-    ],
-  )
-}
-
 test surrender_while_listed_fails() {
   none_pass(
     [
       surrender_of(testkit.listed_swap(False)),
       surrender_of(testkit.listed_swap(True)),
       surrender_of(testkit.listed_bank(True)),
-    ],
-  )
-}
-
-test surrender_without_holder_fails() {
-  none_pass(
-    [
-      testkit.signed_by_only(
-        testkit.surrender(),
-        [fixtures.carrier, testkit.fee_sponsor],
-      ),
-      testkit.signed_by_only(
-        testkit.surrender(),
-        everybody_but(fixtures.exporter),
-      ),
-    ],
-  )
-}
-
-/// The holder alone; everybody but the carrier named in the datum.
-test surrender_without_carrier_fails() {
-  none_pass(
-    [
-      testkit.signed_by_only(
-        testkit.surrender(),
-        [fixtures.exporter, testkit.fee_sponsor],
-      ),
-      testkit.signed_by_only(
-        testkit.surrender(),
-        everybody_but(fixtures.carrier),
-      ),
     ],
   )
 }
@@ -1628,7 +1363,7 @@ test surrender_beside_transfer_is_refused_by_the_transfer() {
   let tx = testkit.transfer()
     |> testkit.with_second_title
     |> testkit.map_tx(testkit.with_mint(_, title_mint("second", -1)))
-    |> testkit.signed_by_only(
+    |> testkit.with_signers(
         [fixtures.exporter, fixtures.carrier, testkit.fee_sponsor],
       )
   and {

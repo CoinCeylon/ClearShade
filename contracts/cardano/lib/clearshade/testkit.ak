@@ -2,9 +2,10 @@
 //// thing, so that each negative test differs from a valid transaction in exactly one way.
 //// Every value comes from `clearshade/fixtures`; the title policy is `fixtures.title_policy`.
 ////
-//// #20: the Issue and Retire baselines. #21: `spend_scenario` and the Transfer, Pledge,
-//// ReleasePledge and Enforce baselines. #22: the List, CancelListing, Buy, ConfirmRelease and
-//// Surrender baselines, each with and without a pledge, and the breaches of the invariants.
+//// A `Scenario` is everything the spend handler receives; `run` applies the spend rules to it and
+//// `run_mint` applies the mint rules to a transaction. There is one baseline per redeemer and per
+//// mint, with and without a pledge where that applies, and each has its own `baseline_*_ok` test
+//// at the end of this module, so a negative test can only fail because of its one change.
 
 use aiken/collection/list
 use aiken/crypto.{VerificationKeyHash}
@@ -16,8 +17,8 @@ use cardano/transaction.{
 }
 use clearshade/fixtures
 use clearshade/redeemers.{
-  Buy, CancelListing, ConfirmRelease, Enforce, List, ReleasePledge, Surrender,
-  TitleAction, Transfer,
+  Buy, CancelListing, ConfirmRelease, Enforce, Issue, List, ReleasePledge,
+  Retire, Surrender, TitleAction, TitleMint, Transfer,
 }
 use clearshade/title_rules
 use clearshade/types.{AtomicSwap, BankConfirmed, Listed, Pledged, TitleDatum}
@@ -209,6 +210,26 @@ pub fn retire_tx(seed: OutputReference, datum: TitleDatum) -> Transaction {
     mint: assets.from_asset(fixtures.title_policy, name, -1),
     extra_signatories: [datum.holder, datum.carrier, fee_sponsor],
   }
+}
+
+/// The baseline valid Issue: `issue_tx` with the fixture seed and the Active fixture title.
+pub fn issue() -> Transaction {
+  issue_tx(fixtures.seed, fixtures.title_active)
+}
+
+/// The baseline valid Retire: `retire_tx` with the fixture seed and the Active fixture title.
+pub fn retire() -> Transaction {
+  retire_tx(fixtures.seed, fixtures.title_active)
+}
+
+/// The mint rules on a transaction, with the fixture policies.
+pub fn run_mint(self: Transaction, redeemer: TitleMint) -> Bool {
+  title_rules.mint(
+    fixtures.registry_policy,
+    redeemer,
+    fixtures.title_policy,
+    self,
+  )
 }
 
 // --- Spend scenarios ---------------------------------------------------------
@@ -459,7 +480,7 @@ pub fn range_after(time: Int) -> ValidityRange {
 }
 
 /// The spend rules on a scenario, with the fixture policies.
-pub fn run_spend(s: Scenario) -> Bool {
+pub fn run(s: Scenario) -> Bool {
   title_rules.spend(
     fixtures.registry_policy,
     fixtures.deposit_policy,
@@ -492,11 +513,50 @@ pub fn with_output_datum(s: Scenario, datum: TitleDatum) -> Scenario {
 }
 
 /// Replaces the signers.
-pub fn signed_by_only(
+pub fn with_signers(s: Scenario, signers: List<VerificationKeyHash>) -> Scenario {
+  map_tx(s, tx_signed_by(_, signers))
+}
+
+/// Removes one key from the signers.
+pub fn without_signer(s: Scenario, key: VerificationKeyHash) -> Scenario {
+  map_tx(
+    s,
+    fn(tx) {
+      Transaction {
+        ..tx,
+        extra_signatories: list.filter(tx.extra_signatories, fn(k) { k != key }),
+      }
+    },
+  )
+}
+
+/// Replaces the validity range.
+pub fn with_validity(s: Scenario, validity_range: ValidityRange) -> Scenario {
+  map_tx(s, with_validity_range(_, validity_range))
+}
+
+/// Changes the outputs.
+pub fn map_outputs(
   s: Scenario,
-  signers: List<VerificationKeyHash>,
+  change: fn(List<Output>) -> List<Output>,
 ) -> Scenario {
-  map_tx(s, with_signers(_, signers))
+  map_tx(s, fn(tx) { Transaction { ..tx, outputs: change(tx.outputs) } })
+}
+
+/// Every key in the fixtures and the fee sponsor, except `key`.
+pub fn everybody_but(key: VerificationKeyHash) -> List<VerificationKeyHash> {
+  list.filter(
+    [
+      fixtures.exporter,
+      fixtures.importer,
+      fixtures.lender,
+      fixtures.carrier,
+      fixtures.bank_c,
+      fixtures.stranger,
+      fee_sponsor,
+    ],
+    fn(k) { k != key },
+  )
 }
 
 /// Adds an input.
@@ -590,7 +650,7 @@ pub fn with_datum_hash(s: Scenario) -> Scenario {
   )
 }
 
-// --- Modifiers ---------------------------------------------------------------
+// --- Transaction modifiers (for the mint baselines, and inside `map_tx`) -----
 
 pub fn with_inputs(self: Transaction, inputs: List<Input>) -> Transaction {
   Transaction { ..self, inputs }
@@ -611,7 +671,7 @@ pub fn with_mint(self: Transaction, mint: assets.Assets) -> Transaction {
   Transaction { ..self, mint }
 }
 
-pub fn with_signers(
+pub fn tx_signed_by(
   self: Transaction,
   signers: List<VerificationKeyHash>,
 ) -> Transaction {
@@ -629,4 +689,75 @@ pub fn with_validity_range(
   validity_range: ValidityRange,
 ) -> Transaction {
   Transaction { ..self, validity_range }
+}
+
+// --- Every baseline passes ---------------------------------------------------
+// The cost of each of these is the cost of a happy path (contracts/cardano/COVERAGE.md).
+
+test baseline_issue_ok() {
+  run_mint(issue(), Issue { seed: fixtures.seed })
+}
+
+test baseline_retire_ok() {
+  run_mint(retire(), Retire)
+}
+
+test baseline_transfer_ok() {
+  run(transfer())
+}
+
+test baseline_pledge_ok() {
+  run(pledge())
+}
+
+test baseline_release_pledge_ok() {
+  run(release_pledge())
+}
+
+test baseline_enforce_ok() {
+  run(enforce())
+}
+
+test baseline_list_swap_pledged_ok() {
+  run(list_swap(True))
+}
+
+test baseline_list_swap_unpledged_ok() {
+  run(list_swap(False))
+}
+
+test baseline_list_bank_pledged_ok() {
+  run(list_bank(True))
+}
+
+test baseline_list_bank_unpledged_ok() {
+  run(list_bank(False))
+}
+
+test baseline_cancel_pledged_ok() {
+  run(cancel(True))
+}
+
+test baseline_cancel_unpledged_ok() {
+  run(cancel(False))
+}
+
+test baseline_buy_pledged_ok() {
+  run(buy(True))
+}
+
+test baseline_buy_unpledged_ok() {
+  run(buy(False))
+}
+
+test baseline_confirm_release_pledged_ok() {
+  run(confirm_release(True))
+}
+
+test baseline_confirm_release_unpledged_ok() {
+  run(confirm_release(False))
+}
+
+test baseline_surrender_ok() {
+  run(surrender())
 }

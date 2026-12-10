@@ -26,7 +26,9 @@ A different trace level changes `plutus.json` and every script hash.
 | `lib/clearshade/golden.ak` | The CBOR of every datum and redeemer as constants, each asserted by a `golden_*_bytes` test; `packages/cardano/test/golden.test.ts` reads the same constants and holds the TypeScript codecs to them (#24) |
 | `lib/clearshade/<name>_rules.ak` | Validator logic as pure `Bool` functions (from #8 on) |
 | `lib/clearshade/testkit.ak` | Baseline valid `title` transactions and one-change modifiers for the tests (from #20 on) |
-| `lib/clearshade/tests/` | The tests of the rules, one module per validator or handler |
+| `lib/clearshade/tests/` | The tests of the rules, one module per validator or handler; `loopholes.ak` holds the 22 named loophole tests of DESIGN §5.7 and `signers.ak` the signer matrix |
+| `named-tests.txt`, `check-named-tests.sh` | The 22 names, and the check (run by CI) that each exists exactly once |
+| `COVERAGE.md` | What each named test proves, the threat it answers, how it was mutation-checked, the signer matrix and the cost of each happy path |
 | `validators/` | Thin validator files: each handler unpacks its arguments and calls the matching rules function |
 
 Field order and constructor order in `types.ak` and `redeemers.ak` are the on-chain data format. Never reorder them.

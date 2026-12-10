@@ -15,9 +15,10 @@ import { r08 } from "./r08.js";
 import { r09 } from "./r09.js";
 import { r10 } from "./r10.js";
 import { r11 } from "./r11.js";
+import { r12 } from "../sanctions/r12.js";
 import type { Rule, RuleContext, RuleId, RuleResult, Verdict } from "./types.js";
 
-export const RULESET_VERSION = "2026.12";
+export const RULESET_VERSION = "2026.12.1";
 
 export const RULES: readonly (readonly [RuleId, Rule])[] = [
   ["R01", r01],
@@ -31,6 +32,7 @@ export const RULES: readonly (readonly [RuleId, Rule])[] = [
   ["R09", r09],
   ["R10", r10],
   ["R11", r11],
+  ["R12", r12],
 ];
 
 const VERDICTS: readonly Verdict[] = ["pass", "fail", "needs_review"];

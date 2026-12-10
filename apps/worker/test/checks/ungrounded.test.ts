@@ -20,10 +20,18 @@ import {
   withFields,
   withStatus,
   type Field,
+  SANCTIONS,
 } from "./fixtures.js";
 
 const results = (extraction: CheckExtraction): RuleResult[] =>
-  runRules(createRuleContext({ extraction, presentationDate: PRESENTATION_DATE, title: TITLE }));
+  runRules(
+    createRuleContext({
+      extraction,
+      presentationDate: PRESENTATION_DATE,
+      title: TITLE,
+      sanctions: SANCTIONS,
+    }),
+  );
 
 /** Values a model might be talked into: each would change a result if a rule read it. */
 const CLAIMS = [

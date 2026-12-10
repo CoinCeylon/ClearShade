@@ -21,7 +21,8 @@
     "checker:key": "tsx src/gen-checker-key.ts",
     "midnight:member": "tsx src/midnight-member.ts",
     "deploy:midnight": "tsx src/deploy-midnight.ts",
-    "midnight:smoke": "tsx src/midnight-smoke.ts"
+    "midnight:smoke": "tsx src/midnight-smoke.ts",
+    "sanctions:snapshot": "tsx src/sanctions-snapshot.ts"
   },
   "devDependencies": {
     "@types/node": "22.20.7",

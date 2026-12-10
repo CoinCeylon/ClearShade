@@ -15,7 +15,18 @@ import {
   type CheckCompletedEvent,
   type CheckStore,
 } from "../../src/checks/store.js";
-import { consistent, g, NOW, overAmount, refused, TEST_KEY, TITLE, TITLE_ID, withField } from "./fixtures.js";
+import {
+  consistent,
+  g,
+  NOW,
+  overAmount,
+  refused,
+  TEST_KEY,
+  TITLE,
+  TITLE_ID,
+  withField,
+  SANCTIONS,
+} from "./fixtures.js";
 
 const CHECK_ID = "5e7e0d1b-00c1-4000-8000-000000000001";
 const SECOND_CHECK_ID = "5e7e0d1b-00c2-4000-8000-000000000002";
@@ -38,6 +49,7 @@ function setup(check: PendingCheck = pending(), now: Date = NOW) {
   const deps: CompleteCheckDeps = {
     store,
     key: TEST_KEY,
+    sanctions: SANCTIONS,
     now: () => {
       clockReads += 1;
       return now;
@@ -53,7 +65,7 @@ describe("completing a check", () => {
 
     expect(completed.status).toBe("completed");
     expect(completed.outcome).toBe("pass");
-    expect(completed.rulesetVersion).toBe("2026.12");
+    expect(completed.rulesetVersion).toBe("2026.12.1");
     expect(completed.model).toBe("claude-opus-5-5");
     expect(completed.publicKey).toBe(TEST_KEY.publicKeyHex);
     expect(completed.createdAt).toBe("2026-12-12T07:59:30.000Z");
@@ -185,7 +197,10 @@ describe("a signed report is immutable", () => {
     const store = new InMemoryCheckStore();
     store.put(pending({ extraction: overAmount() }));
     const key = TEST_KEY;
-    const first = await completeCheck({ store, key, now: () => NOW }, { checkId: CHECK_ID, title: TITLE });
+    const first = await completeCheck(
+      { store, key, sanctions: SANCTIONS, now: () => NOW },
+      { checkId: CHECK_ID, title: TITLE },
+    );
     expect(first.outcome).toBe("fail");
     expect(JSON.parse(first.reportCanonical)).toMatchObject({
       rules: expect.arrayContaining([
@@ -196,7 +211,7 @@ describe("a signed report is immutable", () => {
     // The exporter uploads the corrected invoice and starts a new check.
     store.put(pending({ id: SECOND_CHECK_ID, createdAt: "2026-12-12T08:04:30.000Z" }));
     const second = await completeCheck(
-      { store, key, now: () => new Date("2026-12-12T08:05:00.000Z") },
+      { store, key, sanctions: SANCTIONS, now: () => new Date("2026-12-12T08:05:00.000Z") },
       { checkId: SECOND_CHECK_ID, title: TITLE },
     );
     expect(second.outcome).toBe("pass");

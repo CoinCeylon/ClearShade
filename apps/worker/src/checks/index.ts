@@ -25,6 +25,23 @@ export {
   type Verdict,
 } from "./rules/index.js";
 export {
+  buildSanctionsList,
+  DEFAULT_MATCH_THRESHOLD,
+  type SanctionsList,
+  type SanctionsMatch,
+} from "./sanctions/match.js";
+export { r12, screenParties, SCREENED_PARTIES, type Screening } from "./sanctions/r12.js";
+export {
+  loadSanctionsList,
+  parseSanctionsList,
+  SANCTIONS_MANIFEST_ENV,
+  SANCTIONS_THRESHOLD_ENV,
+  sanctionsListFromEnv,
+  SanctionsSnapshotError,
+  snapshotStaleAlert,
+  type SnapshotStaleAlert,
+} from "./sanctions/snapshot.js";
+export {
   CheckAlreadyCompleted,
   CheckNotFound,
   InMemoryCheckStore,

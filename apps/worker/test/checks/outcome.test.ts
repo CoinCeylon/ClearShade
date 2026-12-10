@@ -4,7 +4,18 @@ import { describe, expect, it } from "vitest";
 import { decideOutcome } from "../../src/checks/outcome.js";
 import { buildReport } from "../../src/checks/report.js";
 import type { Verdict } from "../../src/checks/rules/index.js";
-import { consistent, g, NOW, refused, TITLE, TITLE_ID, withField, withStatus, without } from "./fixtures.js";
+import {
+  consistent,
+  g,
+  NOW,
+  refused,
+  TITLE,
+  TITLE_ID,
+  withField,
+  withStatus,
+  without,
+  SANCTIONS,
+} from "./fixtures.js";
 
 const VERDICTS: Verdict[] = ["pass", "fail", "needs_review"];
 const READ: DocumentReadStatus[] = ["extracted", "extracted", "extracted", "extracted"];
@@ -65,7 +76,7 @@ describe("the outcome: fail > needs_review > pass", () => {
 
 describe("the outcome of a report", () => {
   const outcomeOf = (extraction: ReturnType<typeof consistent>) =>
-    buildReport({ titleId: TITLE_ID, extraction, title: TITLE, now: NOW }).outcome;
+    buildReport({ titleId: TITLE_ID, extraction, title: TITLE, now: NOW, sanctions: SANCTIONS }).outcome;
 
   it("is pass for the consistent set", () => {
     expect(outcomeOf(consistent())).toBe("pass");

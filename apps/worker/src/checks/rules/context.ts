@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import { readField } from "../field-read.js";
 import { parseIsoDate } from "../normalise.js";
+import type { SanctionsList } from "../sanctions/match.js";
 import type { FieldRead, RuleContext, TitleFacts } from "./types.js";
 
 export const TitleFactsSchema = z.strictObject({
@@ -29,6 +30,7 @@ export function createRuleContext(input: {
   extraction: CheckExtraction;
   presentationDate: string;
   title: TitleFacts;
+  sanctions: SanctionsList | null;
 }): RuleContext {
   const extraction = CheckExtraction.parse(input.extraction);
   const title = TitleFactsSchema.parse(input.title);
@@ -69,5 +71,7 @@ export function createRuleContext(input: {
     },
     presentationDate: input.presentationDate,
     title,
+    // Anything that is not a list is no list: R12 then reports that nothing was screened.
+    sanctions: input.sanctions ?? null,
   };
 }

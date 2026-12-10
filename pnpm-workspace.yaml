@@ -5,3 +5,6 @@ packages:
   - contracts/midnight
   - scripts
   - e2e
+
+onlyBuiltDependencies:
+  - argon2

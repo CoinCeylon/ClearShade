@@ -228,3 +228,83 @@ Verified on Ubuntu under WSL 2 on 10 December 2026. `compact --version` reported
 - Installing Aiken 1.1.24.
 - Deploy scripts (#10, #26, #27), seed data (#14) and demo reset.
 - The clean-machine test and timings.
+
+## 7. AI checker key (#42)
+
+The AI check signs each report with an Ed25519 key (DESIGN §12.2). The key is a 32-byte seed that only the worker reads; a report is verified with its public half.
+
+1. **Create the key**:
+   ```powershell
+   corepack pnpm checker:key
+   ```
+   It writes the seed to `.keys/checker/checker-ed25519.seed` (git-ignored, file mode 600) and prints the public key. The seed is never printed. Running it again keeps the existing key and prints its public key again.
+2. **Give the worker the seed**: copy the one line of that file into `.env` as `CHECKER_ED25519_SECRET`. The worker refuses to start with a missing or malformed value, or with a placeholder whose bytes are all the same.
+3. **Publish the public key**: set `CHECKER_PUBLIC_KEY` for the API (it serves it at `GET /v1/checker-key`, for display) and in each bank node's own configuration, and `NEXT_PUBLIC_CHECKER_PUBLIC_KEY` for the web app's verify page. A bank node verifies reports against the key it was configured with, never against one fetched from the platform.
+
+Never commit the seed and never paste it anywhere. Replacing the key makes earlier reports fail verification against the new public key; key rotation is not built.
+
+## 8. The financing registry on the local Midnight network (#12)
+
+Test networks only. The contract is `contracts/midnight/financing_registry.compact`; its compiled output is committed in `contracts/midnight/managed/financing_registry/`, so the tests run without the compiler:
+
+```bash
+pnpm --filter @clearshade/financing-registry test
+```
+
+To deploy it on the local network (network ID `undeployed`) and call it:
+
+1. **Start the local services:** `pnpm infra:up` (node, indexer and proof server; see [§2](#2-first-run)).
+2. **Write the prover keys.** They are not in git (11 MB, 45 MB and 11 MB), and the proof server needs them. This needs the Compact toolchain 0.37.0:
+   ```bash
+   pnpm --filter @clearshade/financing-registry compact
+   git status --short contracts/midnight/managed   # must print nothing: the committed files do not change
+   ```
+   The committed manifest (`compiler/contract-manifest.json`) holds the SHA-256 of every file, the prover keys included. The deploy script checks the folder against it and stops if a file is missing or differs.
+3. **Create the secrets**, once. Each is 32 random bytes in `.keys/`, which git ignores; the script never overwrites one and never prints one:
+   ```bash
+   pnpm midnight:member gen --party consortium   # .keys/consortium/admin-secret.hex
+   pnpm midnight:member gen --party bank-a       # .keys/bank-a/member-secret.hex
+   pnpm midnight:member gen --party bank-b
+   ```
+4. **Deploy and onboard the two banks:**
+   ```bash
+   pnpm deploy:midnight --network undeployed
+   ```
+   It pays with the wallet the local node funds at genesis (the one the official examples use), deploys with a lifetime cap of 365 days, adds the leaves of `bank-a` and `bank-b`, and writes `deployments/midnight-undeployed.json`. Git ignores that file: `pnpm infra:down` or `infra:reset` starts a new chain, and the next run deploys again. Run twice on one chain, it keeps the contract and adds only leaves that are missing.
+5. **Smoke run:**
+   ```bash
+   pnpm midnight:smoke --network undeployed
+   ```
+   A run that went well prints six steps and ends with `SMOKE OK`. The transaction IDs and block numbers below are placeholders:
+   ```text
+   unit       registered_at in milliseconds refused (registered_at_in_future): block time is in seconds
+   register   bank-a registered a claim  tx <id>  block <n>
+   indexer    shows the claim (registered_at <seconds>, expires_at <seconds>)
+   refusal    bank-b refused on the same key (already_financed)
+   release    bank-a released the claim  tx <id>  block <n>
+   indexer    shows the key free again
+
+   SMOKE OK: register, refusal, release
+   ```
+   Any other outcome is an error and exit code 1. A claim the run registered is released before it stops.
+
+`--network preview` is refused by both scripts until the Preview deployment (#27).
+
+After a change to the `.compact` file, run step 2 again and commit `contracts/midnight/managed/` with it: the tests run against the committed output, and CI compiles the source separately.
+
+## 9. Sanctions snapshot (#59)
+
+Rule R12 screens the party and vessel names of a check against a snapshot of sanctions lists kept as a file on the worker's machine. Nothing is downloaded at run time and no name leaves the machine. A potential match is for a person to review; it never fails a check by itself. This is a demonstration of screening, not compliance advice.
+
+- **For tests and the demo** the repository holds a made-up list in `apps/worker/data/sanctions/fictional/`. No entry in it is a real person, organisation or ship. Set `SANCTIONS_MANIFEST_FILE` to its `manifest.json` (the value in `.env.example`). A report screened against it states its lists version as `fictional-2026-12-01`, so it cannot be taken for a report screened against real lists.
+- **Without `SANCTIONS_MANIFEST_FILE`** nothing is screened: R12 answers "not screened", the report says `not_screened`, and no check passes.
+- **A real snapshot** is built by hand, never by the worker:
+  1. Read the terms of use of each source and note what they allow. Download the OFAC SDN list as its delimited files (`sdn.csv` and `alt.csv`) and the UN Security Council consolidated list as XML from the official sites.
+  2. Run:
+     ```powershell
+     corepack pnpm sanctions:snapshot --retrieved 2026-12-01 --terms "what the terms allow, and who checked" --ofac-sdn sdn.csv --ofac-alt alt.csv --ofac-url <where sdn.csv came from> --un consolidated.xml --un-url <where it came from>
+     ```
+     It writes `snapshot-<date>.json.gz` and `manifest.json` (source URLs, retrieval date, SHA-256 of each raw file and of the snapshot, the terms-of-use note) to `apps/worker/data/sanctions/`, and prints counts and hashes, never a name. A file that is not laid out as it expects stops it.
+  3. Point `SANCTIONS_MANIFEST_FILE` at that `manifest.json`. Commit the snapshot only if every source's terms allow redistribution and it is under about 5 MB.
+
+The two file layouts the script reads were written from the published descriptions and tested on made-up files only: check its counts against the official figures the first time it is run on real files. When the snapshot is more than 30 days old the worker has the alert `sanctions-snapshot-stale` to log.

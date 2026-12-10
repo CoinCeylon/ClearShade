@@ -1,7 +1,8 @@
 //// The `title` multi-validator (DESIGN §5.4).
 ////
 //// mint: `Issue` mints one title straight into this script's enterprise address; `Retire` burns.
-//// spend: every rule on a title UTxO for its whole life (from #21 on).
+//// spend: every rule on a title UTxO for its whole life. A UTxO without a datum, or with one
+//// that is not a `TitleDatum`, cannot be spent.
 //// Policy ID and script hash are the same, so every title lives at this script's own address.
 ////
 //// The parameter order is part of the script hash and of the deploy script: `registry_policy`,
@@ -10,7 +11,7 @@
 use cardano/assets.{PolicyId}
 use cardano/transaction.{OutputReference, Transaction}
 use clearshade/fixtures
-use clearshade/redeemers.{Issue, Retire, TitleAction, TitleMint, Transfer}
+use clearshade/redeemers.{Issue, Retire, TitleAction, TitleMint}
 use clearshade/testkit
 use clearshade/title_rules
 use clearshade/types.{TitleDatum}
@@ -21,12 +22,20 @@ validator title(registry_policy: PolicyId, deposit_policy: PolicyId) {
   }
 
   spend(
-    _datum: Option<TitleDatum>,
-    _redeemer: TitleAction,
-    _own_ref: OutputReference,
-    _self: Transaction,
+    datum: Option<TitleDatum>,
+    redeemer: TitleAction,
+    own_ref: OutputReference,
+    self: Transaction,
   ) {
-    todo @"S21"
+    expect Some(d) = datum
+    title_rules.spend(
+      registry_policy,
+      deposit_policy,
+      d,
+      redeemer,
+      own_ref,
+      self,
+    )
   }
 
   else(_) {
@@ -34,7 +43,8 @@ validator title(registry_policy: PolicyId, deposit_policy: PolicyId) {
   }
 }
 
-// --- Handler wiring (the rules themselves are tested in clearshade/tests/title_mint) ---
+// --- Handler wiring (the rules themselves are tested in clearshade/tests/title_mint and
+// clearshade/tests/title_spend) ---
 
 test title_issue_through_handler_ok() {
   title.mint(
@@ -77,14 +87,53 @@ test title_mint_uses_first_parameter_as_registry() fail {
   )
 }
 
-/// Until the spend rules land (#21) the spend handler halts, so no title can leave the script.
-test title_spend_halts_until_built() fail {
+test title_transfer_through_handler_ok() {
+  let s = testkit.transfer()
   title.spend(
     fixtures.registry_policy,
     fixtures.deposit_policy,
-    Some(fixtures.title_active),
-    Transfer { new_holder: fixtures.importer },
-    fixtures.out_ref(10),
-    transaction.placeholder,
+    Some(s.datum),
+    s.redeemer,
+    s.own_ref,
+    s.tx,
+  )
+}
+
+/// The handler returns what the rules return: a Transfer the holder did not sign.
+test title_spend_refusal_through_handler() {
+  let s = testkit.signed_by_only(testkit.transfer(), [testkit.fee_sponsor])
+  !title.spend(
+    fixtures.registry_policy,
+    fixtures.deposit_policy,
+    Some(s.datum),
+    s.redeemer,
+    s.own_ref,
+    s.tx,
+  )
+}
+
+/// A UTxO at the script address without a datum cannot be spent.
+test title_spend_without_datum_fails() fail {
+  let s = testkit.transfer()
+  title.spend(
+    fixtures.registry_policy,
+    fixtures.deposit_policy,
+    None,
+    s.redeemer,
+    s.own_ref,
+    s.tx,
+  )
+}
+
+/// The handler passes on the out-ref it is given: the fee sponsor's input is not a title.
+test title_spend_uses_given_out_ref() fail {
+  let s = testkit.transfer()
+  title.spend(
+    fixtures.registry_policy,
+    fixtures.deposit_policy,
+    Some(s.datum),
+    s.redeemer,
+    testkit.wallet_ref(),
+    s.tx,
   )
 }

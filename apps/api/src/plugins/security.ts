@@ -60,7 +60,9 @@ export const securityPlugin = fp(
       strictPreflight: false,
       methods: ["GET", "HEAD", "POST"],
       allowedHeaders: CORS_ALLOWED_HEADERS,
-      exposedHeaders: [REQUEST_ID_HEADER],
+      // What a page on the web origin may read from an answer: the request ID to quote, and how long
+      // to wait after a 429.
+      exposedHeaders: [REQUEST_ID_HEADER, "retry-after"],
       maxAge: 600,
     });
   },

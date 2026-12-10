@@ -1,7 +1,7 @@
 import { hex, sha256, utf8 } from "@clearshade/shared";
 import { describe, expect, it, vi } from "vitest";
 
-import { API_KEY_PREFIX, hashApiKey, newApiKey } from "../../src/auth/api-keys.js";
+import { API_KEY_PREFIX, hashApiKey, looksLikeApiKey, newApiKey } from "../../src/auth/api-keys.js";
 
 const { systemRandom } = vi.hoisted(() => ({
   systemRandom: vi.fn((size: number) => Buffer.alloc(size, 2)),
@@ -53,5 +53,22 @@ describe("API keys", () => {
   it("refuses a random source that gives too few bytes", () => {
     expect(() => newApiKey(() => new Uint8Array(16))).toThrow(RangeError);
     expect(() => newApiKey(() => new Uint8Array(0))).toThrow(RangeError);
+  });
+
+  it("takes for a key only cs_test_ and 43 base64url characters: never a live key", () => {
+    const key = newApiKey(ones).key;
+    expect(looksLikeApiKey(key)).toBe(true);
+    for (const other of [
+      key.replace("cs_test_", "cs_live_"),
+      key.replace("cs_test_", "cs_prod_"),
+      key.slice(0, -1),
+      `${key}A`,
+      ` ${key}`,
+      key.replace("cs_test_", ""),
+      "cs_test_",
+      "",
+      `${key}\n`,
+    ])
+      expect(looksLikeApiKey(other), JSON.stringify(other.slice(0, 12))).toBe(false);
   });
 });

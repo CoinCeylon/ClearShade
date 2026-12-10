@@ -27,6 +27,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 
 import { hashPassword } from "../auth/password.js";
 import { newApiKey, type RandomBytes } from "../auth/api-keys.js";
+import { KEY_SCOPES } from "../auth/rbac.js";
 import { databaseErrorCode, isMain, requireDatabaseUrl, ScriptConfigError } from "./cli.js";
 import { createDb, type Db } from "./client.js";
 import { createPool } from "./pool.js";
@@ -95,16 +96,8 @@ type ApiKeySeed = {
 };
 
 /** What a bank node may ask the platform for: the event feed, the B/L lookup, and transactions to check and sign. */
-export const BANK_NODE_SCOPES = [
-  "events:read",
-  "bl:lookup",
-  "tx:build-pledge",
-  "tx:build-release",
-  "tx:build-enforce",
-  "tx:build-cancel",
-  "tx:witness",
-];
-export const CARRIER_SIMULATOR_SCOPES = ["title:issue", "title:approve-surrender", "events:read"];
+export const BANK_NODE_SCOPES: string[] = [...KEY_SCOPES.bank_node];
+export const CARRIER_SIMULATOR_SCOPES: string[] = [...KEY_SCOPES.carrier];
 
 export const SEED_API_KEYS: readonly ApiKeySeed[] = [
   { organisation: "bank-a", name: "bank-node", role: "bank_node", scopes: BANK_NODE_SCOPES },
@@ -230,10 +223,16 @@ export async function seed(db: Db, options: SeedOptions): Promise<SeedReport> {
       }
       await tx
         .insert(memberships)
-        .values({ userId, organisationId: organisationId(user.organisation), role: user.role })
+        // Each demo organisation has one person, who therefore administers it.
+        .values({
+          userId,
+          organisationId: organisationId(user.organisation),
+          role: user.role,
+          isOrgAdmin: true,
+        })
         .onConflictDoUpdate({
           target: [memberships.userId, memberships.organisationId],
-          set: { role: user.role },
+          set: { role: user.role, isOrgAdmin: true },
         });
     }
 

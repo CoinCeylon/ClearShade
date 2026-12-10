@@ -23,6 +23,7 @@ import { sql, type SQL } from "drizzle-orm";
 import {
   bigint,
   bigserial,
+  boolean,
   check,
   customType,
   index,
@@ -166,6 +167,8 @@ export const memberships = pgTable(
       .notNull()
       .references(() => organisations.id, { onDelete: "cascade" }),
     role: membershipRole("role").notNull(),
+    /** May manage the organisation's own API keys (DESIGN §8.3, "org admin"). */
+    isOrgAdmin: boolean("is_org_admin").notNull().default(false),
     createdAt: createdAt(),
   },
   (table) => [

@@ -14,8 +14,11 @@ import Fastify, { LogController } from "fastify";
 import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from "fastify-type-provider-zod";
 
 import type { Config } from "./config.js";
+import type { RandomBytes } from "./auth/api-keys.js";
+import type { Db } from "./db/client.js";
 import type { AppPool } from "./db/pool.js";
 import { loggerOptions, type LogStream } from "./logging.js";
+import { authPlugin } from "./plugins/auth.js";
 import { healthPlugin, type ReadinessChecks } from "./plugins/health.js";
 import { openApiPlugin } from "./plugins/openapi.js";
 import {
@@ -31,12 +34,18 @@ import { v1Routes } from "./routes/v1/index.js";
 export type AppDeps = {
   /** The database pool. Ended when the app closes. */
   pool: AppPool;
+  /** The typed database client over that pool. */
+  db: Db;
   /** The checks behind GET /readyz. */
   readiness: ReadinessChecks;
   /** Where log lines go. Left out, they go to stdout. */
   logStream?: LogStream;
   /** Time each readiness check is given. Left out, 2 seconds. */
   readinessTimeoutMs?: number;
+  /** The clock. Left out, the system's. Tests set it to make sessions and keys expire. */
+  now?: () => Date;
+  /** Where random bytes for session tokens and API keys come from. Left out, the system's. */
+  random?: RandomBytes;
 };
 
 declare module "fastify" {
@@ -69,6 +78,9 @@ export async function buildApp(config: Config, deps: AppDeps) {
   await app.register(requestIdPlugin);
   await app.register(problemDetailsPlugin);
   await app.register(securityPlugin, { config });
+  // Before every route and every plugin that adds routes, so that each one is limited,
+  // authenticated and checked, and each request has `principal`.
+  await app.register(authPlugin, { config });
   // Before any route, so that every route is in the document.
   await app.register(openApiPlugin);
 

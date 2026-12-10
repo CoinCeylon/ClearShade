@@ -1,0 +1,1 @@
+ALTER TABLE "memberships" ADD COLUMN "is_org_admin" boolean DEFAULT false NOT NULL;

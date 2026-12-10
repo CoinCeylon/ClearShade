@@ -109,6 +109,55 @@ Without a usable `DATABASE_URL` these tests are skipped and say so on stderr. On
 fail instead, so they cannot be left out there. `turbo.json` in this package passes `DATABASE_URL`
 to the test task: turbo does not hand a task any variable that is not declared.
 
+## Sign-in and access
+
+`src/plugins/auth.ts` puts every `/v1` request through the same steps, in this order: rate limit,
+who is calling, CSRF, the role check, and (on routes that ask for it) the idempotency key. The parts
+are in `src/auth/`.
+
+| Caller | How it proves itself | Checked by |
+| --- | --- | --- |
+| A person | `POST /v1/auth/sign-in` with email and password, then the `cs_session` cookie | `sessions.ts` |
+| A system (bank node, carrier's system) | `Authorization: Bearer cs_test_xxxxxxxx` | `api-keys.ts` |
+| Nobody | no credentials | the caller is `public` |
+
+- **Passwords** are stored as argon2id hashes. Sign-in answers the same 401 for an unknown email, a
+  wrong password and a disabled user.
+- **Sessions.** The cookie is `HttpOnly`, `SameSite=Strict`, `Secure` (unless `COOKIE_SECURE=false`,
+  which production refuses), `Path=/`, no `Domain`. Its value is a random token; the database holds
+  only the token's SHA-256. A session ends after 8 hours, after 2 hours without a request, or at
+  sign-out. The token is never put in a body or in web storage.
+- **CSRF.** A cookie request that changes something must come from `WEB_ORIGIN` (the `Origin`
+  header) and carry `X-CSRF-Token`, which the web app reads from `GET /v1/auth/session`. Sign-in
+  checks the origin. API-key requests are exempt.
+- **API keys** are shown once, by `POST /v1/api-keys`, and stored as their SHA-256 with their first
+  12 characters. A revoked or expired key gets the same 401 as an unknown one. Test networks only:
+  every key starts `cs_test_`.
+- **Roles.** `src/auth/rbac.ts` is the matrix of DESIGN §8.3. Every `/v1` route declares
+  `config: { permission: "…" }`; the API does not start if one does not. An API key also needs the
+  permission among its scopes. A refusal is a 403 and an entry in `audit_log`.
+- **Rate limits** (`rate-limit.ts`): 300 a minute per caller; sign-in 20 a minute per address and 5
+  per address and email; 20 refused API keys a minute per address. Over a limit: 429 with
+  `Retry-After`. The counters are in this process's memory: they start again after a restart and are
+  not shared between instances, which is enough for one instance.
+- **Idempotency.** A route with `config: { idempotent: true }` needs an `Idempotency-Key` header.
+  The same key and request get the first answer again (`Idempotent-Replayed: true`); the same key
+  with another request gets 422; a key whose first request is still running gets 409. Keys belong
+  to their caller and last 24 hours.
+- **Audit.** `audit(request, action, target, outcome, details)` from `src/auth/audit.ts` writes to
+  the append-only `audit_log`. It refuses a detail that looks like a secret.
+- **Demo mode.** With `DEMO_MODE=true` only, `GET /v1/auth/demo-users` and
+  `POST /v1/auth/demo-sign-in` exist, for the seeded demo users. Otherwise both are a 404.
+
+The browser must reach the API on the **same site** as the web app, or it will not send a
+`SameSite=Strict` cookie: with the web app on `http://localhost:3000`, use
+`http://localhost:4000` for the API, not `http://127.0.0.1:4000`.
+
+To add a protected route: give it a permission from `rbac.ts` (add one there, and to the test that
+copies DESIGN §8.3, if it is new). Checks that need the object ("the holder of this title", "a key
+of my organisation") belong in the handler; `request.principal` says who is calling. Give a route
+that builds, signs or submits a transaction `idempotent: true`.
+
 ## Logs
 
 One JSON line per request: `requestId`, `method`, the route pattern (`/v1/titles/:id`, never the

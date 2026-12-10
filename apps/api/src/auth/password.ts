@@ -29,3 +29,16 @@ export async function verifyPassword(hash: string, password: string): Promise<bo
     return false;
   }
 }
+
+/**
+ * Whether a stored hash was made with other parameters than today's, so that it should be made
+ * again from the password at the next successful sign-in.
+ */
+export function needsRehash(hash: string): boolean {
+  if (!hash.startsWith("$argon2id$")) return true;
+  try {
+    return argon2.needsRehash(hash, ARGON2_OPTIONS);
+  } catch {
+    return true;
+  }
+}

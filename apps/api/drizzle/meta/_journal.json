@@ -15,6 +15,13 @@
       "when": 1796915666385,
       "tag": "0001_audit_log_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796917626736,
+      "tag": "0002_membership_org_admin",
+      "breakpoints": true
     }
   ]
 }

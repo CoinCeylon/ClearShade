@@ -85,7 +85,16 @@ export function tokenSetSimilarity(a: readonly string[], b: readonly string[]): 
   return overlap(new Set(a), new Set(b));
 }
 
-/** A name with what scoring needs worked out once: its set of words and a count of its characters. */
+/**
+ * A name with what scoring needs worked out once: its set of words and a count of its characters.
+ *
+ * The counts need 16 bits. A name from a document is screened only up to `MAX_NAME_LENGTH` (200)
+ * characters, but a listed name is compared at whatever length the snapshot gives it: the schema allows
+ * 500 characters, and a listed name of 300 letters is a potential match for a document's name of 200.
+ * One letter can therefore stand more than 255 times in a name, and a count that started again from 0
+ * would make the bound below too low and pass over a real match. 16 bits cannot overflow: normalising
+ * lengthens 500 characters to fewer than 65,536 (NFKD at most 18 times, upper case 3, the fold 2).
+ */
 type Prepared = { name: ScreenedName; words: ReadonlySet<string>; letters: Uint16Array };
 
 const BUCKETS = 64;

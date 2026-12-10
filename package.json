@@ -33,6 +33,7 @@
     "docs:gen": "pnpm --filter @clearshade/shared --filter @clearshade/cardano build && pnpm --filter @clearshade/scripts docs:gen --",
     "docs:links": "pnpm --filter @clearshade/scripts docs:links --",
     "midnight:wallet": "pnpm --filter @clearshade/scripts midnight:wallet --",
+    "checker:key": "pnpm --filter @clearshade/shared build && pnpm --filter @clearshade/scripts checker:key --",
     "midnight:member": "pnpm --filter @clearshade/scripts midnight:member --",
     "deploy:midnight": "pnpm --filter @clearshade/financing-registry build && pnpm --filter @clearshade/scripts deploy:midnight --",
     "midnight:smoke": "pnpm --filter @clearshade/financing-registry build && pnpm --filter @clearshade/scripts midnight:smoke --"

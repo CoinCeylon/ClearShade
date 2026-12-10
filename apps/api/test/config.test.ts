@@ -144,5 +144,7 @@ describe("server start-up", () => {
     const printed = (result.stdout + result.stderr).toLowerCase();
     expect(printed).not.toContain(marker.toLowerCase());
     expect(printed).not.toContain("127.0.0.1");
-  });
+    // The test starts a real server process, which has to load tsx and the whole app first: several
+    // seconds on a CI runner. The limit sits above the child's own 30 seconds.
+  }, 40_000);
 });

@@ -1,4 +1,4 @@
-import { MAX_CLAIM_LIFE } from "@clearshade/financing-registry";
+import { MANAGED_DIR, MAX_CLAIM_LIFE } from "@clearshade/financing-registry";
 
 import { cliOptions, loadEnv, run } from "./lib/env.js";
 import { gitIgnores } from "./lib/keys.js";
@@ -52,9 +52,9 @@ run(async () => {
   const members = MEMBERS.map((party) => ({ party, memberSecret: readSecret(party) }));
 
   // Imported only now: these load the wallet SDK and Midnight.js.
-  const registry = await import("./lib/midnight-registry.js");
+  const session = await import("./lib/midnight-session.js");
   const { networkConfig } = await import("./lib/midnight-wallet.js");
-  const problems = managedProblems(registry.MANAGED_DIR);
+  const problems = managedProblems(MANAGED_DIR);
   if (problems.length > 0)
     throw new Error(
       [
@@ -64,17 +64,17 @@ run(async () => {
         "then check `git status`: the committed files must not change.",
       ].join("\n"),
     );
-  const built = managedInfo(registry.MANAGED_DIR);
+  const built = managedInfo(MANAGED_DIR);
 
   const config = networkConfig(network);
   console.log(
     `Midnight ${network}: indexer ${new URL(config.indexer).host}, proof server ${config.proofServer}`,
   );
   const previous = readDeployment(network);
-  const session = await registry.openLocalRegistry(config);
+  const opened = await session.openLocalRegistry(config);
   try {
     const result = await deployRegistry(
-      session.chain,
+      opened.deps,
       {
         adminSecret,
         members,
@@ -106,7 +106,7 @@ run(async () => {
     console.log(`\n${result.memberCount} member(s) in the tree. Recorded in ${path}`);
     console.log(`Next: pnpm midnight:smoke --network ${network}`);
   } finally {
-    await session.stop().catch(() => undefined);
+    await opened.stop().catch(() => undefined);
   }
   finished = true;
 });

@@ -1,8 +1,16 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { pureCircuits, type Claim, type Ledger } from "../../managed/financing_registry/contract/index.js";
+import { ContractState } from "@midnightntwrk/midnight-js-protocol/v9/compact-runtime";
+
+import {
+  ledger,
+  pureCircuits,
+  type Claim,
+  type Ledger,
+} from "../../managed/financing_registry/contract/index.js";
 import { BLOCK_TIME_UNIT, MAX_CLAIM_LIFE, MAX_MEMBERS, ONE_HOUR, toBlockTime } from "../constants.js";
 import {
   createRegistryPrivateState,
@@ -676,6 +684,35 @@ describe("financing_registry", () => {
       );
       // A full tree still serves its members.
       await register(simulator, "bank-b", T0);
+    });
+  });
+
+  describe("the state as an indexer serves it", () => {
+    it("serialises to bytes that decode to the same ledger, with the verifier keys asked for", async () => {
+      const simulator = await deployWithMembers();
+      await register(simulator, "bank-a", T0);
+
+      const decoded = ContractState.deserialize(simulator.serializedState());
+      const again = ledger(decoded.data);
+      expect(again.claims.size()).toBe(1n);
+      expect(toHex(again.claims.lookup(KEY).owner_commitment)).toBe(
+        toHex(pureCircuits.ownerCommitment(CLAIM_SECRET_A)),
+      );
+      expect(again.members.root().field).toBe(simulator.ledger().members.root().field);
+      // The simulator registers no operation unless asked to.
+      expect(decoded.operations()).toEqual([]);
+
+      // A verifier key must be a real one: the committed keys of two circuits.
+      const key = (circuit: string) =>
+        readFileSync(new URL(`../../managed/financing_registry/keys/${circuit}.verifier`, import.meta.url));
+      const withKeys = ContractState.deserialize(
+        simulator.serializedState({ registerClaim: key("registerClaim"), releaseClaim: key("releaseClaim") }),
+      );
+      expect(withKeys.operations().sort()).toEqual(["registerClaim", "releaseClaim"]);
+      expect(toHex(withKeys.operation("releaseClaim")?.verifierKey ?? new Uint8Array())).toBe(
+        toHex(key("releaseClaim")),
+      );
+      expect(() => simulator.serializedState({ registerClaim: filled(0x11) })).toThrow();
     });
   });
 

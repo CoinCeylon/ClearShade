@@ -273,7 +273,8 @@ describe.skipIf(!found.ok)("sign-in and sessions", () => {
     );
     expectProblem(next, 429, "rate-limited");
     expect(Number(next.headers["retry-after"])).toBeGreaterThanOrEqual(1);
-  });
+    // Twenty argon2id checks, one for each refused attempt: over five seconds on the CI runner.
+  }, 60_000);
 
   it("session_expires", async () => {
     await start();

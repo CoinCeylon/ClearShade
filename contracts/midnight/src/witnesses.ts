@@ -9,6 +9,10 @@
 import type { WitnessContext } from "@midnightntwrk/midnight-js-protocol/v9/compact-runtime";
 
 import type { Ledger, Witnesses } from "../managed/financing_registry/contract/index.js";
+import { toHex } from "./hex.js";
+import { WITNESS_ERRORS } from "./witness-errors.js";
+
+export { toHex, WITNESS_ERRORS };
 
 export type RegistryPrivateState = {
   /** A bank's 32-byte member secret. Banks only. */
@@ -18,23 +22,6 @@ export type RegistryPrivateState = {
   /** hex(shipment key) -> the claim secret generated for that claim. */
   readonly claimSecrets: Readonly<Record<string, Uint8Array>>;
 };
-
-/** What the witnesses throw. Kept as constants so `errors.ts` can map them to codes. */
-export const WITNESS_ERRORS = {
-  notAMember: "This bank is not a member",
-  noMemberSecret: "No member secret in private state",
-  noAdminSecret: "No admin secret in private state",
-  noClaimSecret: "No claim secret in private state for this key",
-} as const;
-
-const HEX = "0123456789abcdef";
-
-/** Lower-case hex. Written out here so the package needs no Node API. */
-export function toHex(bytes: Uint8Array): string {
-  let out = "";
-  for (const byte of bytes) out += `${HEX[byte >> 4]}${HEX[byte & 15]}`;
-  return out;
-}
 
 function assert32(value: Uint8Array | undefined, what: string): void {
   // The length is named, the value is not.

@@ -95,6 +95,11 @@ jobs:
       - if: steps.guard.outputs.present == 'true'
         name: Committed blueprint matches the source
         run: git diff --exit-code -- plutus.json
+      # Each loophole test that DESIGN §5.7 names is listed in named-tests.txt and must exist exactly
+      # once in the Aiken sources (#23).
+      - if: steps.guard.outputs.present == 'true'
+        name: Named loophole tests exist exactly once
+        run: bash check-named-tests.sh
 
   compact:
     runs-on: ubuntu-latest # Compact does not run on Windows runners

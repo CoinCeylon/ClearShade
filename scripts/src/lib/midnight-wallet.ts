@@ -2,6 +2,13 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import {
+  midnightConfigFromEnv,
+  parseMidnightNetwork as parseNetwork,
+  type MidnightEnv,
+  type MidnightNetwork,
+  type MidnightNetworkConfig,
+} from "@clearshade/midnight";
 import { LedgerParameters, unshieldedToken } from "@midnightntwrk/midnight-js-protocol/v9";
 import {
   type DustWalletOptions,
@@ -39,66 +46,22 @@ import { type Party, walletStateDir } from "./midnight-seed.js";
 // testkit logs the indexer URLs and two lines per sync update at info. Keep warnings only.
 testkitLogger.level = "warn";
 
-export const MIDNIGHT_NETWORKS = ["undeployed", "preview"] as const;
-export type MidnightNetwork = (typeof MIDNIGHT_NETWORKS)[number];
+export { MIDNIGHT_NETWORKS, type MidnightNetwork } from "@clearshade/midnight";
 
+/** `--network`, or MIDNIGHT_NETWORK_ID, or the local network. Test networks only. */
 export function parseMidnightNetwork(value: string | undefined): MidnightNetwork {
-  const network = value ?? process.env.MIDNIGHT_NETWORK_ID ?? "undeployed";
-  if (!(MIDNIGHT_NETWORKS as readonly string[]).includes(network))
-    throw new Error(
-      `--network must be one of ${MIDNIGHT_NETWORKS.join(", ")} (test networks only), not "${network}"`,
-    );
-  return network as MidnightNetwork;
+  return parseNetwork(value ?? process.env.MIDNIGHT_NETWORK_ID);
 }
 
-export type NetworkConfig = {
-  networkId: MidnightNetwork;
-  indexer: string;
-  indexerWS: string;
-  node: string;
-  nodeWS: string;
-  proofServer: string;
-  faucet: string;
-};
-
-const PRESETS: Record<MidnightNetwork, Omit<NetworkConfig, "proofServer">> = {
-  // infra/docker-compose.yml (`pnpm infra:up`)
-  undeployed: {
-    networkId: "undeployed",
-    indexer: "http://127.0.0.1:8088/api/v4/graphql",
-    indexerWS: "ws://127.0.0.1:8088/api/v4/graphql/ws",
-    node: "http://127.0.0.1:9944",
-    nodeWS: "ws://127.0.0.1:9944",
-    faucet: "",
-  },
-  preview: {
-    networkId: "preview",
-    indexer: "https://indexer.preview.midnight.network/api/v4/graphql",
-    indexerWS: "wss://indexer.preview.midnight.network/api/v4/graphql/ws",
-    node: "https://rpc.preview.midnight.network",
-    nodeWS: "wss://rpc.preview.midnight.network",
-    faucet: "https://faucet.preview.midnight.network/",
-  },
-};
-
-const toWebSocket = (url: string) => url.replace(/^http/, "ws");
+/** The network configuration of @clearshade/midnight (#29): the presets live there. */
+export type NetworkConfig = MidnightNetworkConfig;
 
 /**
  * The URLs for `network`. The MIDNIGHT_* variables in .env override the preset only when
  * MIDNIGHT_NETWORK_ID names the same network, so a local .env never points Preview at localhost.
  */
-export function networkConfig(network: MidnightNetwork, env = process.env): NetworkConfig {
-  const preset = PRESETS[network];
-  const own = env.MIDNIGHT_NETWORK_ID === network;
-  const node = (own && env.MIDNIGHT_NODE_URL) || preset.node;
-  return {
-    ...preset,
-    indexer: (own && env.MIDNIGHT_INDEXER_URL) || preset.indexer,
-    indexerWS: (own && env.MIDNIGHT_INDEXER_WS_URL) || preset.indexerWS,
-    node,
-    nodeWS: own && env.MIDNIGHT_NODE_URL ? toWebSocket(node) : preset.nodeWS,
-    proofServer: env.PROOF_SERVER_URL || "http://127.0.0.1:6300",
-  };
+export function networkConfig(network: MidnightNetwork, env: MidnightEnv = process.env): NetworkConfig {
+  return midnightConfigFromEnv(network, env);
 }
 
 export type Wallet = {

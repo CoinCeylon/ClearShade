@@ -223,17 +223,23 @@ describe("instruction-like text", () => {
 });
 
 describe("odd Unicode", () => {
-  it.each(ODD_UNICODE)("in any field, grounded or not, still gives a sound report: %j", (text) => {
-    const base = consistent();
-    for (const [type, name] of ALL_FIELDS) {
-      expectSoundReport(withField(base, type, name, g(text)));
-      expectSoundReport(withField(base, type, name, ungrounded(text)));
-    }
-    expectSoundReport(withField(base, "bill_of_lading", "clauses", [g(text), ungrounded(text)]), true);
-    // In every field at once, the report still signs and verifies.
-    expectSoundReport(everywhere(g, text), true);
-    expectSoundReport(everywhere(ungrounded, text), true);
-  });
+  it.each(ODD_UNICODE)(
+    "in any field, grounded or not, still gives a sound report: %j",
+    (text) => {
+      const base = consistent();
+      for (const [type, name] of ALL_FIELDS) {
+        expectSoundReport(withField(base, type, name, g(text)));
+        expectSoundReport(withField(base, type, name, ungrounded(text)));
+      }
+      expectSoundReport(withField(base, "bill_of_lading", "clauses", [g(text), ungrounded(text)]), true);
+      // In every field at once, the report still signs and verifies.
+      expectSoundReport(everywhere(g, text), true);
+      expectSoundReport(everywhere(ungrounded, text), true);
+      // Over a hundred reports for each text. The longest text is 36,000 characters once its ligatures are
+      // written out, and R12 reads it as a name in up to nine fields: about a second here, over five on CI.
+    },
+    60_000,
+  );
 
   it("a value that is not well-formed text is never used, and is reported as not grounded", () => {
     const extraction = withField(consistent(), "invoice", "seller", g("Demo Tea Exporters (Pvt) Ltd\uD800"));

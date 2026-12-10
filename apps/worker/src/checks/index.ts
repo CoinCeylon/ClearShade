@@ -1,4 +1,25 @@
-/** The AI check's rules engine and signed report (issue #42). The extraction (#41) feeds it. */
+/** The AI check: document extraction and grounding (issue #41), rules engine and signed report (#42). */
+export {
+  AiCheckConfigError,
+  aiCheckSettingsFromEnv,
+  DEFAULT_MODEL_ID,
+  MODEL_ENV,
+  SERVER_SIDE_FALLBACK_ENV,
+  type AiCheckSettings,
+} from "./ai-check.config.js";
+export {
+  AiCheckRetry,
+  MAX_PARALLEL_DOCUMENTS,
+  MAX_PDF_BYTES,
+  runAiCheck,
+  type AiCheckDeps,
+  type AiCheckJob,
+  type AiCheckLogEntry,
+  type AiCheckResult,
+  type DocumentNote,
+  type DocumentSource,
+} from "./ai-check.job.js";
+export { createAnthropicModelClient, type AnthropicClientOptions } from "./anthropic-client.js";
 export { CHECKER_SECRET_ENV, CheckerKey, CheckerKeyConfigError, loadCheckerKey } from "./checker-key.js";
 export {
   checkCompletedEvent,
@@ -6,7 +27,23 @@ export {
   completeCheck,
   type CompleteCheckDeps,
 } from "./complete-check.js";
+export {
+  extractDocument,
+  ModelCallError,
+  type DocumentExtraction,
+  type ModelAnswer,
+  type ModelClient,
+  type ModelRequest,
+} from "./extract.js";
+export {
+  InMemoryExtractionCache,
+  type CachedAnswer,
+  type ExtractionCache,
+  type ExtractionCacheKey,
+} from "./extraction-cache.js";
 export { readField } from "./field-read.js";
+export { groundDocument, groundField, type GroundReason } from "./ground.js";
+export { instructionsFor, PROMPT_VERSION, SYSTEM_PROMPT } from "./prompt.js";
 export { decideOutcome } from "./outcome.js";
 export { buildReport, REPORT_SCHEMA, signReport, type CheckInput, type SignedReport } from "./report.js";
 export {
@@ -41,10 +78,15 @@ export {
   snapshotStaleAlert,
   type SnapshotStaleAlert,
 } from "./sanctions/snapshot.js";
+export { kindOf, schemaFor, type FieldKind } from "./schemas.js";
 export {
   CheckAlreadyCompleted,
+  CheckDocumentRef,
   CheckNotFound,
+  CheckStatusConflict,
   InMemoryCheckStore,
+  type AiCheckStore,
   type CheckCompletedEvent,
   type CheckStore,
 } from "./store.js";
+export { readTextLayer, UnreadablePdf, type PageText, type TextLayer } from "./text-layer.js";

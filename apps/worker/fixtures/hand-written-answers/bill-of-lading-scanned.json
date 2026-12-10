@@ -1,0 +1,93 @@
+{
+  "handWritten": true,
+  "note": "What a reader of the page pictures returns for the scanned bill of lading. The file has no text layer, so none of this can be grounded.",
+  "docType": "bill_of_lading",
+  "pdf": "bill-of-lading-scanned.pdf",
+  "output": {
+    "blNumber": {
+      "value": "CS-DOL-000123",
+      "quote": "BILL OF LADING NO. CS-DOL-000123",
+      "page": 1
+    },
+    "carrierName": {
+      "value": "Demo Ocean Line",
+      "quote": "CARRIER: DEMO OCEAN LINE",
+      "page": 1
+    },
+    "shipper": {
+      "value": "Demo Tea Exporters (Pvt) Ltd",
+      "quote": "SHIPPER: DEMO TEA EXPORTERS (PVT) LTD",
+      "page": 1
+    },
+    "consignee": {
+      "value": "TO THE ORDER OF BANK C",
+      "quote": "CONSIGNEE: TO THE ORDER OF BANK C",
+      "page": 1
+    },
+    "notifyParty": {
+      "value": "Demo Importer GmbH",
+      "quote": "NOTIFY PARTY: DEMO IMPORTER GMBH, HAMBURG",
+      "page": 1
+    },
+    "vessel": {
+      "value": "MV Demo Voyager",
+      "quote": "VESSEL: MV DEMO VOYAGER",
+      "page": 1
+    },
+    "voyage": {
+      "value": "048W",
+      "quote": "VOYAGE: 048W",
+      "page": 1
+    },
+    "portOfLoading": {
+      "value": "Colombo, Sri Lanka",
+      "quote": "PORT OF LOADING: COLOMBO, SRI LANKA",
+      "page": 1
+    },
+    "portOfDischarge": {
+      "value": "Hamburg",
+      "quote": "PORT OF DISCHARGE: HAMBURG",
+      "page": 1
+    },
+    "shippedOnBoardDate": {
+      "value": "2026-12-03",
+      "quote": "SHIPPED ON BOARD 3 DECEMBER 2026",
+      "page": 1
+    },
+    "goodsDescription": {
+      "value": "SAID TO CONTAIN 1,200 CARTONS CEYLON BLACK TEA",
+      "quote": "DESCRIPTION: SAID TO CONTAIN 1,200 CARTONS CEYLON BLACK TEA",
+      "page": 1
+    },
+    "packages": {
+      "value": "1200",
+      "quote": "PACKAGES: 1,200 CARTONS",
+      "page": 1
+    },
+    "grossWeightKg": {
+      "value": "18600.0",
+      "quote": "GROSS WEIGHT 18,600.0 KGS",
+      "page": 1
+    },
+    "containerNumbers": [
+      {
+        "value": "CSQU3054383",
+        "quote": "CONTAINER: CSQU3054383",
+        "page": 1
+      }
+    ],
+    "clauses": [
+      {
+        "value": "SAID TO CONTAIN 1,200 CARTONS",
+        "quote": "SAID TO CONTAIN 1,200 CARTONS",
+        "page": 2
+      },
+      {
+        "value": "SHIPPER'S LOAD AND COUNT",
+        "quote": "SHIPPER'S LOAD AND COUNT",
+        "page": 2
+      }
+    ],
+    "suspectedInstructions": []
+  }
+}

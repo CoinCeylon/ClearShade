@@ -2,7 +2,7 @@
 
 Why each party in a shipment would use ClearShade, who pays, and how it reaches real use.
 
-First draft. Issue #52 completes it; the interview and legal findings come from #54 and are **pending**. Every price and priority below is an **assumption to test**, not validated demand.
+The interview findings and Sri Lanka's legal position come from #54 and are **pending**: nothing below has been tested with a bank, a carrier or an exporter yet. Every price and priority below is an **assumption to test**, not validated demand.
 
 ## Contents
 

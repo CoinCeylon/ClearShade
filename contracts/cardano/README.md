@@ -24,6 +24,8 @@ A different trace level changes `plutus.json` and every script hash.
 | `lib/clearshade/utils.ak` | Shared helpers: `find_registry`, `signed_by`, validity-range checks, value and address checks |
 | `lib/clearshade/fixtures.ak` | Made-up test values reused by every test and by the golden CBOR tests (#24) |
 | `lib/clearshade/<name>_rules.ak` | Validator logic as pure `Bool` functions (from #8 on) |
+| `lib/clearshade/testkit.ak` | Baseline valid `title` transactions and one-change modifiers for the tests (from #20 on) |
+| `lib/clearshade/tests/` | The tests of the rules, one module per validator or handler |
 | `validators/` | Thin validator files: each handler unpacks its arguments and calls the matching rules function |
 
 Field order and constructor order in `types.ak` and `redeemers.ak` are the on-chain data format. Never reorder them.

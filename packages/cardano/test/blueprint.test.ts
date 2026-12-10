@@ -54,7 +54,7 @@ describe("blueprint", () => {
   });
 
   it("refuses an unknown validator", () => {
-    expect(() => applyScript(blueprint, "title.title.mint")).toThrow(BlueprintError);
+    expect(() => applyScript(blueprint, "missing.missing.mint")).toThrow(BlueprintError);
   });
 
   it("refuses a blueprint from another compiler version or Plutus version", () => {

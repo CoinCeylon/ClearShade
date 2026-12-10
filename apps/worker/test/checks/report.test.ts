@@ -1,4 +1,5 @@
 import { createPublicKey, verify as nodeVerify, webcrypto } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import {
   blake2b256,
@@ -32,6 +33,9 @@ import {
   withStatus,
   without,
   refused,
+  SANCTIONS,
+  LISTS_VERSION,
+  FICTIONAL_MANIFEST,
 } from "./fixtures.js";
 
 const input = (overrides: Partial<CheckInput> = {}): CheckInput => ({
@@ -39,6 +43,7 @@ const input = (overrides: Partial<CheckInput> = {}): CheckInput => ({
   extraction: consistent(),
   title: TITLE,
   now: NOW,
+  sanctions: SANCTIONS,
   ...overrides,
 });
 
@@ -88,8 +93,8 @@ const TEST_PUBLIC = "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40
  * wording, the normalisation or the report layout changes. Such a change must bump RULESET_VERSION (or the
  * report schema): update these only together with that.
  */
-const CONSISTENT_HASH = "0bbc929e4c937cae835b56ab491762795452bb356a97edbb3d723e362386477c";
-const OVER_AMOUNT_HASH = "9e236be6537efc0ae1e95c5fc8635d0cb49b3c708a9051719000ecd42a72394b";
+const CONSISTENT_HASH = "a92c13dee53c446cd9ed02f8698d186cf721167f973337d419e7bab46ccee22d";
+const OVER_AMOUNT_HASH = "289b84ccd4079e3496b428ecca1312a32cd3027ea0c13ce700da2c0ae8ac0e92";
 
 describe("the golden report", () => {
   it("canonicalises to the exact RFC 8785 text", () => {
@@ -113,7 +118,7 @@ describe("the golden report", () => {
   });
 
   it("the demo sets build the same report as when this ruleset was fixed", () => {
-    expect(RULE_IDS).toHaveLength(11);
+    expect(RULE_IDS).toHaveLength(12);
     expect(signReport(buildReport(input()), TEST_KEY).reportHash).toBe(CONSISTENT_HASH);
     expect(signReport(buildReport(input({ extraction: overAmount() })), TEST_KEY).reportHash).toBe(
       OVER_AMOUNT_HASH,
@@ -142,7 +147,7 @@ describe("the report shape (DESIGN §10.4)", () => {
     expect(REPORT_SCHEMA).toBe("clearshade.check/v1");
     expect(report.titleId).toBe(TITLE_ID);
     expect(report.model).toBe("claude-opus-5-5");
-    expect(report.rulesetVersion).toBe("2026.12");
+    expect(report.rulesetVersion).toBe("2026.12.1");
     expect(report.createdAt).toBe("2026-12-12T08:00:00.000Z");
     expect(report.outcome).toBe("pass");
   });
@@ -189,7 +194,7 @@ describe("the report shape (DESIGN §10.4)", () => {
     expect(bill["clauses[1]"]?.value).toBe("SHIPPER'S LOAD AND COUNT");
   });
 
-  it("has the eleven rules in order, each with id, result and detail", () => {
+  it("has the twelve rules in order, each with id, result and detail", () => {
     expect(report.rules.map((rule) => rule.id)).toEqual([...RULE_IDS]);
     for (const rule of report.rules) {
       expect(Object.keys(rule).sort()).toEqual(["detail", "id", "result"]);
@@ -199,12 +204,32 @@ describe("the report shape (DESIGN §10.4)", () => {
     expect(report.rules[5]).toEqual({ id: "R06", result: "pass", detail: "Presented 9 days after shipment" });
   });
 
-  it("never claims a sanctions result: not screened, with no lists version", () => {
-    expect(report.sanctions).toEqual({ result: "not_screened", listsVersion: null });
+  it("states the sanctions result with the version of the lists that were used", () => {
+    expect(report.sanctions).toEqual({ result: "clear", listsVersion: LISTS_VERSION });
     expect(buildReport(input({ extraction: overAmount() })).sanctions).toEqual({
-      result: "not_screened",
-      listsVersion: null,
+      result: "clear",
+      listsVersion: LISTS_VERSION,
     });
+  });
+
+  it("sanctions.listsVersion is the manifest's value, marked fictional for the made-up list", () => {
+    const manifest = JSON.parse(readFileSync(FICTIONAL_MANIFEST, "utf8")) as {
+      listsVersion: string;
+      fictional: boolean;
+    };
+    expect(manifest).toMatchObject({ listsVersion: "2026-12-01", fictional: true });
+    expect(report.sanctions.listsVersion).toBe(`fictional-${manifest.listsVersion}`);
+  });
+
+  it("never claims a sanctions result when no list is configured: not screened, and not a pass", () => {
+    const unscreened = buildReport(input({ sanctions: null }));
+    expect(unscreened.sanctions).toEqual({ result: "not_screened", listsVersion: null });
+    expect(unscreened.rules.find((rule) => rule.id === "R12")).toEqual({
+      id: "R12",
+      result: "needs_review",
+      detail: "not screened: no sanctions list is configured.",
+    });
+    expect(unscreened.outcome).toBe("needs_review");
   });
 
   it("names the model that answered", () => {

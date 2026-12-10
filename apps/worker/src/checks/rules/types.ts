@@ -9,6 +9,8 @@ import type {
   ExtractionListName,
 } from "@clearshade/shared";
 
+import type { SanctionsList } from "../sanctions/match.js";
+
 export const RULE_IDS = [
   "R01",
   "R02",
@@ -21,6 +23,7 @@ export const RULE_IDS = [
   "R09",
   "R10",
   "R11",
+  "R12",
 ] as const;
 export type RuleId = (typeof RULE_IDS)[number];
 
@@ -60,4 +63,6 @@ export type RuleContext = {
   /** The UTC date of the check, `YYYY-MM-DD`. */
   readonly presentationDate: string;
   readonly title: TitleFacts;
+  /** The sanctions snapshot R12 screens against, or null when none is configured. */
+  readonly sanctions: SanctionsList | null;
 };

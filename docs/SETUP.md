@@ -242,3 +242,20 @@ The AI check signs each report with an Ed25519 key (DESIGN §12.2). The key is a
 3. **Publish the public key**: set `CHECKER_PUBLIC_KEY` for the API (it serves it at `GET /v1/checker-key`, for display) and in each bank node's own configuration, and `NEXT_PUBLIC_CHECKER_PUBLIC_KEY` for the web app's verify page. A bank node verifies reports against the key it was configured with, never against one fetched from the platform.
 
 Never commit the seed and never paste it anywhere. Replacing the key makes earlier reports fail verification against the new public key; key rotation is not built.
+
+## 8. Sanctions snapshot (#59)
+
+Rule R12 screens the party and vessel names of a check against a snapshot of sanctions lists kept as a file on the worker's machine. Nothing is downloaded at run time and no name leaves the machine. A potential match is for a person to review; it never fails a check by itself. This is a demonstration of screening, not compliance advice.
+
+- **For tests and the demo** the repository holds a made-up list in `apps/worker/data/sanctions/fictional/`. No entry in it is a real person, organisation or ship. Set `SANCTIONS_MANIFEST_FILE` to its `manifest.json` (the value in `.env.example`). A report screened against it states its lists version as `fictional-2026-12-01`, so it cannot be taken for a report screened against real lists.
+- **Without `SANCTIONS_MANIFEST_FILE`** nothing is screened: R12 answers "not screened", the report says `not_screened`, and no check passes.
+- **A real snapshot** is built by hand, never by the worker:
+  1. Read the terms of use of each source and note what they allow. Download the OFAC SDN list as its delimited files (`sdn.csv` and `alt.csv`) and the UN Security Council consolidated list as XML from the official sites.
+  2. Run:
+     ```powershell
+     corepack pnpm sanctions:snapshot --retrieved 2026-12-01 --terms "what the terms allow, and who checked" --ofac-sdn sdn.csv --ofac-alt alt.csv --ofac-url <where sdn.csv came from> --un consolidated.xml --un-url <where it came from>
+     ```
+     It writes `snapshot-<date>.json.gz` and `manifest.json` (source URLs, retrieval date, SHA-256 of each raw file and of the snapshot, the terms-of-use note) to `apps/worker/data/sanctions/`, and prints counts and hashes, never a name. A file that is not laid out as it expects stops it.
+  3. Point `SANCTIONS_MANIFEST_FILE` at that `manifest.json`. Commit the snapshot only if every source's terms allow redistribution and it is under about 5 MB.
+
+The two file layouts the script reads were written from the published descriptions and tested on made-up files only: check its counts against the official figures the first time it is run on real files. When the snapshot is more than 30 days old the worker has the alert `sanctions-snapshot-stale` to log.

@@ -15,6 +15,8 @@ import {
   type GroundedExtractionField,
 } from "@clearshade/shared";
 
+import { fileURLToPath } from "node:url";
+
 import { CheckerKey } from "../../src/checks/checker-key.js";
 import {
   createRuleContext,
@@ -22,6 +24,8 @@ import {
   type RuleResult,
   type TitleFacts,
 } from "../../src/checks/rules/index.js";
+import type { SanctionsList } from "../../src/checks/sanctions/match.js";
+import { loadSanctionsList } from "../../src/checks/sanctions/snapshot.js";
 
 export type Field = GroundedExtractionField;
 
@@ -61,6 +65,13 @@ export const PRESENTATION_DATE = "2026-12-12";
 
 /** The test checker key: 32 bytes of 0x01. Fixed and public, so it signs nothing real. */
 export const TEST_KEY = CheckerKey.fromSeed(new Uint8Array(32).fill(1));
+
+/** The fictional sanctions snapshot kept with the worker: made-up entries, for tests and the demo only. */
+export const FICTIONAL_MANIFEST = fileURLToPath(
+  new URL("../../data/sanctions/fictional/manifest.json", import.meta.url),
+);
+export const SANCTIONS: SanctionsList = loadSanctionsList(FICTIONAL_MANIFEST);
+export const LISTS_VERSION = "fictional-2026-12-01";
 
 const fileHash = (name: string) => hex(sha256(utf8(`fictional ${name}`)));
 
@@ -247,13 +258,14 @@ export function overAmount(): CheckExtraction {
 export function run(
   rule: Rule,
   extraction: CheckExtraction,
-  options: { presentationDate?: string; title?: TitleFacts } = {},
+  options: { presentationDate?: string; title?: TitleFacts; sanctions?: SanctionsList | null } = {},
 ): RuleResult {
   return rule(
     createRuleContext({
       extraction,
       presentationDate: options.presentationDate ?? PRESENTATION_DATE,
       title: options.title ?? TITLE,
+      sanctions: options.sanctions === undefined ? SANCTIONS : options.sanctions,
     }),
   );
 }

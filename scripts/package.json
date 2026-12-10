@@ -18,7 +18,8 @@
     "docs:gen": "tsx src/docs-gen.ts",
     "docs:links": "tsx src/docs-links.ts",
     "midnight:wallet": "tsx src/midnight-wallet.ts",
-    "checker:key": "tsx src/gen-checker-key.ts"
+    "checker:key": "tsx src/gen-checker-key.ts",
+    "sanctions:snapshot": "tsx src/sanctions-snapshot.ts"
   },
   "devDependencies": {
     "@types/node": "22.20.7",

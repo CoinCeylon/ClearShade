@@ -27,7 +27,17 @@ import type { CheckerKey } from "./checker-key.js";
 import { readField } from "./field-read.js";
 import { MAX_FIELD_TEXT, toWellFormed, utcDateOf } from "./normalise.js";
 import { decideOutcome } from "./outcome.js";
-import { createRuleContext, RULE_IDS, RULESET_VERSION, runRules, type TitleFacts } from "./rules/index.js";
+import {
+  createRuleContext,
+  RULE_IDS,
+  RULESET_VERSION,
+  runRules,
+  type RuleContext,
+  type RuleResult,
+  type TitleFacts,
+} from "./rules/index.js";
+import type { SanctionsList } from "./sanctions/match.js";
+import { sanctionsOf, screenParties } from "./sanctions/r12.js";
 
 export const REPORT_SCHEMA = "clearshade.check/v1";
 
@@ -42,6 +52,8 @@ export type CheckInput = {
   title: TitleFacts;
   /** The instant of the check. Its UTC date is the presentation date, and it is the report's `createdAt`. */
   now: Date;
+  /** The sanctions snapshot to screen against, or null when none is configured (R12 then says so). */
+  sanctions: SanctionsList | null;
 };
 
 type ReportField = CheckReport["documents"][number]["fields"][string];
@@ -88,8 +100,22 @@ function reportDocument(document: GroundedDocument): CheckReport["documents"][nu
 }
 
 /**
+ * The report's `sanctions` member, from the same screening R12 ran. If the screening cannot be repeated
+ * or R12 did not answer, the report says "not screened": it never says more than R12 did.
+ */
+function sanctionsMember(ctx: RuleContext, rules: readonly RuleResult[]): CheckReport["sanctions"] {
+  const r12 = rules.find((rule) => rule.id === "R12");
+  if (r12 === undefined) return { result: "not_screened", listsVersion: null };
+  try {
+    return sanctionsOf(screenParties(ctx), r12.result);
+  } catch {
+    return { result: "not_screened", listsVersion: null };
+  }
+}
+
+/**
  * Runs the rules and builds the report in the exact §10.4 shape. The outcome comes from the rule results
- * and the documents' read statuses only. Sanctions are not screened here, so the report says so.
+ * and the documents' read statuses only. The `sanctions` member states what R12's screening found.
  * The result is validated with `CheckReport`. Throws on input that is not valid.
  */
 export function buildReport(input: CheckInput): CheckReport {
@@ -97,7 +123,13 @@ export function buildReport(input: CheckInput): CheckReport {
   const presentationDate = utcDateOf(input.now);
   const createdAt = input.now.toISOString();
 
-  const rules = runRules(createRuleContext({ extraction, presentationDate, title: input.title }));
+  const ctx = createRuleContext({
+    extraction,
+    presentationDate,
+    title: input.title,
+    sanctions: input.sanctions,
+  });
+  const rules = runRules(ctx);
   if (rules.length !== RULE_IDS.length || rules.some((rule, index) => rule.id !== RULE_IDS[index]))
     throw new Error("buildReport: the rule results are not the complete ruleset");
 
@@ -111,7 +143,7 @@ export function buildReport(input: CheckInput): CheckReport {
     titleId: input.titleId,
     documents: present.map(reportDocument),
     rules,
-    sanctions: { result: "not_screened", listsVersion: null },
+    sanctions: sanctionsMember(ctx, rules),
     outcome: decideOutcome(rules, statuses),
     model: toWellFormed(extraction.model),
     rulesetVersion: RULESET_VERSION,

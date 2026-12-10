@@ -8,15 +8,16 @@ ClearShade turns a shipment's bill of lading into a digital title that a bank ca
 
 Built for **UniHack 2026**, Sri Lanka's Cardano and Midnight hackathon.
 
-> **Status:** in development. The design is final and the build is under way. See [Project status](#project-status).
+> **Status:** in development, as of 10 December 2026. The design is final. The member registry and the test deposit token are deployed on Cardano Preprod. The title contract, the Midnight contract and the API are not built yet. See [Project status](#project-status).
 >
-> **For reviewers:** this page explains the idea. The [technical design](docs/DESIGN.md) gives the contracts, the cross-chain protocol, the API and the threat model in full, and the [build plan](docs/BUILD-PLAN.md) shows how it is delivered by 14 December. Three reference documents go with them: the [contracts reference](docs/CONTRACTS.md) (what is deployed, each validator's types and rules, the tests), the [API reference](docs/API.md) and the [adoption brief](docs/ADOPTION.md) (who it is for, who pays, how it rolls out).
+> **For reviewers:** this page explains the idea. The [technical design](docs/DESIGN.md) gives the contracts, the cross-chain protocol, the API and the threat model in full, and the [build plan](docs/BUILD-PLAN.md) shows how it is delivered by 14 December. Three reference documents go with them: the [contracts reference](docs/CONTRACTS.md) (what is deployed, each validator's types and rules, the tests), the [API reference](docs/API.md) and the [adoption brief](docs/ADOPTION.md) (who it is for, who pays, how it rolls out). The [setup guide](docs/SETUP.md) says how to run it.
 
 ## Contents
 
 - [The problem](#the-problem)
 - [What ClearShade does](#what-clearshade-does)
 - [How it works: one shipment](#how-it-works-one-shipment)
+- [Demo on the test networks](#demo-on-the-test-networks)
 - [Why blockchain, and why Cardano and Midnight](#why-blockchain-and-why-cardano-and-midnight)
 - [What each chain reveals](#what-each-chain-reveals)
 - [Architecture](#architecture)
@@ -26,6 +27,7 @@ Built for **UniHack 2026**, Sri Lanka's Cardano and Midnight hackathon.
 - [Tech stack](#tech-stack)
 - [Project status](#project-status)
 - [Try it](#try-it)
+- [Licence](#licence)
 
 ## The problem
 
@@ -64,6 +66,31 @@ A bank does not have to pledge the title. It can lend on its usual documents and
 ![Sequence diagram: one shipment from issue to close-out](docs/images/sequence.svg)
 
 *Blue steps are public on Cardano, purple steps are private on Midnight, grey steps are off-chain and red marks a refusal.*
+
+## Demo on the test networks
+
+Both tables below are written by `pnpm docs:gen`: the contracts from the deployment files, the transactions from `docs/demo-run.json`. CI fails if a table and its file disagree.
+
+**Deployed contracts.** The [contracts reference](docs/CONTRACTS.md#3-deployed-on-preprod) adds the reference scripts and the parameters.
+
+<!-- BEGIN GENERATED: deployed-contracts -->
+
+| Contract | Network | Policy ID (also the script hash) | Address |
+| --- | --- | --- | --- |
+| Member registry | Cardano Preprod | `baaff0969c36be6e1f4820be7bd0a17b810e75069a3cd50508caf2fd` | [`addr_test1wza2luyknsmtumslfqstu77s59aczrn4q6dre4g9pr909lgpaqd6g`](https://preprod.cardanoscan.io/address/addr_test1wza2luyknsmtumslfqstu77s59aczrn4q6dre4g9pr909lgpaqd6g) |
+| Title | Cardano Preprod | Not deployed yet | — |
+| Test deposit token (tUSD-D) | Cardano Preprod | `16820ae274e55ff75ec47c12e49d29c5310ba9a8b459ef59bc14141c` | None: it is a minting policy only |
+| Financing registry | Midnight Preview | — | Not deployed yet |
+
+<!-- END GENERATED: deployed-contracts -->
+
+**Demo transactions.** This lists one full run of the steps above on the frozen validators, with a link for every transaction. The step that the contract refuses has no transaction, so it shows the error text.
+
+<!-- BEGIN GENERATED: demo-run -->
+
+The final run has not happened yet. This table is filled from `docs/demo-run.json` once it has.
+
+<!-- END GENERATED: demo-run -->
 
 ## Why blockchain, and why Cardano and Midnight
 
@@ -161,6 +188,7 @@ This is a hackathon build. The production design would change these points:
 | The AI check advises the bank; it never approves a loan | The same |
 | A bank lending without a title relies on its own check that the bill of lading is genuine; a forged bill number gives a different key | The same, plus carrier verification through carrier or aggregator APIs |
 | One claim per shipment, so a second legitimate financing (pre- and post-shipment, syndicated loans) is refused | Claims per financing stage, or the first lender's consent |
+| The local demo is served over `http://localhost`, without TLS | HTTPS everywhere |
 
 Everything runs on test networks. The deposit token (tUSD-D) is a test token with no value.
 
@@ -181,13 +209,25 @@ Everything runs on test networks. The deposit token (tUSD-D) is a test token wit
 
 | Part | Status |
 | --- | --- |
+As of 10 December 2026. "Done" means it is on the main branch and its tests pass in CI.
+
+| Part | Status |
+| --- | --- |
 | Design and architecture | Done ([design](docs/DESIGN.md), [build plan](docs/BUILD-PLAN.md)) |
-| Cardano contracts | Planned |
+| Cardano contracts | **Partly done.** The member registry and the test deposit token are written, tested and [deployed on Preprod](#demo-on-the-test-networks). The title contract, which holds the pledge lock and the settlement, is not written yet |
 | Midnight financing registry | Planned |
-| Web app and API | Planned |
+| Web app | **Partly done.** Sign-in and the public verify page are done. The screens for each role and the bank console are written and in review; they run against a stand-in for the API |
+| API, worker and bank nodes | Planned |
 | AI document check | Planned |
+| Final run on the test networks | Planned. The [demo transactions](#demo-on-the-test-networks) are filled in after it |
 | Demo video | Planned |
 
 ## Try it
 
-The demo video, a live link and setup steps will be added here before submission.
+- **Run it.** The [setup guide](docs/SETUP.md) lists the tools, the first run and the Preprod deployment. It is a first draft and does not cover the whole demo yet.
+- **Check a title.** The verify page, `/verify` in the web app, reads a title from Cardano without a login. A demo title ID will be given here after the final run; no title exists yet.
+- **Demo video.** The link will be added here at submission.
+
+## Licence
+
+[Apache License 2.0](LICENSE).

@@ -48,10 +48,14 @@ jobs:
       - run: pnpm turbo run typecheck lint test build
         env:
           DATABASE_URL: postgres://postgres:ci@localhost:5432/clearshade_test
-      # docs/CONTRACTS.md and docs/API.md hold blocks generated from the blueprint, the deployment
-      # files, the Aiken sources and the exported OpenAPI documents (#52). Reads no network.
+      # docs/CONTRACTS.md, docs/API.md and the README hold blocks generated from the blueprint, the
+      # deployment files, the Aiken sources, the exported OpenAPI documents and docs/demo-run.json
+      # (#52, #53). Reads no network.
       - name: Generated documents are up to date
         run: pnpm docs:gen --check
+      # Links from one Markdown file to another file or heading (#53). Other sites are not requested.
+      - name: Links between the documents resolve
+        run: pnpm docs:links
       - name: Secret-scan rules catch generated fakes
         run: |
           curl -sSfL -o /tmp/gitleaks.tar.gz \

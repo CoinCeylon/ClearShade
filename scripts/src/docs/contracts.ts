@@ -260,7 +260,8 @@ export function renderBlueprint(blueprint: DocBlueprint): string {
 
 /* What is deployed */
 
-const EXPLORER = "https://preprod.cardanoscan.io";
+/** The explorer the documents link to. It is the one the scripts and the web app use for Preprod. */
+export const EXPLORER = "https://preprod.cardanoscan.io";
 
 /** The text of an asset name when it is printable ASCII: `7265676973747279` → `registry`. */
 export function assetText(hex: string): string | null {

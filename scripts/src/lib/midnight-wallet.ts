@@ -146,7 +146,7 @@ const isComplete = (progress: unknown) =>
   typeof (progress as { isStrictlyComplete?: unknown } | undefined)?.isStrictlyComplete === "function" &&
   (progress as { isStrictlyComplete: () => boolean }).isStrictlyComplete();
 
-/** Waits until all three sub-wallets reach the chain tip, then saves the state. */
+/** Waits for all three sub-wallets and checkpoints the state on completion or interruption. */
 export async function syncWallet(wallet: Wallet, timeoutMs = 30 * 60_000): Promise<FacadeState> {
   const started = Date.now();
   let lastLogged = started;
@@ -187,15 +187,20 @@ export async function syncWallet(wallet: Wallet, timeoutMs = 30 * 60_000): Promi
   const watchdog = Rx.interval(15_000).pipe(
     Rx.mergeMap(() => {
       if (Date.now() - started > timeoutMs)
-        return Rx.throwError(() => new Error(`wallet sync did not finish within ${timeoutMs / 60_000} min`));
+        return Rx.throwError(
+          () => new SyncInterruptedError(`wallet sync did not finish within ${timeoutMs / 60_000} min`),
+        );
       if (Date.now() - lastAdvance > STALL_MS)
         return Rx.throwError(
-          () => new SyncStalledError(`no sync progress for ${STALL_MS / 60_000} min (connection lost?)`),
+          () => new SyncInterruptedError(`no sync progress for ${STALL_MS / 60_000} min (connection lost?)`),
         );
       return Rx.EMPTY;
     }),
   );
-  const state = await Rx.firstValueFrom(Rx.merge(synced, watchdog));
+  const state = await Rx.firstValueFrom(Rx.merge(synced, watchdog)).catch(async (error: unknown) => {
+    if (error instanceof SyncInterruptedError) await wallet.save().catch(() => undefined);
+    throw error;
+  });
   await wallet.save();
   return state;
 }
@@ -212,12 +217,11 @@ const progressOf = (progress: unknown): Progress => {
 
 const STALL_MS = 4 * 60_000;
 
-export class SyncStalledError extends Error {}
+class SyncInterruptedError extends Error {}
 
 /**
- * Opens and syncs the wallet of `party`, starting it again (up to `attempts` times) when the
- * connection to the network fails and the sync stalls. Progress already made is kept: a sync
- * that got far enough to save its state resumes from there.
+ * Opens and syncs the wallet of `party`. A stalled or timed-out sync gets up to `attempts` tries
+ * and resumes from its last valid checkpoint.
  */
 export async function openAndSync(
   party: Party,
@@ -230,10 +234,8 @@ export async function openAndSync(
     try {
       return { wallet, state: await syncWallet(wallet) };
     } catch (error) {
-      // Keep what this attempt synced, so the next one resumes instead of starting over.
-      if (error instanceof SyncStalledError) await wallet.save().catch(() => undefined);
       await wallet.facade.stop().catch(() => undefined);
-      if (!(error instanceof SyncStalledError) || attempt === attempts) throw error;
+      if (!(error instanceof SyncInterruptedError) || attempt === attempts) throw error;
       wallet.log(`${error.message}; starting the wallet again (attempt ${attempt + 1} of ${attempts})`);
       await new Promise((resolve) => setTimeout(resolve, 5_000));
     }

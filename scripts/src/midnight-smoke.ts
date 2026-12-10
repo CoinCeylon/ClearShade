@@ -42,22 +42,22 @@ run(async () => {
   const bankA = readSecret("bank-a");
   const bankB = readSecret("bank-b");
 
-  const registry = await import("./lib/midnight-registry.js");
+  const session = await import("./lib/midnight-session.js");
   const { networkConfig } = await import("./lib/midnight-wallet.js");
   const config = networkConfig(network);
   console.log(`Midnight ${network}: financing_registry at ${deployment.contractAddress}`);
 
-  const session = await registry.openLocalRegistry(config);
+  const opened = await session.openLocalRegistry(config);
   try {
     await smokeRegistry(
-      session.chain,
+      opened.deps,
       deployment.contractAddress,
       { bankA, bankB, key: random32(), claimSecretA: random32(), claimSecretB: random32() },
       (line) => console.log(line),
     );
     console.log("\nSMOKE OK: register, refusal, release");
   } finally {
-    await session.stop().catch(() => undefined);
+    await opened.stop().catch(() => undefined);
   }
   finished = true;
 });

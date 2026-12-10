@@ -86,7 +86,7 @@ export function healthPlugin(
   app.get(
     "/healthz",
     {
-      config: { requestLogLevel: "debug" },
+      config: { requestLogLevel: "debug", rateLimit: false },
       schema: {
         tags: ["Health"],
         summary: "The process is up. Checks no dependency.",
@@ -103,7 +103,7 @@ export function healthPlugin(
   app.get(
     "/readyz",
     {
-      config: { requestLogLevel: "debug" },
+      config: { requestLogLevel: "debug", rateLimit: false },
       schema: {
         tags: ["Health"],
         summary:

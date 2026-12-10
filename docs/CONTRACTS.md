@@ -441,6 +441,7 @@ The TypeScript codecs in `packages/cardano` are held to Aiken's bytes by the gol
 | Compiled output | `contracts/midnight/managed/financing_registry/`: the contract module, the circuit files and the verifier keys, committed. The prover keys (67 MB) are not committed; `pnpm --filter @clearshade/financing-registry compact` writes them again, and the committed manifest holds their SHA-256 |
 | Witnesses, constants, error codes | `contracts/midnight/src/` (`witnesses.ts`, `constants.ts`, `errors.ts`) |
 | Simulator tests | `contracts/midnight/src/test/`, run with `pnpm --filter @clearshade/financing-registry test`. They need no compiler, node or proof server |
+| TypeScript client and claims reader | `packages/midnight` (#29): `@clearshade/midnight` reads claims from the indexer with no wallet and no secret; `@clearshade/midnight/registry` calls the circuits. `renewClaim` and `removeMember` join the client when #27 adds the circuits |
 | Local deployment and smoke run | `pnpm deploy:midnight --network undeployed`, then `pnpm midnight:smoke --network undeployed` ([SETUP.md §8](SETUP.md#8-the-financing-registry-on-the-local-midnight-network-12)) |
 
 <!-- BEGIN GENERATED: midnight-deployed -->

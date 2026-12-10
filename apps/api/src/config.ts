@@ -27,7 +27,14 @@ function isTestKoios(value: string): boolean {
   return !MAINNET_KOIOS_HOSTS.has(url.hostname);
 }
 
-export const Env = z.object({
+/** At least 32 bytes, written as base64 or base64url. Returns the bytes, or undefined if it is not that. */
+function secretBytes(value: string): Buffer | undefined {
+  if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(value)) return undefined;
+  const bytes = Buffer.from(value, value.includes("-") || value.includes("_") ? "base64url" : "base64");
+  return bytes.length >= 32 ? bytes : undefined;
+}
+
+const Variables = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]),
   API_HOST: z.string().min(1).default("127.0.0.1"),
   // 0 lets the system choose a free port, for tests.
@@ -50,7 +57,27 @@ export const Env = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((value) => value === "true"),
+  // Keys the CSRF tokens (#15). Kept as bytes, so it cannot be printed by accident as text.
+  SESSION_SECRET: z
+    .string()
+    .refine((value) => secretBytes(value) !== undefined)
+    .transform((value) => secretBytes(value) ?? Buffer.alloc(0)),
+  // Whether the session cookie is sent over HTTPS only. On by default.
+  COOKIE_SECURE: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((value) => value === "true"),
 });
+
+/** The whole environment: each variable, then the rules that involve more than one. */
+export const Env = Variables.superRefine((env, context) => {
+  // Plain http is for a developer's machine only.
+  if (env.NODE_ENV === "production" && !env.COOKIE_SECURE)
+    context.addIssue({ code: "custom", path: ["COOKIE_SECURE"], message: "must be true in production" });
+});
+
+/** The names of every variable the API reads. */
+export const CONFIG_KEYS = Object.keys(Variables.shape);
 
 export type Config = z.infer<typeof Env>;
 export type ConfigKey = keyof Config;
@@ -68,6 +95,8 @@ const EXPECTED: Record<ConfigKey, string> = {
   PROOF_SERVER_URL: "an http or https URL",
   MIDNIGHT_INDEXER_URL: "an http or https URL",
   DEMO_MODE: "true or false",
+  SESSION_SECRET: "at least 32 random bytes in base64 (openssl rand -base64 32)",
+  COOKIE_SECURE: "true or false, and true when NODE_ENV is production",
 };
 
 /** Thrown by `loadConfig`. Holds variable names only. */
@@ -99,7 +128,7 @@ function expectedFor(name: string): string {
  */
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
   const present = Object.fromEntries(
-    Object.keys(Env.shape)
+    Object.keys(Variables.shape)
       .map((name) => [name, env[name]] as const)
       .filter(([, value]) => value !== undefined && value !== ""),
   );

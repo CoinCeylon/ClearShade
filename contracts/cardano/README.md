@@ -23,6 +23,7 @@ A different trace level changes `plutus.json` and every script hash.
 | `lib/clearshade/redeemers.ak` | `RegistryMint`, `RegistryAction`, `TitleMint`, `TitleAction` (separate module: the redeemer `Pledge` would clash with the record `Pledge`) |
 | `lib/clearshade/utils.ak` | Shared helpers: `find_registry`, `signed_by`, validity-range checks, value and address checks |
 | `lib/clearshade/fixtures.ak` | Made-up test values reused by every test and by the golden CBOR tests (#24) |
+| `lib/clearshade/golden.ak` | The CBOR of every datum and redeemer as constants, each asserted by a `golden_*_bytes` test; `packages/cardano/test/golden.test.ts` reads the same constants and holds the TypeScript codecs to them (#24) |
 | `lib/clearshade/<name>_rules.ak` | Validator logic as pure `Bool` functions (from #8 on) |
 | `validators/` | Thin validator files: each handler unpacks its arguments and calls the matching rules function |
 

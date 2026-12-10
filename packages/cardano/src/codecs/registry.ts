@@ -1,16 +1,25 @@
+import { REGISTRY_ASSET_NAME } from "../assets.js";
+import { bytesToHex, hexToBytes } from "../plutus-cbor.js";
 import {
+  at,
+  atIndex,
   bytes,
   constr,
+  DatumDecodeError,
+  decodeAs,
   int,
   list,
   map,
   readBytes,
   readConstr,
-  readInt,
   readList,
   readMap,
+  readSizedBytes,
+  readSmallInt,
   type PlutusJson,
 } from "../plutus-json.js";
+import type { RegistryCarrier, RegistryDatum } from "../types.js";
+import { KEY_HASH_BYTES } from "./sizes.js";
 
 /*
  * The registry datum (DESIGN §5.2), as `RegistryDatum` in contracts/cardano/lib/clearshade/types.ak:
@@ -18,34 +27,29 @@ import {
  *   Constr 0 [version: Int, carriers: Map<key hash, code>, banks: List<key hash>,
  *             admins: List<key hash>, threshold: Int]
  *
- * First version (#10); #24 hardens it and adds golden CBOR tests.
+ * The decoder checks the form: constructor, five fields, 28-byte key hashes, a carrier code that
+ * is text, and counters a number holds exactly. The rules the validator adds (threshold within
+ * the admins, no duplicates) are `registryDatumProblems`, which the encoder applies.
  */
 
-export type RegistryCarrier = {
-  /** The carrier's Cardano key hash: 28 bytes in hexadecimal. */
-  keyHash: string;
-  /** The carrier code (SCAC or registry code): upper-case text such as "DEMO". */
-  code: string;
-};
-
-export type RegistryDatum = {
-  version: number;
-  carriers: RegistryCarrier[];
-  banks: string[];
-  admins: string[];
-  /** Admin signatures needed to update. */
-  threshold: number;
-};
-
-/** The registry auth NFT's asset name: "registry" in hexadecimal. */
-export const REGISTRY_ASSET_NAME = "7265676973747279";
+export type { RegistryCarrier, RegistryDatum };
+export { REGISTRY_ASSET_NAME };
 
 const KEY_HASH = /^[0-9a-f]{56}$/;
 /** Upper-case letters and digits: the carrier code goes into the Midnight shipment key. */
 const CARRIER_CODE = /^[A-Z0-9]{1,16}$/;
 
-const textToHex = (text: string) => Buffer.from(text, "utf8").toString("hex");
-const hexToText = (hex: string) => Buffer.from(hex, "hex").toString("utf8");
+// TextEncoder and TextDecoder, not Buffer: the codecs also run in a browser.
+const textToHex = (text: string) => bytesToHex(new TextEncoder().encode(text));
+
+/** The text the bytes spell, or undefined when they are not UTF-8. A leading byte-order mark is kept. */
+function hexToText(hex: string): string | undefined {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(hexToBytes(hex));
+  } catch {
+    return undefined;
+  }
+}
 
 function duplicates(values: string[]): string[] {
   return [...new Set(values.filter((value, index) => values.indexOf(value) !== index))];
@@ -108,17 +112,36 @@ export function encodeRegistryDatum(datum: RegistryDatum): PlutusJson {
   ]);
 }
 
-/** Reads an on-chain registry datum. Throws if it is not in the expected shape. */
-export function decodeRegistryDatum(data: unknown): RegistryDatum {
-  const [version, carriers, banks, admins, threshold] = readConstr(data, 0, 5, "registry datum");
+function readCarrierCode(data: unknown, path: string): string {
+  const code = hexToText(readBytes(data, path));
+  if (code === undefined) throw new DatumDecodeError(path, "expected UTF-8 text");
+  return code;
+}
+
+function readRegistryDatum(data: unknown, path: string): RegistryDatum {
+  const [version, carriers, banks, admins, threshold] = readConstr(data, 0, 5, path);
+  const keyHashes = (value: unknown, field: string) =>
+    readList(value, at(path, field)).map((item, index) =>
+      readSizedBytes(item, KEY_HASH_BYTES, atIndex(at(path, field), index)),
+    );
   return {
-    version: Number(readInt(version, "version")),
-    carriers: readMap(carriers, "carriers").map(([key, code], index) => ({
-      keyHash: readBytes(key, `carriers[${index}].key`),
-      code: hexToText(readBytes(code, `carriers[${index}].code`)),
-    })),
-    banks: readList(banks, "banks").map((bank, index) => readBytes(bank, `banks[${index}]`)),
-    admins: readList(admins, "admins").map((admin, index) => readBytes(admin, `admins[${index}]`)),
-    threshold: Number(readInt(threshold, "threshold")),
+    version: readSmallInt(version, at(path, "version")),
+    carriers: readMap(carriers, at(path, "carriers")).map(([key, code], index) => {
+      const entry = atIndex(at(path, "carriers"), index);
+      return {
+        keyHash: readSizedBytes(key, KEY_HASH_BYTES, at(entry, "key")),
+        code: readCarrierCode(code, at(entry, "code")),
+      };
+    }),
+    banks: keyHashes(banks, "banks"),
+    admins: keyHashes(admins, "admins"),
+    threshold: readSmallInt(threshold, at(path, "threshold")),
   };
 }
+
+/**
+ * Reads an on-chain registry datum, strictly. Throws `DatumDecodeError` naming the field, for
+ * example `banks[1]: expected 28 bytes, got 27`.
+ */
+export const decodeRegistryDatum = (data: unknown): RegistryDatum =>
+  decodeAs("RegistryDatum", data, readRegistryDatum);

@@ -42,6 +42,24 @@ export const registryScript = (blueprint: Blueprint, seed: OutRef): AppliedScrip
 export const depositScript = (blueprint: Blueprint, registryPolicy: string): AppliedScript =>
   applyScript(blueprint, TITLES.deposit, [bytes(registryPolicy)]);
 
+/** The components `--only` can limit a run to. */
+export type Component = "registry" | "deposit";
+
+/** Why `--only title` is refused: the validator is built, but its deployment is the work of #26. */
+export const TITLE_NOT_DEPLOYED_HERE =
+  "the title validator is in plutus.json, but this script does not deploy it yet: #26 adds that step";
+
+/**
+ * The value of `--only`: one component, or undefined for every component. A name the script does
+ * not know is refused, and so is `title`.
+ */
+export function parseOnly(only: string | undefined): Component | undefined {
+  if (only === undefined) return undefined;
+  if (only === "registry" || only === "deposit") return only;
+  if (only === "title") throw new Error(TITLE_NOT_DEPLOYED_HERE);
+  throw new Error("--only must be registry, deposit or title");
+}
+
 /** A deployment file with nothing deployed yet but the reference-script lock address. */
 export function emptyDeployment(network: Network, blueprint: Blueprint): Deployment {
   const alwaysFail = alwaysFailScript(blueprint);

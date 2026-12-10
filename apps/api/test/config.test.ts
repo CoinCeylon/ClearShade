@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { ConfigError, Env, loadConfig } from "../src/config.js";
+import { CONFIG_KEYS, ConfigError, loadConfig } from "../src/config.js";
 import { VALID_ENV } from "./helpers.js";
 
 const API_ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -37,6 +37,7 @@ describe("loadConfig", () => {
       "WEB_ORIGIN",
       "PROOF_SERVER_URL",
       "MIDNIGHT_INDEXER_URL",
+      "SESSION_SECRET",
     ]) {
       const error = refusal({ ...VALID_ENV, [name]: undefined });
       expect(error.missing, name).toEqual([name]);
@@ -48,6 +49,7 @@ describe("loadConfig", () => {
       "MIDNIGHT_INDEXER_URL",
       "NODE_ENV",
       "PROOF_SERVER_URL",
+      "SESSION_SECRET",
       "WEB_ORIGIN",
     ]);
   });
@@ -93,7 +95,7 @@ describe("loadConfig", () => {
 
   it("never puts a value in the error", () => {
     const marker = "VALUE-THAT-MUST-NOT-BE-PRINTED";
-    const env = Object.fromEntries(Object.keys(Env.shape).map((name) => [name, `${marker}-${name}`]));
+    const env = Object.fromEntries(CONFIG_KEYS.map((name) => [name, `${marker}-${name}`]));
     const error = refusal({ ...env, API_HOST: "" });
     expect(error.message).not.toContain(marker);
     expect(JSON.stringify(error)).not.toContain(marker);
@@ -122,8 +124,79 @@ describe("loadConfig", () => {
         .map((line) => /^([A-Z][A-Z0-9_]*)=/.exec(line)?.[1])
         .filter((name) => name !== undefined),
     );
-    const absent = Object.keys(Env.shape).filter((name) => !listed.has(name));
+    const absent = CONFIG_KEYS.filter((name) => !listed.has(name));
     expect(absent).toEqual([]);
+  });
+});
+
+describe("session settings", () => {
+  const bytes = (count: number) => Buffer.alloc(count, 1);
+
+  it("takes SESSION_SECRET as at least 32 bytes in base64 or base64url, and keeps it as bytes", () => {
+    for (const value of [
+      bytes(32).toString("base64"),
+      bytes(32).toString("base64url"),
+      bytes(64).toString("base64"),
+    ]) {
+      const secret = loadConfig({ ...VALID_ENV, SESSION_SECRET: value }).SESSION_SECRET;
+      expect(Buffer.isBuffer(secret)).toBe(true);
+      expect(secret.length).toBeGreaterThanOrEqual(32);
+    }
+  });
+
+  it("refuses a SESSION_SECRET that is short, not base64, or still the placeholder", () => {
+    for (const value of [
+      bytes(31).toString("base64"),
+      bytes(16).toString("base64"),
+      "<random-32-bytes-base64>",
+      "change-me",
+      "x".repeat(20),
+      "not base64 at all, but long enough to look like something",
+    ]) {
+      const error = refusal({ ...VALID_ENV, SESSION_SECRET: value });
+      expect(error.invalid, value).toEqual(["SESSION_SECRET"]);
+      expect(error.message).not.toContain(value);
+    }
+  });
+
+  it("sends the cookie over HTTPS only, unless told otherwise outside production", () => {
+    expect(loadConfig(VALID_ENV).COOKIE_SECURE).toBe(true);
+    expect(loadConfig({ ...VALID_ENV, COOKIE_SECURE: "true" }).COOKIE_SECURE).toBe(true);
+    for (const NODE_ENV of ["development", "test"])
+      expect(loadConfig({ ...VALID_ENV, NODE_ENV, COOKIE_SECURE: "false" }).COOKIE_SECURE).toBe(false);
+
+    const error = refusal({ ...VALID_ENV, NODE_ENV: "production", COOKIE_SECURE: "false" });
+    expect(error.invalid).toEqual(["COOKIE_SECURE"]);
+    expect(error.message).toContain("true when NODE_ENV is production");
+    expect(loadConfig({ ...VALID_ENV, NODE_ENV: "production" }).COOKIE_SECURE).toBe(true);
+    expect(refusal({ ...VALID_ENV, COOKIE_SECURE: "no" }).invalid).toEqual(["COOKIE_SECURE"]);
+  });
+});
+
+describe("custody settings", () => {
+  it("starts without the custody master key, and refuses one that is set and wrong", () => {
+    const config = loadConfig(VALID_ENV);
+    expect(config.CUSTODY_MASTER_KEY).toBeUndefined();
+    expect(config.CUSTODY_MASTER_KEY_VERSION).toBe(1);
+
+    // A test value: 32 bytes of 0x4d.
+    const key = Buffer.alloc(32, 0x4d).toString("base64");
+    const set = loadConfig({ ...VALID_ENV, CUSTODY_MASTER_KEY: key, CUSTODY_MASTER_KEY_VERSION: "2" });
+    expect(set.CUSTODY_MASTER_KEY?.length).toBe(32);
+    expect(set.CUSTODY_MASTER_KEY_VERSION).toBe(2);
+
+    for (const value of [
+      "<random-32-bytes-base64>",
+      Buffer.alloc(16, 1).toString("base64"),
+      Buffer.alloc(48, 1).toString("base64"),
+    ]) {
+      const error = refusal({ ...VALID_ENV, CUSTODY_MASTER_KEY: value });
+      expect(error.invalid, value).toEqual(["CUSTODY_MASTER_KEY"]);
+      expect(error.message).not.toContain(value);
+    }
+    expect(refusal({ ...VALID_ENV, CUSTODY_MASTER_KEY_VERSION: "0" }).invalid).toEqual([
+      "CUSTODY_MASTER_KEY_VERSION",
+    ]);
   });
 });
 

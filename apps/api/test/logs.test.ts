@@ -167,6 +167,14 @@ describe("logs", () => {
       "*.docSalt",
       "*.content",
       "*.pdf",
+      // Custody (#16): the keys it holds and the keys that wrap them.
+      "*.masterKey",
+      "*.dataKey",
+      "*.dek",
+      "masterKey",
+      "dataKey",
+      "seed",
+      "privateKey",
     ])
       expect(REDACT_PATHS, path).toContain(path);
   });

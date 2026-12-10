@@ -16,6 +16,8 @@ import {
   type ChargedState,
   type CircuitContext,
   type CircuitResults,
+  ContractOperation,
+  ContractState,
   createCircuitContext,
   createConstructorContext,
   dummyContractAddress,
@@ -131,6 +133,24 @@ export class FinancingRegistrySimulator {
   /** The decoded public ledger, as an indexer would show it. */
   ledger(): Ledger {
     return ledger(this.state);
+  }
+
+  /**
+   * The contract state as bytes, in the form an indexer serves it (hex-encoded there) and
+   * `ContractState.deserialize` reads it, with `verifierKeys` registered as the circuits'
+   * operations. For tests of code that reads the ledger from an indexer or builds a call on it.
+   */
+  serializedState(verifierKeys: Readonly<Record<string, Uint8Array>> = {}): Uint8Array {
+    const state = new ContractState();
+    state.data = this.state;
+    // A deployment registers one operation per circuit, holding its verifier key. The simulator
+    // needs none to run a circuit; code that builds a transaction against the state does.
+    for (const [circuit, verifierKey] of Object.entries(verifierKeys)) {
+      const operation = new ContractOperation();
+      operation.verifierKey = verifierKey;
+      state.setOperation(circuit, operation);
+    }
+    return state.serialize();
   }
 
   /** The private state of `party` (default: the current one). */

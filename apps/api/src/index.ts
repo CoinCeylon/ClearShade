@@ -2,7 +2,7 @@
 export const packageName = "@clearshade/api";
 
 export { buildApp, type App, type AppDeps } from "./app.js";
-export { ConfigError, Env, loadConfig, type Config } from "./config.js";
+export { CONFIG_KEYS, ConfigError, Env, loadConfig, type Config } from "./config.js";
 export { createPool, type AppPool, type Queryable } from "./db/pool.js";
 export * from "./errors.js";
 export { REDACT_PATHS, REDACTED } from "./logging.js";

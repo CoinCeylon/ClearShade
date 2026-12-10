@@ -7,21 +7,29 @@
  * ends the database pool and exits 0. If that takes more than 10 seconds it exits 1. On Windows
  * only Ctrl+C (SIGINT) is delivered.
  */
-import { buildApp } from "./app.js";
 import { ConfigError, loadConfig } from "./config.js";
-import { createPool } from "./db/pool.js";
-import { createReadinessChecks } from "./readiness.js";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 async function main(): Promise<void> {
   const config = loadConfig();
 
+  // Loaded only now: a server that cannot start says so at once, without loading everything first.
+  const [{ buildApp }, { createDb }, { createPool }, { startMaintenance }, { createReadinessChecks }] =
+    await Promise.all([
+      import("./app.js"),
+      import("./db/client.js"),
+      import("./db/pool.js"),
+      import("./maintenance.js"),
+      import("./readiness.js"),
+    ]);
+
   const pool = createPool({
     connectionString: config.DATABASE_URL,
     onIdleError: (code) => app.log.warn({ code }, "idle database connection failed"),
   });
-  const app = await buildApp(config, { pool, readiness: createReadinessChecks(config, pool) });
+  const db = createDb(pool);
+  const app = await buildApp(config, { pool, db, readiness: createReadinessChecks(config, pool) });
 
   let closing = false;
   const shutdown = (signal: string) => {
@@ -43,6 +51,8 @@ async function main(): Promise<void> {
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
 
+  // Before listening: a hook cannot be added to a server that has started.
+  startMaintenance(app);
   await app.listen({ host: config.API_HOST, port: config.API_PORT });
 }
 

@@ -5,3 +5,7 @@ packages:
   - contracts/midnight
   - scripts
   - e2e
+
+# Native add-ons that may run their install script. argon2 (#14) hashes passwords.
+onlyBuiltDependencies:
+  - argon2

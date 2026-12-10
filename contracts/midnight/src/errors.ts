@@ -7,7 +7,7 @@
  * financing_registry.compact: `errors.test.ts` reads the contract source and fails on any
  * message that is missing here or no longer exists there.
  */
-import { WITNESS_ERRORS } from "./witnesses.js";
+import { WITNESS_ERRORS } from "./witness-errors.js";
 
 export const ASSERTION_CODES = {
   "Only the admin can do this": "not_admin",

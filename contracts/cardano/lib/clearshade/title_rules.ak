@@ -5,22 +5,25 @@
 //// sure a burned title is spent with `Surrender`.
 ////
 //// spend: six invariants hold on every spend except `Surrender`, then each redeemer names the
-//// one datum it accepts on the continuing output. `Transfer`, `Pledge`, `ReleasePledge` and
-//// `Enforce` are here; `List`, `CancelListing`, `Buy`, `ConfirmRelease` and `Surrender` land in #22.
+//// one datum it accepts on the continuing output. A sale is a state of the title UTxO, so a
+//// pledge is carried through `Listed` and comes back on `CancelListing`. `Surrender` burns the
+//// title, so it has no continuing output and checks the burn instead.
 
 use aiken/cbor
 use aiken/collection/dict
 use aiken/collection/list
 use aiken/collection/pairs
-use aiken/crypto
+use aiken/crypto.{VerificationKeyHash}
 use cardano/address.{Script}
 use cardano/assets.{AssetName, PolicyId}
-use cardano/transaction.{InlineDatum, OutputReference, Transaction}
+use cardano/transaction.{InlineDatum, Output, OutputReference, Transaction}
 use clearshade/redeemers.{
   Buy, CancelListing, ConfirmRelease, Enforce, Issue, List, ReleasePledge,
   Retire, Surrender, TitleAction, TitleMint, Transfer,
 }
-use clearshade/types.{Active, Pledged, TitleDatum}
+use clearshade/types.{
+  Active, AtomicSwap, BankConfirmed, Listed, Pledged, TitleDatum,
+}
 use clearshade/utils
 
 /// The asset name of the title minted with `seed`: `blake2b_256(cbor(seed))`.
@@ -79,7 +82,7 @@ pub fn mint(
 }
 
 /// The invariants of DESIGN §5.4, checked on every spend except `Surrender`. Any breach halts
-/// the script. Returns the title's asset name and the datum of the continuing output.
+/// the script. Returns the datum of the continuing output.
 ///
 /// 1. One title per transaction: exactly one input has the title script as its payment
 ///    credential, whatever its staking part, and it holds exactly one token under the policy.
@@ -90,10 +93,7 @@ pub fn mint(
 ///    datum it accepts (in `spend`).
 /// 5. No stray minting: nothing is minted or burned under the title policy.
 /// 6. Inline datum on the continuing output, and it decodes as a `TitleDatum`.
-fn check_invariants(
-  own_ref: OutputReference,
-  self: Transaction,
-) -> (AssetName, TitleDatum) {
+fn check_invariants(own_ref: OutputReference, self: Transaction) -> TitleDatum {
   expect Some(own) = transaction.find_input(self.inputs, own_ref)
   expect Script(own_hash) = own.output.address.payment_credential
   // 1. One title per transaction.
@@ -119,12 +119,73 @@ fn check_invariants(
   // 6. Inline datum.
   expect InlineDatum(raw) = out.datum
   expect new_datum: TitleDatum = raw
-  (name, new_datum)
+  new_datum
 }
 
-/// `List`, `CancelListing`, `Buy`, `ConfirmRelease` and `Surrender` are not built yet: they halt.
-fn lands_in_22() -> Bool {
-  todo @"S22"
+/// With a pledge, the lender's key signs; without one, nothing is asked.
+fn lender_consents(pledge: Option<types.Pledge>, self: Transaction) -> Bool {
+  when pledge is {
+    Some(p) -> utils.signed_by(self, p.lender)
+    None -> True
+  }
+}
+
+/// `bank` is a bank in the registry found through the auth NFT in a reference input.
+fn is_registry_bank(
+  registry_policy: PolicyId,
+  bank: VerificationKeyHash,
+  self: Transaction,
+) -> Bool {
+  list.has(
+    utils.find_registry(self.reference_inputs, registry_policy).banks,
+    bank,
+  )
+}
+
+/// A `Buy` payment: some output has `key` as its payment credential, carries `own_ref` (the
+/// spent title's output reference) as its inline datum, and holds at least `minimum` tUSD-D.
+/// The datum ties the payment to this one title, so it cannot also settle another obligation.
+fn paid(
+  outputs: List<Output>,
+  deposit_policy: PolicyId,
+  key: VerificationKeyHash,
+  minimum: Int,
+  own_ref: OutputReference,
+) -> Bool {
+  let tag: Data = own_ref
+  list.any(
+    outputs,
+    fn(o) {
+      and {
+        utils.pays_to_key(o, key),
+        o.datum == InlineDatum(tag),
+        assets.quantity_of(o.value, deposit_policy, utils.deposit_asset_name) >= minimum,
+      }
+    },
+  )
+}
+
+/// `Surrender`: the title leaves the contract, so the invariants do not apply. The title is
+/// Active, the holder and the issuing carrier sign, and the mint field burns exactly the one
+/// token this input holds and nothing else under the policy. Each surrendered input demands a
+/// mint that holds only its own token, so two titles cannot be surrendered in one transaction,
+/// and the `Retire` mint handler can burn nothing that is not surrendered.
+fn surrender(
+  datum: TitleDatum,
+  own_ref: OutputReference,
+  self: Transaction,
+) -> Bool {
+  expect Some(own) = transaction.find_input(self.inputs, own_ref)
+  expect Script(own_hash) = own.output.address.payment_credential
+  expect [Pair(name, 1)] = dict.to_pairs(
+    assets.tokens(own.output.value, own_hash),
+  )
+  and {
+    (datum.status == Active)?,
+    utils.signed_by(self, datum.holder)?,
+    utils.signed_by(self, datum.carrier)?,
+    (dict.to_pairs(assets.tokens(self.mint, own_hash)) == [Pair(name, -1)])?,
+  }
 }
 
 /// The spend handler of a title UTxO with datum `datum`, spent as `own_ref`.
@@ -140,21 +201,23 @@ fn lands_in_22() -> Bool {
 /// | `Pledge { pledge }` | Active | Pledged with exactly this pledge | holder and `pledge.lender` | `lender != holder`; commitment and hash are 32 bytes |
 /// | `ReleasePledge` | Pledged | Active | `pledge.lender` | |
 /// | `Enforce { new_holder }` | Pledged | Active, `holder = new_holder` | `pledge.lender` only | finite lower validity bound at or after `enforceable_after` |
-///
-/// `registry_policy` and `deposit_policy` are used by the #22 redeemers.
+/// | `List { terms }` | Active or Pledged | Listed, pledge carried over | holder, and `pledge.lender` if pledged | `buyer != holder`; finite upper bound before `expires_at`; AtomicSwap: `price > 0`, `0 <= lender_amount <= price`, `lender_amount = 0` when not pledged; BankConfirmed: 32-byte `terms_hash`, `buyer_bank` is a registry bank |
+/// | `CancelListing` | Listed | Active, or Pledged with the same pledge | holder, or `pledge.lender`, or nobody once the range starts after `expires_at` | |
+/// | `Buy` | Listed with AtomicSwap | Active, `holder = buyer` | `buyer` | finite upper bound before `expires_at`; the lender is paid `lender_amount` and the holder the rest, in tUSD-D, each in an output tagged with the title's out-ref |
+/// | `ConfirmRelease { payment_ref }` | Listed with BankConfirmed | Active, `holder = buyer` | `buyer_bank`, the holder, and `pledge.lender` if pledged | finite upper bound before `expires_at`; `buyer_bank` is still a registry bank; 32-byte `payment_ref` |
+/// | `Surrender` | Active | burned | holder and `carrier` | the mint burns exactly this token |
 pub fn spend(
-  _registry_policy: PolicyId,
-  _deposit_policy: PolicyId,
+  registry_policy: PolicyId,
+  deposit_policy: PolicyId,
   datum: TitleDatum,
   redeemer: TitleAction,
   own_ref: OutputReference,
   self: Transaction,
 ) -> Bool {
   when redeemer is {
-    // Surrender burns the title and has no continuing output: the invariants do not apply.
-    Surrender -> lands_in_22()
+    Surrender -> surrender(datum, own_ref, self)
     _ -> {
-      let (_, new_datum) = check_invariants(own_ref, self)
+      let new_datum = check_invariants(own_ref, self)
       when redeemer is {
         Transfer { new_holder } -> and {
             (datum.status == Active)?,
@@ -190,8 +253,103 @@ pub fn spend(
             })?,
           }
         }
-        List { .. } | CancelListing | Buy | ConfirmRelease { .. } ->
-          lands_in_22()
+        List { terms } -> {
+          // The pledge to carry over. A Listed title cannot be listed again.
+          let pledge = when datum.status is {
+            Active -> None
+            Pledged { pledge } -> Some(pledge)
+            Listed { .. } -> fail @"already listed"
+          }
+          let settlement_ok = when terms.settlement is {
+            AtomicSwap { price, lender_amount } -> and {
+                (price > 0)?,
+                (lender_amount >= 0)?,
+                (lender_amount <= price)?,
+                (pledge != None || lender_amount == 0)?,
+              }
+            BankConfirmed { buyer_bank, terms_hash } -> and {
+                utils.is_hash32(terms_hash)?,
+                is_registry_bank(registry_policy, buyer_bank, self)?,
+              }
+          }
+          and {
+            utils.signed_by(self, datum.holder)?,
+            lender_consents(pledge, self)?,
+            (terms.buyer != datum.holder)?,
+            utils.valid_before(self.validity_range, terms.expires_at)?,
+            settlement_ok?,
+            (new_datum == TitleDatum {
+              ..datum,
+              status: Listed { pledge, terms },
+            })?,
+          }
+        }
+        CancelListing -> {
+          expect Listed { pledge, terms } = datum.status
+          // Without a pledge there is no lender, and the title returns to Active.
+          let (lender_signed, restored) = when pledge is {
+            Some(p) -> (utils.signed_by(self, p.lender), Pledged { pledge: p })
+            None -> (False, Active)
+          }
+          let authorised = or {
+            utils.signed_by(self, datum.holder),
+            lender_signed,
+            utils.starts_after(self.validity_range, terms.expires_at),
+          }
+          and {
+            authorised?,
+            (new_datum == TitleDatum { ..datum, status: restored })?,
+          }
+        }
+        Buy -> {
+          expect Listed { pledge, terms } = datum.status
+          expect AtomicSwap { price, lender_amount } = terms.settlement
+          let lender_ok = if lender_amount > 0 {
+            expect Some(p) = pledge
+            paid(self.outputs, deposit_policy, p.lender, lender_amount, own_ref)
+          } else {
+            True
+          }
+          let holder_ok = if price - lender_amount > 0 {
+            paid(
+              self.outputs,
+              deposit_policy,
+              datum.holder,
+              price - lender_amount,
+              own_ref,
+            )
+          } else {
+            True
+          }
+          and {
+            utils.signed_by(self, terms.buyer)?,
+            utils.valid_before(self.validity_range, terms.expires_at)?,
+            lender_ok?,
+            holder_ok?,
+            (new_datum == TitleDatum {
+              ..datum,
+              holder: terms.buyer,
+              status: Active,
+            })?,
+          }
+        }
+        ConfirmRelease { payment_ref } -> {
+          expect Listed { pledge, terms } = datum.status
+          expect BankConfirmed { buyer_bank, .. } = terms.settlement
+          and {
+            utils.signed_by(self, buyer_bank)?,
+            utils.signed_by(self, datum.holder)?,
+            lender_consents(pledge, self)?,
+            utils.valid_before(self.validity_range, terms.expires_at)?,
+            is_registry_bank(registry_policy, buyer_bank, self)?,
+            utils.is_hash32(payment_ref)?,
+            (new_datum == TitleDatum {
+              ..datum,
+              holder: terms.buyer,
+              status: Active,
+            })?,
+          }
+        }
         // Not reached: `Surrender` is taken by the outer `when`.
         Surrender -> False
       }

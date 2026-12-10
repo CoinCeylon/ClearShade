@@ -292,6 +292,38 @@ To deploy it on the local network (network ID `undeployed`) and call it:
 
 After a change to the `.compact` file, run step 2 again and commit `contracts/midnight/managed/` with it: the tests run against the committed output, and CI compiles the source separately.
 
+### The TypeScript package and the proof server's first proof (#29)
+
+`packages/midnight` is what the scripts above, and later the bank nodes, call the registry through. It has three entries:
+
+| Import | For | Needs |
+| --- | --- | --- |
+| `@clearshade/midnight` | Reading: `createClaimsReader` (`readClaim`, `checkShipment`, `latestBlockTime`), `isActive`, the network presets, the typed errors, `checkMidnight` for a health check | The indexer's URL. No wallet, no proof server, no secret. This entry cannot reach the witnesses or the private state, so the platform may import it |
+| `@clearshade/midnight/registry` | Calling: `deployRegistry`, `joinRegistry`, and a client with `registerClaim`, `releaseClaim`, `addMember` | The caller's member or admin secret and each claim secret, as arguments |
+| `@clearshade/midnight/midnight-js` | The Midnight.js 6 transport: providers, private-state store, proving and submitting | A funded wallet, the local proof server, the prover keys |
+
+`@clearshade/midnight/testing` is the same registry with no network, backed by the contract simulator, for other packages' tests.
+
+Its unit tests need nothing but `pnpm install`:
+
+```bash
+pnpm --filter @clearshade/midnight test
+```
+
+Its integration tests need steps 1 and 2 above (the local services and the prover keys). They deploy their own contract with random secrets and keep nothing:
+
+```bash
+pnpm --filter @clearshade/midnight test:integration
+```
+
+The first proof after the proof server starts is slow, because the server loads each circuit's prover key on first use. Before a demo, after step 4:
+
+```bash
+pnpm midnight:warm --network undeployed
+```
+
+It registers a claim on a random key as `bank-a`, releases it at once, and prints how long each call took.
+
 ## 9. Sanctions snapshot (#59)
 
 Rule R12 screens the party and vessel names of a check against a snapshot of sanctions lists kept as a file on the worker's machine. Nothing is downloaded at run time and no name leaves the machine. A potential match is for a person to review; it never fails a check by itself. This is a demonstration of screening, not compliance advice.

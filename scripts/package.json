@@ -22,6 +22,7 @@
     "midnight:member": "tsx src/midnight-member.ts",
     "deploy:midnight": "tsx src/deploy-midnight.ts",
     "midnight:smoke": "tsx src/midnight-smoke.ts",
+    "midnight:warm": "tsx src/midnight-warm.ts",
     "sanctions:snapshot": "tsx src/sanctions-snapshot.ts"
   },
   "devDependencies": {
@@ -31,15 +32,10 @@
   "dependencies": {
     "@clearshade/cardano": "workspace:*",
     "@clearshade/financing-registry": "workspace:*",
+    "@clearshade/midnight": "workspace:*",
     "@clearshade/shared": "workspace:*",
     "@meshsdk/core": "1.9.2",
-    "@midnightntwrk/midnight-js-contracts": "6.0.0",
-    "@midnightntwrk/midnight-js-http-client-proof-provider": "6.0.0",
-    "@midnightntwrk/midnight-js-indexer-public-data-provider": "6.0.0",
-    "@midnightntwrk/midnight-js-node-zk-config-provider": "6.0.0",
     "@midnightntwrk/midnight-js-protocol": "6.0.0",
-    "@midnightntwrk/midnight-js-types": "6.0.0",
-    "@midnightntwrk/midnight-js-utils": "6.0.0",
     "@midnightntwrk/testkit-js": "6.0.0",
     "@midnightntwrk/wallet-sdk": "2.0.1",
     "@noble/curves": "2.5.0",

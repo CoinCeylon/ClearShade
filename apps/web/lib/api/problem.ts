@@ -61,6 +61,10 @@ const BY_TYPE: Record<ProblemSlug, Entry> = {
     message: "Something went wrong on our side. Nothing was changed. Try again shortly.",
     retry: "safe",
   },
+  "documents-missing": {
+    message: "Some of the four documents are missing. Upload them, then start the check again.",
+    retry: "never",
+  },
 };
 
 /**

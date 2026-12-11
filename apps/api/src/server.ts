@@ -15,21 +15,36 @@ async function main(): Promise<void> {
   const config = loadConfig();
 
   // Loaded only now: a server that cannot start says so at once, without loading everything first.
-  const [{ buildApp }, { createDb }, { createPool }, { startMaintenance }, { createReadinessChecks }] =
-    await Promise.all([
-      import("./app.js"),
-      import("./db/client.js"),
-      import("./db/pool.js"),
-      import("./maintenance.js"),
-      import("./readiness.js"),
-    ]);
+  const [
+    { buildApp },
+    { createDb },
+    { createPool },
+    { startMaintenance },
+    { createReadinessChecks },
+    { directoryDocumentFiles, documentStoreFolder },
+  ] = await Promise.all([
+    import("./app.js"),
+    import("./db/client.js"),
+    import("./db/pool.js"),
+    import("./maintenance.js"),
+    import("./readiness.js"),
+    import("./documents/files.js"),
+  ]);
 
   const pool = createPool({
     connectionString: config.DATABASE_URL,
     onIdleError: (code) => app.log.warn({ code }, "idle database connection failed"),
   });
   const db = createDb(pool);
-  const app = await buildApp(config, { pool, db, readiness: createReadinessChecks(config, pool) });
+  const app = await buildApp(config, {
+    pool,
+    db,
+    readiness: createReadinessChecks(config, pool),
+    documentFiles: directoryDocumentFiles(documentStoreFolder(config.DOCUMENT_STORE_DIR)),
+    // PLUG IN HERE (#33): `checkQueue`, the pg-boss queue the check worker reads. It is an object
+    // with `enqueue(checkId)` that sends the job `AI_CHECK_JOB` with `AI_CHECK_RETRY` (both from
+    // @clearshade/shared). Until it is given, POST /v1/titles/{id}/checks answers 503.
+  });
 
   let closing = false;
   const shutdown = (signal: string) => {

@@ -29,6 +29,13 @@
       "when": 1796920260047,
       "tag": "0003_custody_intents",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796969480598,
+      "tag": "0005_ai_check_storage",
+      "breakpoints": true
     }
   ]
 }

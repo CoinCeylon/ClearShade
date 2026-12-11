@@ -5,7 +5,7 @@
  */
 import type { InjectOptions } from "fastify";
 
-import { buildApp, type App } from "../../src/app.js";
+import { buildApp, type App, type AppDeps } from "../../src/app.js";
 import { CSRF_HEADER } from "../../src/auth/csrf.js";
 import { SESSION_COOKIE } from "../../src/auth/sessions.js";
 import { createDb, type Db } from "../../src/db/client.js";
@@ -61,7 +61,12 @@ let appCount = 0;
 /** An API on the seeded database. Each one has its own rate-limit counters and its own clock. */
 export async function authApp(
   seeded: Seeded,
-  options: { env?: Record<string, string>; random?: (size: number) => Uint8Array } = {},
+  options: {
+    env?: Record<string, string>;
+    random?: (size: number) => Uint8Array;
+    /** Dependencies of later issues (the document files, the check queue). */
+    deps?: Partial<AppDeps>;
+  } = {},
 ): Promise<AuthApp> {
   const logs = new LogCapture();
   let now = START.getTime();
@@ -74,6 +79,7 @@ export async function authApp(
     now: () => new Date(now),
     // A different stream of bytes for each app, so that two apps never make the same token.
     random: options.random ?? offsetBytes(appCount),
+    ...options.deps,
   });
   return { app, logs, advance: (ms) => (now += ms), now: () => new Date(now) };
 }

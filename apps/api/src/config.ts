@@ -76,6 +76,23 @@ const Variables = z.object({
     .transform((value) => custodyKeyBytes(value) ?? Buffer.alloc(0))
     .optional(),
   CUSTODY_MASTER_KEY_VERSION: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  // Where uploaded trade documents are kept, sealed (#41). A relative path is taken from the
+  // repository root, so that the API and the check worker mean the same folder.
+  DOCUMENT_STORE_DIR: z.string().min(1).max(1024).default(".data/documents"),
+  // Seals stored documents: exactly 32 bytes. Optional, like the custody key: the API starts without
+  // it and refuses uploads until it is set. It must be a key of its own, not the custody master key.
+  DOCUMENT_ENCRYPTION_KEY: z
+    .string()
+    .refine((value) => custodyKeyBytes(value) !== undefined)
+    .transform((value) => custodyKeyBytes(value) ?? Buffer.alloc(0))
+    .optional(),
+  DOCUMENT_ENCRYPTION_KEY_VERSION: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  // The AI checker's Ed25519 PUBLIC key, served at GET /v1/checker-key for display (#42). The secret
+  // half is the worker's alone: the API has no variable for it.
+  CHECKER_PUBLIC_KEY: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
   // Whether the session cookie is sent over HTTPS only. On by default.
   COOKIE_SECURE: z
     .enum(["true", "false"])
@@ -88,6 +105,17 @@ export const Env = Variables.superRefine((env, context) => {
   // Plain http is for a developer's machine only.
   if (env.NODE_ENV === "production" && !env.COOKIE_SECURE)
     context.addIssue({ code: "custom", path: ["COOKIE_SECURE"], message: "must be true in production" });
+  // One key, one purpose: the key that seals documents is never the one that wraps custody keys.
+  if (
+    env.DOCUMENT_ENCRYPTION_KEY !== undefined &&
+    env.CUSTODY_MASTER_KEY !== undefined &&
+    env.DOCUMENT_ENCRYPTION_KEY.equals(env.CUSTODY_MASTER_KEY)
+  )
+    context.addIssue({
+      code: "custom",
+      path: ["DOCUMENT_ENCRYPTION_KEY"],
+      message: "must not be the custody master key",
+    });
 });
 
 /** The names of every variable the API reads. */
@@ -113,6 +141,11 @@ const EXPECTED: Record<ConfigKey, string> = {
   COOKIE_SECURE: "true or false, and true when NODE_ENV is production",
   CUSTODY_MASTER_KEY: "exactly 32 random bytes in base64 (openssl rand -base64 32), or left out",
   CUSTODY_MASTER_KEY_VERSION: "a whole number from 1",
+  DOCUMENT_STORE_DIR: "a folder path",
+  DOCUMENT_ENCRYPTION_KEY:
+    "exactly 32 random bytes in base64 (openssl rand -base64 32), not the custody master key, or left out",
+  DOCUMENT_ENCRYPTION_KEY_VERSION: "a whole number from 1",
+  CHECKER_PUBLIC_KEY: "the checker's Ed25519 public key as 64 lower-case hexadecimal characters, or left out",
 };
 
 /**

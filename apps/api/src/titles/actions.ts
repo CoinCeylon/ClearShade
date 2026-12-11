@@ -59,6 +59,7 @@ import { pickOutputs, SponsorError, type FeeSponsor } from "../sponsor/sponsor.j
 import { createLenderActions } from "./lender-actions.js";
 import { createReleaseActions } from "./release-actions.js";
 import { createSaleActions } from "./sale-actions.js";
+import { createSurrenderActions } from "./surrender-actions.js";
 import {
   createTransaction,
   finalise,
@@ -290,11 +291,13 @@ export function createTitleActions(deps: TitleActionDeps) {
   const sale = createSaleActions(saleDeps);
   const lender = createLenderActions(saleDeps);
   const release = createReleaseActions(saleDeps);
+  const surrender = createSurrenderActions(saleDeps);
 
   return {
     ...sale,
     ...lender,
     ...release,
+    ...surrender,
     transactions: transactionDeps,
 
     /** When a slot begins, as a date; undefined for a slot the network's clock cannot place. */

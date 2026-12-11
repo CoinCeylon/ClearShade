@@ -23,6 +23,9 @@ export const PERMISSIONS = {
   "financing:request": ["exporter"],
   "title:transfer": ["exporter", "importer"],
   "title:request-surrender": ["exporter", "importer"],
+  // The one address of both halves of a surrender (DESIGN §8.2). Which half a caller may do is
+  // still decided by the two permissions above, in the endpoint.
+  "title:surrender": ["carrier", "exporter", "importer"],
   "listing:create": ["exporter", "importer"],
   // The holder cancels its listing; the lender's node may; and once a listing has expired anyone
   // signed in may (DESIGN §5.4 CancelListing). Who it is this time is the endpoint's rule.

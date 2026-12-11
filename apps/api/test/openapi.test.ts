@@ -82,6 +82,8 @@ describe("OpenAPI", () => {
       "POST /v1/titles/{id}/listings",
       "POST /v1/titles/{id}/pledge-transactions",
       "POST /v1/titles/{id}/release-pledge-transactions",
+      "POST /v1/titles/{id}/surrender",
+      "POST /v1/titles/{id}/surrender-transaction",
       "POST /v1/titles/{id}/transfer",
       "POST /v1/transactions/{id}/witnesses",
     ]);

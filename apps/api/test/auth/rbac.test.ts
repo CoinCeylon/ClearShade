@@ -66,6 +66,7 @@ const DESIGN_8_3: [Permission, Role[]][] = [
   ["listing:approve", ["bank_node"]],
   ["organisation:list", ["carrier", "exporter", "importer"]],
   ["wallet:link", ["exporter", "importer"]],
+  ["title:surrender", ["carrier", "exporter", "importer"]],
 ];
 
 describe("the permission matrix", () => {
@@ -79,7 +80,7 @@ describe("the permission matrix", () => {
         expect(roleMay(role, permission), `${role} ${permission}`).toBe(allowed.includes(role));
         checked += 1;
       }
-    expect(checked).toBe(29 * 6);
+    expect(checked).toBe(30 * 6);
   });
 
   it("gives the public nothing but verifying a title", () => {
@@ -219,6 +220,8 @@ describe("routes", () => {
       "POST /v1/titles/:id/listings listing:create",
       "POST /v1/titles/:id/pledge-transactions tx:build-pledge",
       "POST /v1/titles/:id/release-pledge-transactions tx:build-release",
+      "POST /v1/titles/:id/surrender title:surrender",
+      "POST /v1/titles/:id/surrender-transaction title:request-surrender",
       "POST /v1/titles/:id/transfer title:transfer",
       "POST /v1/transactions/:id/witnesses tx:witness",
     ]);

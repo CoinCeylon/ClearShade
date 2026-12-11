@@ -1,6 +1,7 @@
 /*
- * A title that is issued and pledged to Bank A's one-time key, on the chain in memory, with the
- * importer's own wallet linked and funded: where the tests of a pledge's later life start.
+ * A title that is issued, and if asked for pledged to Bank A's one-time key, on the chain in
+ * memory, with the importer's own wallet linked and funded: where the tests of a title's later
+ * life start.
  *
  * Every transaction is built by the real builders and applied to the fake chain; the lender and
  * the wallet are fixed test keys that really sign. What the indexer (#33) would write when a
@@ -32,8 +33,17 @@ export const DAY = 24 * 60 * 60 * 1000;
 export const REPORT_HASH = "4e".repeat(32);
 
 export type PledgedScene = Awaited<ReturnType<typeof pledgedScene>>;
+export type IssuedScene = Awaited<ReturnType<typeof issuedScene>>;
 
+/** The scene with the title pledged to Bank A's one-time key. */
 export async function pledgedScene(url: string, options: Parameters<typeof titleWorld>[1] = {}) {
+  const scene = await issuedScene(url, options);
+  const { enforceableAfter } = await scene.pledge();
+  return { ...scene, enforceableAfter };
+}
+
+/** The scene with the title issued to the exporter and Active. */
+export async function issuedScene(url: string, options: Parameters<typeof titleWorld>[1] = {}) {
   const world: World = await titleWorld(url, options);
   await warmUpBuilders();
   const carrier = await signIn(world.app, EMAIL.carrier);
@@ -100,30 +110,33 @@ export async function pledgedScene(url: string, options: Parameters<typeof title
   const titleId = issued.json<{ titleId: string }>().titleId;
 
   /** What the indexer writes when it sees a transaction of the title. */
-  const indexed = async (kind: string, txCbor: string | undefined, status: string) => {
+  const indexed = async (kind: string, txCbor: string | undefined, status: string, holder?: string) => {
     const txHash = bodyHashOf(txCbor ?? "");
     await admin.query(
       "insert into title_events (title_id, kind, tx_hash, block_height, tx_index) values ($1, $2::title_event_kind, $3, $4, 0)",
       [titleId, kind, txHash, (height += 1)],
     );
     await admin.query("update titles set status = $2::title_status where title_id = $1", [titleId, status]);
+    if (holder !== undefined)
+      await admin.query("update titles set holder_key_hash = $2 where title_id = $1", [titleId, holder]);
     await admin.query("update transactions set status = 'confirmed' where tx_hash = $1", [txHash]);
   };
   /** Sends everything that is signed, and records the one transaction that landed. */
-  const landAs = async (kind: string, status: string): Promise<string> => {
+  const landAs = async (kind: string, status: string, holder?: string): Promise<string> => {
     const landed = await submitAll();
     expect(landed).toHaveLength(1);
-    await indexed(kind, landed[0], status);
+    await indexed(kind, landed[0], status, holder);
     return landed[0] ?? "";
   };
   await landAs("issued", "active");
 
-  const titleOnChain = () => {
-    const utxo = world.chain.utxos.find((item) =>
+  const titleOutput = () =>
+    world.chain.utxos.find((item) =>
       item.output.amount.some((held) => held.unit === `${contracts.title.policyId}${titleId}`),
     );
-    return decodeTitleDatum(fromCbor(utxo?.output.plutusData ?? ""));
-  };
+  /** Whether the title token still exists on the chain: false once it has been burnt. */
+  const titleExists = () => titleOutput() !== undefined;
+  const titleOnChain = () => decodeTitleDatum(fromCbor(titleOutput()?.output.plutusData ?? ""));
 
   /** A lender's witness for a transaction the platform built, posted as its node would. */
   const lenderSigns = async (pending: { id: string; txHash?: string }, signer: TestKey = LENDER_KEY) =>
@@ -165,8 +178,6 @@ export async function pledgedScene(url: string, options: Parameters<typeof title
     await admin.query("update financing_requests set status = 'pledged' where title_id = $1", [titleId]);
     return { enforceableAfter };
   };
-  const pledged = await pledge();
-
   /** The bank node's own client (apps/bank-node), talking to this API in memory. */
   const nodeClient = (apiKey: string | undefined) =>
     createPlatformClient({
@@ -195,7 +206,6 @@ export async function pledgedScene(url: string, options: Parameters<typeof title
     exporter,
     importer,
     titleId,
-    enforceableAfter: pledged.enforceableAfter,
     bankA,
     bankB,
     post,
@@ -204,6 +214,7 @@ export async function pledgedScene(url: string, options: Parameters<typeof title
     indexed,
     landAs,
     titleOnChain,
+    titleExists,
     lenderSigns,
     pledge,
     nodeClient,

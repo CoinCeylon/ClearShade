@@ -12,6 +12,7 @@ import { documentRoutes } from "./documents.js";
 import { eventRoutes } from "./events.js";
 import { listingRoutes } from "./listings.js";
 import { pledgeRoutes } from "./pledges.js";
+import { surrenderRoutes } from "./surrender.js";
 import { organisationRoutes } from "./organisations.js";
 import { pingRoutes } from "./ping.js";
 import { titleRoutes } from "./titles.js";
@@ -32,4 +33,5 @@ export const v1Routes: FastifyPluginAsyncZod = async (app) => {
   await app.register(walletRoutes);
   await app.register(listingRoutes);
   await app.register(pledgeRoutes);
+  await app.register(surrenderRoutes);
 };

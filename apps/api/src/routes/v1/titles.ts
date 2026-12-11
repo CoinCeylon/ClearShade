@@ -91,6 +91,8 @@ const TitleSummary = z.strictObject({
     .optional(),
   /** With `holder=`: when the key came to hold the title. */
   acquiredAt: z.iso.datetime().optional(),
+  /** The Surrender built once the carrier approved: the one a holder's own wallet signs. */
+  surrenderTransactionId: z.uuid().optional(),
 });
 
 const TitlePage = z
@@ -274,6 +276,7 @@ export const titleRoutes: FastifyPluginAsyncZod = async (app) => {
                 requestedAt: request.createdAt.toISOString(),
                 ...(request.approvedAt === null ? {} : { approvedAt: request.approvedAt.toISOString() }),
               },
+              ...(request.transactionId === null ? {} : { surrenderTransactionId: request.transactionId }),
             }),
       };
     });

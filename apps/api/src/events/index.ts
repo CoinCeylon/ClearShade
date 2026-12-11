@@ -11,5 +11,5 @@ export {
   type JsonValue,
   type NewEvent,
 } from "./append.js";
-/** Whose key a key hash is: custody's public entry answers, with the organisation's ID and nothing of the key. */
-export { organisationOfKeyHash } from "../custody/index.js";
+/** Whose key a key hash is: a custody key's organisation, or the organisation that linked the wallet. Nothing of a key. */
+export { organisationOfHolderKey as organisationOfKeyHash } from "../titles/parties.js";

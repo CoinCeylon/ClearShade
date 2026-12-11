@@ -655,13 +655,64 @@ export const listings = pgTable(
     lenderAmount: bigint("lender_amount", { mode: "bigint" }),
     buyerBankKeyHash: text("buyer_bank_key_hash"),
     termsHash: text("terms_hash"),
-    /** The listing's state. Its vocabulary belongs to the listing endpoints (#43). */
+    /**
+     * `awaiting_lender` (proposed for a pledged title, nothing built), `listed` (its List
+     * transaction was built) or `withdrawn` (closed before anything was built). Whether it is
+     * open, sold or cancelled on Cardano is read from the title's history, not kept here.
+     */
     status: text("status").notNull(),
+    /** Who is selling, and the person who proposed it: the holder's approval of the List. (#43) */
+    sellerOrgId: uuid("seller_org_id").references(() => organisations.id, { onDelete: "restrict" }),
+    createdByUser: uuid("created_by_user").references(() => users.id, { onDelete: "restrict" }),
+    /** The buyer's organisation, when the buyer was named as one. */
+    buyerOrgId: uuid("buyer_org_id").references(() => organisations.id, { onDelete: "restrict" }),
+    buyerBankOrgId: uuid("buyer_bank_org_id").references(() => organisations.id, { onDelete: "restrict" }),
+    /**
+     * The bank whose pledge the title carried when it was listed: the one asked to approve. Never
+     * shown to the buyer, in an answer, an event or an error.
+     */
+    lenderOrgId: uuid("lender_org_id").references(() => organisations.id, { onDelete: "restrict" }),
+    /** Whether the title was pledged when it was listed. */
+    pledged: boolean("pledged").notNull().default(false),
+    /**
+     * Mode A terms of a title that is NOT pledged (price, currency, remittance account) and the
+     * salt of their hash: the operator sees these, as DESIGN §7.2 states. For a pledged title they
+     * are never sent to the platform, and the constraint below keeps the column empty.
+     */
+    modeATerms: jsonb("mode_a_terms"),
+    termsSalt: text("terms_salt"),
+    fundsConfirmedAt: timestamptz("funds_confirmed_at"),
+    /** The seller's member who said the money had arrived: the approval custody signs the release against. */
+    fundsConfirmedByUser: uuid("funds_confirmed_by_user").references(() => users.id, {
+      onDelete: "restrict",
+    }),
+    /** The hash of the bank's payment reference the release under way names. Never its preimage. */
+    releasePaymentRef: text("release_payment_ref"),
+    /** The List, the Buy, the CancelListing and the ConfirmRelease built for this listing. */
+    transactionId: uuid("transaction_id").references((): AnyPgColumn => transactions.id, {
+      onDelete: "set null",
+    }),
+    buyTransactionId: uuid("buy_transaction_id").references((): AnyPgColumn => transactions.id, {
+      onDelete: "set null",
+    }),
+    cancelTransactionId: uuid("cancel_transaction_id").references((): AnyPgColumn => transactions.id, {
+      onDelete: "set null",
+    }),
+    releaseTransactionId: uuid("release_transaction_id").references((): AnyPgColumn => transactions.id, {
+      onDelete: "set null",
+    }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (table) => [
     index("listings_title_id_idx").on(table.titleId),
+    index("listings_buyer_key_hash_idx").on(table.buyerKeyHash),
+    check("listings_terms_salt_format", isHex(table.termsSalt, HASH_BYTES)),
+    // No Mode A terms of a pledged title, ever: they exist only in the two banks' nodes.
+    check(
+      "listings_mode_a_terms_unpledged_only",
+      sql`${table.modeATerms} IS NULL OR (${table.mode} = 'bank_confirmed' AND ${table.pledged} = false)`,
+    ),
     index("listings_status_idx").on(table.status),
     check("listings_buyer_key_hash_format", isHex(table.buyerKeyHash, KEY_HASH_BYTES)),
     check("listings_buyer_bank_key_hash_format", isHex(table.buyerBankKeyHash, KEY_HASH_BYTES)),
@@ -672,12 +723,16 @@ export const listings = pgTable(
       sql`(
         ${table.mode} = 'atomic_swap'
         AND ${table.price} IS NOT NULL AND ${table.price} >= 1
-        AND ${table.lenderAmount} IS NOT NULL AND ${table.lenderAmount} >= 0 AND ${table.lenderAmount} <= ${table.price}
+        AND (
+          (${table.lenderAmount} IS NOT NULL AND ${table.lenderAmount} >= 0 AND ${table.lenderAmount} <= ${table.price})
+          OR (${table.lenderAmount} IS NULL AND ${table.status} IN ('awaiting_lender', 'withdrawn'))
+        )
         AND ${table.buyerBankKeyHash} IS NULL AND ${table.termsHash} IS NULL
       ) OR (
         ${table.mode} = 'bank_confirmed'
         AND ${table.price} IS NULL AND ${table.lenderAmount} IS NULL
-        AND ${table.buyerBankKeyHash} IS NOT NULL AND ${table.termsHash} IS NOT NULL
+        AND ${table.buyerBankKeyHash} IS NOT NULL
+        AND (${table.termsHash} IS NOT NULL OR ${table.status} IN ('awaiting_lender', 'withdrawn'))
       )`,
     ),
   ],
@@ -999,5 +1054,33 @@ export const surrenderRequests = pgTable(
     uniqueIndex("surrender_requests_one_open_per_title")
       .on(table.titleId)
       .where(sql`${table.status} = 'requested'`),
+  ],
+);
+
+/**
+ * The wallet an organisation signs with by itself (#43, #47): an importer's own CIP-30 wallet. The
+ * link is made by signing a line of text with the wallet's key; only the key's hash and the
+ * address are kept, both public on Cardano. One wallet per organisation, and one organisation per key.
+ */
+export const organisationWallets = pgTable(
+  "organisation_wallets",
+  {
+    organisationId: uuid("organisation_id")
+      .primaryKey()
+      .references(() => organisations.id, { onDelete: "cascade" }),
+    keyHash: text("key_hash").notNull(),
+    address: text("address").notNull(),
+    linkedByUser: uuid("linked_by_user")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    linkedAt: timestamptz("linked_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("organisation_wallets_key_hash_key").on(table.keyHash),
+    check("organisation_wallets_key_hash_format", isHex(table.keyHash, KEY_HASH_BYTES)),
+    check(
+      "organisation_wallets_address_format",
+      sql`${table.address} ~ '^addr_test1[02-9ac-hj-np-z]{50,110}$'`,
+    ),
   ],
 );

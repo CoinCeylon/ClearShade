@@ -24,6 +24,10 @@ const slugs = [
   "transaction-expired",
   "invalid-witness",
   "bl-not-found",
+  "insufficient-funds",
+  "cancel-listing-first",
+  "not-yet-enforceable",
+  "not-pledged",
 ] as const;
 
 export type ProblemSlug = (typeof slugs)[number];

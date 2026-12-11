@@ -39,6 +39,7 @@ export type TitleWiring = Pick<
   | "CUSTODY_MASTER_KEY_VERSION"
   | "KOIOS_API_TOKEN"
   | "DEMO_MODE"
+  | "RELEASE_WINDOW_MINUTES"
 >;
 
 /**
@@ -73,6 +74,7 @@ export async function wireTitleActions(config: TitleWiring, db: Db): Promise<Tit
     sponsor,
     custody,
     demoMode: config.DEMO_MODE,
+    releaseWindowMs: config.RELEASE_WINDOW_MINUTES * 60_000,
     now: () => new Date(),
     random: (size) => randomBytes(size),
   });

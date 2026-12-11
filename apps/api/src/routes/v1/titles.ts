@@ -36,7 +36,7 @@ import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { audit } from "../../auth/audit.js";
-import { keyHashOf, organisationOfKeyHash } from "../../custody/index.js";
+import { holderKeysOf, organisationOfHolderKey } from "../../titles/parties.js";
 import {
   documents,
   financingRequests,
@@ -67,7 +67,6 @@ export const TITLE_VIEW_STATUSES = [
   "listed",
   "surrender_requested",
   "retired",
-  "invalid_datum",
 ] as const;
 
 const Party = z.looseObject({ name: z.string(), address: z.string().optional() });
@@ -90,6 +89,10 @@ const TitleSummary = z.strictObject({
   surrenderRequest: z
     .strictObject({ id: z.string(), requestedAt: z.iso.datetime(), approvedAt: z.iso.datetime().optional() })
     .optional(),
+  /** With `holder=`: when the key came to hold the title. */
+  acquiredAt: z.iso.datetime().optional(),
+  /** The Surrender built once the carrier approved: the one a holder's own wallet signs. */
+  surrenderTransactionId: z.uuid().optional(),
 });
 
 const TitlePage = z
@@ -154,6 +157,9 @@ const PledgeBody = z.strictObject({
 });
 
 const ListQuery = z.strictObject({
+  holder: KeyHash.optional().describe(
+    "Only the caller's organisation's titles that this key holds: its custody key, or the wallet it linked.",
+  ),
   status: z.enum(["active", "pledged", "listed", "surrender_requested", "retired"]).optional(),
   cursor: z.string().max(64).optional(),
   limit: z.coerce.number().int().min(1).max(PAGE_MAX).default(PAGE_DEFAULT),
@@ -162,6 +168,13 @@ const ListQuery = z.strictObject({
 const IdParams = z.strictObject({ id: TitleId });
 
 type TitleRow = typeof titles.$inferSelect;
+
+/**
+ * A title whose output on Cardano the indexer could not read (`invalid_datum`) is kept out of every
+ * list: nothing can be done with it, and the portals have no word for it. Its one address answers
+ * 422 `title-state`. The operator learns of it from the indexer's alert, not from here.
+ */
+const READABLE = sql`${titles.status} <> 'invalid_datum'`;
 
 export const titleRoutes: FastifyPluginAsyncZod = async (app) => {
   const { db } = app.deps;
@@ -182,7 +195,7 @@ export const titleRoutes: FastifyPluginAsyncZod = async (app) => {
     organisationId: string,
   ): Promise<"carrier" | "holder" | "bank" | undefined> {
     if (title.carrierOrgId === organisationId) return "carrier";
-    if ((await keyHashOf(db, organisationId, "holder")) === title.holderKeyHash) return "holder";
+    if ((await holderKeysOf(db, organisationId)).includes(title.holderKeyHash)) return "holder";
     const [request] = await db
       .select({ id: financingRequests.id })
       .from(financingRequests)
@@ -215,7 +228,7 @@ export const titleRoutes: FastifyPluginAsyncZod = async (app) => {
       );
     const holders = new Map<string, { organisationId: string; name: string }>();
     for (const keyHash of new Set(rows.map((row) => row.holderKeyHash))) {
-      const organisationId = await organisationOfKeyHash(db, keyHash);
+      const organisationId = await organisationOfHolderKey(db, keyHash);
       if (organisationId === undefined) continue;
       const [found] = await db
         .select({ name: organisations.name })
@@ -233,7 +246,10 @@ export const titleRoutes: FastifyPluginAsyncZod = async (app) => {
           ? "retired"
           : row.status === "active" && request !== undefined
             ? "surrender_requested"
-            : row.status;
+            : row.status === "invalid_datum"
+              ? // Never reached: such a title is kept out of every answer (see UNREADABLE below).
+                "issuing"
+              : row.status;
       const holder = holders.get(row.holderKeyHash);
       return {
         id: row.titleId,
@@ -260,6 +276,7 @@ export const titleRoutes: FastifyPluginAsyncZod = async (app) => {
                 requestedAt: request.createdAt.toISOString(),
                 ...(request.approvedAt === null ? {} : { approvedAt: request.approvedAt.toISOString() }),
               },
+              ...(request.transactionId === null ? {} : { surrenderTransactionId: request.transactionId }),
             }),
       };
     });
@@ -388,10 +405,46 @@ export const titleRoutes: FastifyPluginAsyncZod = async (app) => {
       const principal = request.principal;
       if (principal.kind === "public") throw notFound();
       const organisationId = principal.organisationId;
-      const holderKey = await keyHashOf(db, organisationId, "holder");
+      const holderKeys = await holderKeysOf(db, organisationId);
+      const { holder } = request.query;
+      if (holder !== undefined) {
+        // A key that is not this organisation's holds nothing of its titles: the answer is empty.
+        if (!holderKeys.includes(holder)) return { items: [], nextCursor: null };
+        const held = await db
+          .select()
+          .from(titles)
+          .where(and(eq(titles.holderKeyHash, holder), READABLE, sql`${titles.status} <> 'issuing'`))
+          .orderBy(desc(titles.createdAt), desc(titles.titleId))
+          .limit(PAGE_MAX);
+        const acquired =
+          held.length === 0
+            ? []
+            : await db
+                .select({
+                  titleId: titleEvents.titleId,
+                  kind: titleEvents.kind,
+                  blockTime: titleEvents.blockTime,
+                })
+                .from(titleEvents)
+                .where(
+                  and(
+                    inArray(
+                      titleEvents.titleId,
+                      held.map((row) => row.titleId),
+                    ),
+                    inArray(titleEvents.kind, ["sold", "transferred", "enforced"]),
+                  ),
+                )
+                .orderBy(titleEvents.blockHeight, titleEvents.txIndex);
+        const items = (await summaries(held)).map((item) => {
+          const last = acquired.findLast((event) => event.titleId === item.id);
+          return { ...item, acquiredAt: (last?.blockTime ?? new Date(item.issuedAt)).toISOString() };
+        });
+        return { items, nextCursor: null };
+      }
       const mine = or(
         eq(titles.carrierOrgId, organisationId),
-        ...(holderKey === undefined ? [] : [eq(titles.holderKeyHash, holderKey)]),
+        ...(holderKeys.length === 0 ? [] : [inArray(titles.holderKeyHash, holderKeys)]),
         sql`exists (select 1 from ${financingRequests} where ${financingRequests.titleId} = ${titles.titleId} and ${financingRequests.bankOrgId} = ${organisationId})`,
       );
       const { status, cursor, limit } = request.query;
@@ -416,7 +469,7 @@ export const titleRoutes: FastifyPluginAsyncZod = async (app) => {
       const rows = await db
         .select()
         .from(titles)
-        .where(and(mine, byStatus, before === undefined ? undefined : lt(titles.createdAt, before)))
+        .where(and(mine, READABLE, byStatus, before === undefined ? undefined : lt(titles.createdAt, before)))
         .orderBy(desc(titles.createdAt), desc(titles.titleId))
         .limit(limit + 1);
       const page = rows.slice(0, limit);
@@ -452,6 +505,11 @@ export const titleRoutes: FastifyPluginAsyncZod = async (app) => {
           : await partyTo(title, principal.organisationId);
       // No such title, and a title of others: one answer.
       if (title === undefined || party === undefined) throw notFound("No title has this ID.");
+      if (title.status === "invalid_datum")
+        throw new ProblemError("title-state", {
+          detail:
+            "This title's output on Cardano cannot be read as a title. Nothing can be done with it here.",
+        });
       const [summary] = await summaries([title]);
       if (summary === undefined) throw notFound("No title has this ID.");
       const events = await db

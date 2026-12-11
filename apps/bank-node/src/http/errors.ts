@@ -31,6 +31,10 @@ export const PROBLEMS: Record<ProblemSlug, { status: number; title: string }> = 
   "invalid-witness": { status: 422, title: "The witness is not valid for this transaction" },
   // A platform problem type (#43): what its B/L lookup answers. The bank node never raises it.
   "bl-not-found": { status: 404, title: "No title for this bill" },
+  "insufficient-funds": { status: 422, title: "The wallet does not hold enough to pay" },
+  "cancel-listing-first": { status: 409, title: "The title is listed: cancel the listing first" },
+  "not-yet-enforceable": { status: 409, title: "The pledge cannot be enforced yet" },
+  "not-pledged": { status: 409, title: "The title is not pledged" },
   "idempotency-request-in-progress": { status: 409, title: "The first request with this key is running" },
   "rate-limited": { status: 429, title: "Too many requests" },
   "dependency-unavailable": { status: 503, title: "A service the bank node depends on is not available" },

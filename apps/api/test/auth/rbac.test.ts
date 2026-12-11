@@ -35,7 +35,9 @@ const DESIGN_8_3: [Permission, Role[]][] = [
   // Transfer, list, cancel listing, request surrender: exporter (holder), importer (holder)
   ["title:transfer", ["exporter", "importer"]],
   ["listing:create", ["exporter", "importer"]],
-  ["listing:cancel", ["exporter", "importer"]],
+  // §8.3 gives cancelling to the holder and, as "cancel transactions", to the bank node; §5.4 lets
+  // anyone cancel an expired listing. One endpoint serves all three (#43).
+  ["listing:cancel", ["carrier", "exporter", "importer", "bank_node"]],
   ["title:request-surrender", ["exporter", "importer"]],
   // Buy: importer
   ["listing:buy", ["importer"]],
@@ -60,20 +62,27 @@ const DESIGN_8_3: [Permission, Role[]][] = [
   ["title:read", ["carrier", "exporter", "importer", "bank_node"]],
   ["tx:read", ["carrier", "exporter", "importer", "bank_node"]],
   ["tx:witness", ["exporter", "importer", "bank_node"]],
+  // #43. Listings are read by their parties and approved by the lender's node (§8.2); the pickers
+  // and the wallet link are not in §8.3 at all.
+  ["listing:read", ["exporter", "importer", "bank_node"]],
+  ["listing:approve", ["bank_node"]],
+  ["organisation:list", ["carrier", "exporter", "importer"]],
+  ["wallet:link", ["exporter", "importer"]],
+  ["title:surrender", ["carrier", "exporter", "importer"]],
 ];
 
 describe("the permission matrix", () => {
   it("rbac_matrix_matches_design_8_3", () => {
     expect(Object.keys(PERMISSIONS).sort()).toEqual(DESIGN_8_3.map(([permission]) => permission).sort());
     expect(ROLES).toEqual(["carrier", "exporter", "importer", "bank_node", "admin", "public"]);
-    // Every permission against every role: 26 times 6 answers, each stated above.
+    // Every permission against every role: 31 times 6 answers, each stated above.
     let checked = 0;
     for (const [permission, allowed] of DESIGN_8_3)
       for (const role of ROLES) {
         expect(roleMay(role, permission), `${role} ${permission}`).toBe(allowed.includes(role));
         checked += 1;
       }
-    expect(checked).toBe(26 * 6);
+    expect(checked).toBe(31 * 6);
   });
 
   it("gives the public nothing but verifying a title", () => {
@@ -186,6 +195,11 @@ describe("routes", () => {
       "GET /v1/checks/:id check:read",
       "GET /v1/events events:read",
       "GET /v1/financing-requests/:id financing:read",
+      "GET /v1/listings listing:read",
+      "GET /v1/listings/:id listing:read",
+      "GET /v1/listings/:id/release-transaction tx:read",
+      "GET /v1/me/wallet wallet:link",
+      "GET /v1/organisations organisation:list",
       "GET /v1/ping public",
       "GET /v1/titles title:read",
       "GET /v1/titles/:id title:read",
@@ -196,10 +210,22 @@ describe("routes", () => {
       "POST /v1/auth/sign-out public",
       "POST /v1/financing-requests financing:request",
       "POST /v1/financing-requests/:id/decline financing:decline",
+      "POST /v1/listings/:id/approve listing:approve",
+      "POST /v1/listings/:id/buy-transaction listing:buy",
+      "POST /v1/listings/:id/cancel listing:cancel",
+      "POST /v1/listings/:id/confirm-funds listing:create",
+      "POST /v1/listings/:id/release-transaction tx:build-release",
+      "POST /v1/me/wallet wallet:link",
+      "POST /v1/me/wallet/challenge wallet:link",
       "POST /v1/titles title:issue",
       "POST /v1/titles/:id/checks check:run",
       "POST /v1/titles/:id/documents document:upload",
+      "POST /v1/titles/:id/enforce-transactions tx:build-enforce",
+      "POST /v1/titles/:id/listings listing:create",
       "POST /v1/titles/:id/pledge-transactions tx:build-pledge",
+      "POST /v1/titles/:id/release-pledge-transactions tx:build-release",
+      "POST /v1/titles/:id/surrender title:surrender",
+      "POST /v1/titles/:id/surrender-transaction title:request-surrender",
       "POST /v1/titles/:id/transfer title:transfer",
       "POST /v1/transactions/:id/witnesses tx:witness",
     ]);

@@ -1,6 +1,16 @@
 import { createPublicKey, verify } from "node:crypto";
 
-import { buildIssue, buildPledge, buildTransfer, TITLE_LOVELACE, type BuiltTx } from "@clearshade/cardano";
+import {
+  buildCancelListing,
+  buildConfirmRelease,
+  buildIssue,
+  buildList,
+  buildPledge,
+  buildSurrender,
+  buildTransfer,
+  TITLE_LOVELACE,
+  type BuiltTx,
+} from "@clearshade/cardano";
 import type { Pledge, TitleDatum } from "@clearshade/cardano/codecs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -23,6 +33,7 @@ import {
   type ChainReader,
   type Custody,
 } from "../../src/custody/index.js";
+import { INTENT_LIFETIME_MS } from "../../src/custody/intents.js";
 import { decodeTransaction } from "../../src/custody/tx-decoder.js";
 import { EMAIL, seededDatabase, type Seeded } from "../auth/harness.js";
 import { findTestDatabase } from "../db/harness.js";
@@ -393,6 +404,239 @@ describe.skipIf(!found.ok)("custody signs what the real builders build", () => {
           custody.sign({ txCbor: later.unsignedTx, intentId: intent.intentId, keyHash: holderKey }),
         ),
       ).toBe("datum-mismatch");
+    });
+  });
+  describe("the sale and the surrender (#43)", () => {
+    const BANK_C = `bc${"00".repeat(26)}05`;
+    // Three days after the chain fixture's tip.
+    const EXPIRES = BigInt(NOW.getTime() + 3 * 24 * 60 * 60 * 1000);
+    const windows = {
+      list: PLATFORM_WINDOW_MS,
+      cancelListing: PLATFORM_WINDOW_MS,
+      surrender: PLATFORM_WINDOW_MS,
+      confirmRelease: PLATFORM_WINDOW_MS,
+    };
+    const pledgeOf = (): Pledge => ({
+      lender: LENDER,
+      claimCommitment: "c1".repeat(32),
+      reportHash: REPORT_HASH,
+      enforceableAfter: BigInt(Math.ceil((NOW.getTime() + WEEK) / WEEK) * WEEK),
+    });
+    const swap = (lenderAmount: bigint) => ({
+      buyer: NEW_HOLDER,
+      expiresAt: EXPIRES,
+      settlement: { kind: "AtomicSwap" as const, price: 50_000n, lenderAmount },
+    });
+    const bankConfirmed = {
+      buyer: NEW_HOLDER,
+      expiresAt: EXPIRES,
+      settlement: { kind: "BankConfirmed" as const, buyerBank: BANK_C, termsHash: "74".repeat(32) },
+    };
+    const registryWithBank = () => ({ ...registry(), banks: [BANK_C] });
+    const sceneWith = (datum: TitleDatum) => {
+      const built = scene({ registry: registryWithBank(), title: titleUtxo(datum) });
+      return { built, custody: custodyOn(built), ctx: { ...built.ctx, validityWindows: windows } };
+    };
+
+    it("List: an unpledged title for an atomic swap, and a pledged one in either mode, each signed by the holder", async () => {
+      const cases: [TitleDatum, ReturnType<typeof swap> | typeof bankConfirmed][] = [
+        [active(), swap(0n)],
+        [{ ...active(), status: { kind: "Pledged", pledge: pledgeOf() } }, swap(35_000n)],
+        [{ ...active(), status: { kind: "Pledged", pledge: pledgeOf() } }, bankConfirmed],
+        [active(), bankConfirmed],
+      ];
+      for (const [datum, terms] of cases) {
+        const { custody, ctx } = sceneWith(datum);
+        const tx = await buildList(ctx, { titleId: TITLE_ID, terms });
+        const intent = await custody.createIntent({
+          ...exporter(),
+          action: "list",
+          titleId: TITLE_ID,
+          terms,
+        });
+        expectWitness(
+          await custody.sign({ txCbor: tx.unsignedTx, intentId: intent.intentId, keyHash: holderKey }),
+          tx,
+          holderKey,
+        );
+        // The same intent does not cover the builder's List for other terms: one tUSD-D less for the lender, a later expiry.
+        const other =
+          terms.settlement.kind === "AtomicSwap" && terms.settlement.lenderAmount > 0n
+            ? {
+                ...terms,
+                settlement: { ...terms.settlement, lenderAmount: terms.settlement.lenderAmount - 1n },
+              }
+            : { ...terms, expiresAt: terms.expiresAt + 60_000n };
+        const changed = await buildList(ctx, { titleId: TITLE_ID, terms: other });
+        const second = await custody.createIntent({
+          ...exporter(),
+          action: "list",
+          titleId: TITLE_ID,
+          terms,
+        });
+        expect(
+          await refusal(
+            custody.sign({ txCbor: changed.unsignedTx, intentId: second.intentId, keyHash: holderKey }),
+          ),
+        ).toBe("datum-mismatch");
+      }
+    });
+
+    it("CancelListing by the holder: the pledge comes back as it was", async () => {
+      for (const pledge of [null, pledgeOf()]) {
+        const terms = swap(pledge === null ? 0n : 35_000n);
+        const { custody, ctx } = sceneWith({ ...active(), status: { kind: "Listed", pledge, terms } });
+        const tx = await buildCancelListing(ctx, { titleId: TITLE_ID, by: "holder" });
+        const intent = await custody.createIntent({
+          ...exporter(),
+          action: "cancel_listing",
+          titleId: TITLE_ID,
+        });
+        expectWitness(
+          await custody.sign({ txCbor: tx.unsignedTx, intentId: intent.intentId, keyHash: holderKey }),
+          tx,
+          holderKey,
+        );
+      }
+    });
+
+    it("ConfirmRelease: the holder's key signs the builder's release, pledged or not", async () => {
+      const paymentRef = "9a".repeat(32);
+      for (const pledge of [null, pledgeOf()]) {
+        const { custody, ctx } = sceneWith({
+          ...active(),
+          status: { kind: "Listed", pledge, terms: bankConfirmed },
+        });
+        const tx = await buildConfirmRelease(ctx, { titleId: TITLE_ID, paymentRef });
+        const intent = await custody.createIntent({
+          ...exporter(),
+          action: "confirm_release",
+          titleId: TITLE_ID,
+          paymentRef,
+        });
+        expectWitness(
+          await custody.sign({ txCbor: tx.unsignedTx, intentId: intent.intentId, keyHash: holderKey }),
+          tx,
+          holderKey,
+        );
+        // Another payment reference is another transaction: not covered.
+        const other = await buildConfirmRelease(ctx, { titleId: TITLE_ID, paymentRef: "9b".repeat(32) });
+        const second = await custody.createIntent({
+          ...exporter(),
+          action: "confirm_release",
+          titleId: TITLE_ID,
+          paymentRef,
+        });
+        expect(
+          await refusal(
+            custody.sign({ txCbor: other.unsignedTx, intentId: second.intentId, keyHash: holderKey }),
+          ),
+        ).toBe("unexpected-redeemer");
+      }
+    });
+
+    it("an intent lives as long as its action allows, from one table: two hours for a release, never for anything else", async () => {
+      const MINUTE = 60_000;
+      // The whole table, pinned: a change to it is a change to what custody will sign.
+      expect(INTENT_LIFETIME_MS).toEqual({
+        issue: 15 * MINUTE,
+        transfer: 15 * MINUTE,
+        pledge: 10 * MINUTE,
+        list: 15 * MINUTE,
+        cancel_listing: 15 * MINUTE,
+        confirm_release: 120 * MINUTE,
+        request_surrender: 15 * MINUTE,
+        approve_surrender: 15 * MINUTE,
+      });
+      expect(Object.isFrozen(INTENT_LIFETIME_MS)).toBe(true);
+
+      const paymentRef = "9a".repeat(32);
+      const listed = (): TitleDatum => ({
+        ...active(),
+        status: { kind: "Listed", pledge: pledgeOf(), terms: bankConfirmed },
+      });
+      // The builder's own window for a ConfirmRelease is two hours. Custody signs it as it is.
+      const { built, custody } = sceneWith(listed());
+      const release = await buildConfirmRelease(built.ctx, { titleId: TITLE_ID, paymentRef });
+      expect(release.validity.toSlot - TIP).toBe(7200);
+      // A caller cannot ask for more: a lifetime it passes is not read.
+      const request = { ...exporter(), action: "confirm_release" as const, titleId: TITLE_ID, paymentRef };
+      const intent = await custody.createIntent({
+        ...request,
+        lifetimeMs: 24 * 60 * MINUTE,
+      } as typeof request);
+      expect(intent.expiresAt.getTime()).toBe(NOW.getTime() + 120 * MINUTE);
+      expectWitness(
+        await custody.sign({ txCbor: release.unsignedTx, intentId: intent.intentId, keyHash: holderKey }),
+        release,
+        holderKey,
+      );
+
+      // A release that could land a minute after its intent has ended is refused.
+      const longer = await buildConfirmRelease(
+        { ...built.ctx, validityWindows: { confirmRelease: 121 * MINUTE } },
+        { titleId: TITLE_ID, paymentRef },
+      );
+      const second = await custody.createIntent(request);
+      expect(
+        await refusal(
+          custody.sign({ txCbor: longer.unsignedTx, intentId: second.intentId, keyHash: holderKey }),
+        ),
+      ).toBe("validity-too-long");
+
+      // Two hours are for a release only: a transfer that long is still refused.
+      const plain = scene({ registry: registry(), title: titleUtxo(active()) });
+      const transfer = await buildTransfer(
+        { ...plain.ctx, validityWindows: { transfer: 120 * MINUTE } },
+        { titleId: TITLE_ID, newHolder: NEW_HOLDER },
+      );
+      const plainCustody = custodyOn(plain);
+      const moving = await plainCustody.createIntent({
+        ...exporter(),
+        action: "transfer",
+        titleId: TITLE_ID,
+        newHolder: NEW_HOLDER,
+      });
+      expect(moving.expiresAt.getTime()).toBe(NOW.getTime() + 15 * MINUTE);
+      expect(
+        await refusal(
+          plainCustody.sign({ txCbor: transfer.unsignedTx, intentId: moving.intentId, keyHash: holderKey }),
+        ),
+      ).toBe("validity-too-long");
+    });
+
+    it("Surrender: the holder's key and the carrier's key each sign the builder's burn, for their own intent", async () => {
+      const { custody, ctx } = sceneWith(active());
+      const tx = await buildSurrender(ctx, { titleId: TITLE_ID });
+      const holderIntent = await custody.createIntent({
+        ...exporter(),
+        action: "request_surrender",
+        titleId: TITLE_ID,
+      });
+      const carrierIntent = await custody.createIntent({
+        ...carrier(),
+        action: "approve_surrender",
+        titleId: TITLE_ID,
+      });
+      expectWitness(
+        await custody.sign({ txCbor: tx.unsignedTx, intentId: holderIntent.intentId, keyHash: holderKey }),
+        tx,
+        holderKey,
+      );
+      expectWitness(
+        await custody.sign({ txCbor: tx.unsignedTx, intentId: carrierIntent.intentId, keyHash: carrierKey }),
+        tx,
+        carrierKey,
+      );
+      // The carrier's key does not sign for the holder's intent.
+      const again = await custody.createIntent({
+        ...exporter(),
+        action: "request_surrender",
+        titleId: TITLE_ID,
+      });
+      expect(
+        await refusal(custody.sign({ txCbor: tx.unsignedTx, intentId: again.intentId, keyHash: carrierKey })),
+      ).toBe("wrong-key-for-intent");
     });
   });
 });

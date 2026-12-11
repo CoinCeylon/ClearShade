@@ -394,7 +394,11 @@ export function loanRoutes(
     },
   );
 
-  // Early repayment needs the ReleasePledge builder (#38) and the platform endpoint (#43).
+  // Early repayment. The platform builds the ReleasePledge (#43) and the client can ask for it
+  // (`requestReleasePledgeTransaction`); what this route still needs is the node's own half: a
+  // `release_pledge` transaction kind that is checked with `checkReleasePledgeTx`, signed with the
+  // loan's one-time key and followed, and on confirmation the loan set to repaid and its claim
+  // given up through the release guard.
   app.post(
     "/loans/:id/release-pledge",
     { config: approver, schema: { tags: ["Loans"], params: IdParams } },
@@ -405,7 +409,7 @@ export function loanRoutes(
         reply,
         501,
         "Not built yet",
-        "Releasing a pledge on early repayment arrives with the ReleasePledge builder and its platform endpoint.",
+        "Releasing a pledge on early repayment is not started from this console yet.",
       );
     },
   );

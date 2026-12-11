@@ -546,12 +546,18 @@ export function createPlatformClient(options: PlatformClientOptions) {
     },
 
     /**
-     * POST /v1/titles/{id}/release-pledge-transactions: early repayment. The builder (#38) and
-     * the endpoint (#43) are not there yet.
+     * POST /v1/titles/{id}/release-pledge-transactions: early repayment (#43). No body: the
+     * platform builds the ReleasePledge for the pledge this bank's node asked for, and for no other.
      */
-    requestReleasePledgeTransaction(titleId: string): Promise<never> {
-      id.parse(titleId);
-      return Promise.reject(new NotBuiltYet("Releasing a pledge"));
+    async requestReleasePledgeTransaction(titleId: string, idempotencyKey: string, call_: CallOptions = {}) {
+      return PendingTransaction.parse(
+        await call({
+          method: "POST",
+          path: `/v1/titles/${segment(titleId)}/release-pledge-transactions`,
+          idempotencyKey,
+          ...call_,
+        }),
+      );
     },
   };
 }

@@ -1,12 +1,26 @@
-import { buildPledge, buildTransfer, PREPROD_SLOT_CONFIG, slotToPosixMs } from "@clearshade/cardano";
+import {
+  buildCancelListing,
+  buildConfirmRelease,
+  buildEnforce,
+  buildList,
+  buildPledge,
+  buildReleasePledge,
+  buildTransfer,
+  posixMsToSlot,
+  PREPROD_SLOT_CONFIG,
+  slotToPosixMs,
+} from "@clearshade/cardano";
 import { decodeTitleDatum, fromCbor, type Pledge, type TitleDatum } from "@clearshade/cardano/codecs";
 import { beforeAll, describe, expect, it } from "vitest";
+
+import { registryDatum } from "../../../packages/cardano/test/fixtures.js";
 
 import {
   contracts,
   scene,
   SET_UP_LIMIT_MS,
   TITLE_ID,
+  registryUtxo,
   titleUtxo,
   warmUpBuilders,
   type FakeChain,
@@ -16,6 +30,13 @@ import { addressHex } from "../src/chain/address.js";
 import { refKey, type ChainUtxo, type TitleUtxo } from "../src/chain/reader.js";
 import { decodeTx } from "../src/chain/tx-decode.js";
 import { checkPledgeTx, type PledgeExpectation } from "../src/policy/signing-policy.js";
+import {
+  checkCancelListingTx,
+  checkConfirmReleaseTx,
+  checkEnforceTx,
+  checkListTx,
+  checkReleasePledgeTx,
+} from "../src/policy/title-actions.js";
 
 /*
  * The signing policy against a Pledge built by the REAL builder (issue #32, step 1).
@@ -93,7 +114,7 @@ function expectation(built: Scene, txCbor: string, approved: Pledge = pledge): P
     pledge: approved,
     feeSponsorAddress: addressHex(built.ctx.sponsor.address),
     resolved,
-    allowedReferenceInputs: [contracts.title.referenceScript],
+    allowedReferenceInputs: [contracts.title.referenceScript, registryUtxo().input],
   };
 }
 
@@ -183,5 +204,162 @@ describe("the signing policy on a Pledge built by the real builder", () => {
         "validity_too_long",
       ]),
     );
+  });
+});
+
+/*
+ * The bank's other signing policies (policy/title-actions.ts) against the real builders: List,
+ * CancelListing, ReleasePledge, Enforce and ConfirmRelease. The platform builds each of these for
+ * a ten-minute window (ConfirmRelease, which three parties sign in turn, for two hours).
+ */
+describe("the bank's title-action policies on transactions built by the real builders", () => {
+  beforeAll(warmUpBuilders, SET_UP_LIMIT_MS);
+
+  const TEN_MINUTES = 10 * 60_000;
+  const windows = {
+    list: TEN_MINUTES,
+    cancelListing: TEN_MINUTES,
+    enforce: TEN_MINUTES,
+    releasePledge: TEN_MINUTES,
+  };
+  const BANK_C = `bc${"00".repeat(26)}05`;
+  const IMPORTER = `1e${"00".repeat(26)}03`;
+  const EXPIRES = 1_797_120_000_000n;
+  const pledged: TitleDatum = { ...active, status: { kind: "Pledged", pledge } };
+  const swapTerms = {
+    buyer: IMPORTER,
+    expiresAt: EXPIRES,
+    settlement: { kind: "AtomicSwap" as const, price: 50_000n, lenderAmount: 35_000n },
+  };
+  const bankTerms = {
+    buyer: IMPORTER,
+    expiresAt: EXPIRES,
+    settlement: { kind: "BankConfirmed" as const, buyerBank: BANK_C, termsHash: "74".repeat(32) },
+  };
+  /** The facts every policy takes: all from the chain in memory, none from the transaction's own word. */
+  const facts = (built: Scene, txCbor: string) => {
+    const { pledge: _pledge, ...rest } = expectation(built, txCbor);
+    void _pledge;
+    return rest;
+  };
+  const codes = (verdict: ReturnType<typeof checkListTx>) =>
+    verdict.ok ? [] : verdict.reasons.map((reason) => reason.code).sort();
+  const ctxOf = (built: Scene) => ({ ...built.ctx, validityWindows: windows });
+  // The registry of the chain in memory lists Bank C as a bank: a bank-confirmed listing names it.
+  const registry = { ...registryDatum, banks: [BANK_C] };
+
+  it("List: accepts the builder's List of a title pledged to this loan's key, with exactly the approved terms", async () => {
+    for (const terms of [swapTerms, bankTerms]) {
+      const built = scene({ title: titleUtxo(pledged), registry });
+      const tx = await buildList(ctxOf(built), { titleId: TITLE_ID, terms });
+      const verdict = checkListTx(tx.unsignedTx, { ...facts(built, tx.unsignedTx), lender: LENDER, terms });
+      expect(verdict, JSON.stringify(verdict)).toEqual({
+        ok: true,
+        txHash: tx.txHash,
+        ttlSlot: tx.validity.toSlot,
+      });
+      // Other terms than the bank approved: a smaller share for the lender, another buyer.
+      if (terms.settlement.kind === "AtomicSwap") {
+        const other = { ...terms, settlement: { ...terms.settlement, lenderAmount: 34_999n } };
+        expect(
+          codes(checkListTx(tx.unsignedTx, { ...facts(built, tx.unsignedTx), lender: LENDER, terms: other })),
+        ).toEqual(expect.arrayContaining(["datum_bytes_differ", "wrong_redeemer"]));
+      }
+    }
+  });
+
+  it("List: the builders' default 30-minute window is refused; the platform builds for ten", async () => {
+    const built = scene({ title: titleUtxo(pledged), registry });
+    const tx = await buildList(built.ctx, { titleId: TITLE_ID, terms: swapTerms });
+    expect(
+      codes(checkListTx(tx.unsignedTx, { ...facts(built, tx.unsignedTx), lender: LENDER, terms: swapTerms })),
+    ).toEqual(["validity_too_long"]);
+  });
+
+  it("CancelListing by the lender: accepts the builder's transaction, which restores the pledge", async () => {
+    const listed: TitleDatum = { ...active, status: { kind: "Listed", pledge, terms: swapTerms } };
+    const built = scene({ title: titleUtxo(listed), registry });
+    const tx = await buildCancelListing(ctxOf(built), { titleId: TITLE_ID, by: "lender" });
+    const verdict = checkCancelListingTx(tx.unsignedTx, { ...facts(built, tx.unsignedTx), lender: LENDER });
+    expect(verdict, JSON.stringify(verdict)).toEqual({
+      ok: true,
+      txHash: tx.txHash,
+      ttlSlot: tx.validity.toSlot,
+    });
+  });
+
+  it("ReleasePledge: accepts the builder's transaction, signed for by the one-time key alone", async () => {
+    const built = scene({ title: titleUtxo(pledged), registry });
+    const tx = await buildReleasePledge(ctxOf(built), { titleId: TITLE_ID });
+    expect(tx.requiredSigners.map((signer) => signer.role).sort()).toEqual(["feeSponsor", "lender"]);
+    const verdict = checkReleasePledgeTx(tx.unsignedTx, { ...facts(built, tx.unsignedTx), lender: LENDER });
+    expect(verdict, JSON.stringify(verdict)).toEqual({
+      ok: true,
+      txHash: tx.txHash,
+      ttlSlot: tx.validity.toSlot,
+    });
+  });
+
+  it("Enforce: accepts the builder's transaction once the date has come, and the builder builds none before", async () => {
+    const built = scene({ title: titleUtxo(pledged), registry });
+    await expect(buildEnforce(ctxOf(built), { titleId: TITLE_ID, newHolder: LENDER })).rejects.toThrow(
+      /can be enforced from/,
+    );
+    // The chain's tip passes the pledge's date.
+    built.chain.tip = posixMsToSlot(pledge.enforceableAfter, PREPROD_SLOT_CONFIG) + 30;
+    const tx = await buildEnforce(ctxOf(built), { titleId: TITLE_ID, newHolder: `1d${"00".repeat(26)}06` });
+    const verdict = checkEnforceTx(tx.unsignedTx, {
+      ...facts(built, tx.unsignedTx),
+      lender: LENDER,
+      newHolder: `1d${"00".repeat(26)}06`,
+    });
+    expect(verdict, JSON.stringify(verdict)).toEqual({
+      ok: true,
+      txHash: tx.txHash,
+      ttlSlot: tx.validity.toSlot,
+    });
+  });
+
+  it("ConfirmRelease: both banks accept it built for ten minutes, and refuse the builders' two-hour window", async () => {
+    const listed: TitleDatum = { ...active, status: { kind: "Listed", pledge, terms: bankTerms } };
+    const built = scene({ title: titleUtxo(listed), registry });
+    const paymentRef = "9a".repeat(32);
+    const verdicts = (txCbor: string) => ({
+      buyerBank: codes(
+        checkConfirmReleaseTx(txCbor, {
+          ...facts(built, txCbor),
+          signer: { as: "buyer_bank", bankKeyHash: BANK_C, paymentRef },
+          termsHash: "74".repeat(32),
+        }),
+      ),
+      lender: codes(
+        checkConfirmReleaseTx(txCbor, {
+          ...facts(built, txCbor),
+          signer: { as: "lender", lender: LENDER },
+          termsHash: "74".repeat(32),
+        }),
+      ),
+    });
+    const short = await buildConfirmRelease(
+      { ...built.ctx, validityWindows: { confirmRelease: TEN_MINUTES } },
+      { titleId: TITLE_ID, paymentRef },
+    );
+    expect(short.requiredSigners.map((signer) => signer.role).sort()).toEqual([
+      "bank",
+      "feeSponsor",
+      "holder",
+      "lender",
+    ]);
+    expect(verdicts(short.unsignedTx)).toEqual({ buyerBank: [], lender: [] });
+
+    // The builders' own window for a ConfirmRelease is two hours (three parties sign in turn). This
+    // node's policy lets no title transaction stay valid for more than ten minutes, so it refuses
+    // that one: the platform has to build it for ten minutes, or this rule has to change.
+    const long = await buildConfirmRelease(built.ctx, { titleId: TITLE_ID, paymentRef });
+    expect(long.validity.toSlot - built.chain.tip).toBe(7200);
+    expect(verdicts(long.unsignedTx)).toEqual({
+      buyerBank: ["validity_too_long"],
+      lender: ["validity_too_long"],
+    });
   });
 });

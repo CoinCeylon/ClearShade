@@ -27,8 +27,13 @@ export const PERMISSIONS = {
   "financing:decline": ["bank_node"],
   "title:transfer": ["exporter", "importer"],
   "title:request-surrender": ["exporter", "importer"],
+  // The one address of both halves of a surrender (DESIGN §8.2). Which half a caller may do is
+  // still decided by the two permissions above, in the endpoint.
+  "title:surrender": ["carrier", "exporter", "importer"],
   "listing:create": ["exporter", "importer"],
-  "listing:cancel": ["exporter", "importer"],
+  // The holder cancels its listing; the lender's node may; and once a listing has expired anyone
+  // signed in may (DESIGN §5.4 CancelListing). Who it is this time is the endpoint's rule.
+  "listing:cancel": ["carrier", "exporter", "importer", "bank_node"],
   "listing:buy": ["importer"],
   "tx:build-pledge": ["bank_node"],
   "tx:build-enforce": ["bank_node"],
@@ -48,6 +53,14 @@ export const PERMISSIONS = {
   "tx:read": ["carrier", "exporter", "importer", "bank_node"],
   // An outside signer's witness: a bank's node for its one-time key, a holder's or a buyer's own wallet.
   "tx:witness": ["exporter", "importer", "bank_node"],
+  // Listings, to their parties: the seller, the buyer, the lender's node, the buyer's bank's node (#43).
+  "listing:read": ["exporter", "importer", "bank_node"],
+  // The lender's node approves the sale of a title pledged to it, with its share or the terms' hash.
+  "listing:approve": ["bank_node"],
+  // The organisations that can hold a title, for the portals' pickers.
+  "organisation:list": ["carrier", "exporter", "importer"],
+  // Linking an organisation's own wallet by signing with it.
+  "wallet:link": ["exporter", "importer"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -111,7 +124,9 @@ export const KEY_SCOPES = {
     "tx:witness",
     "tx:read",
     "title:read",
-    "financing:decline",
+    "listing:read",
+    "listing:approve",
+    "listing:cancel",
   ],
   carrier: ["title:issue", "title:approve-surrender", "events:read", "title:read", "tx:read"],
 } as const satisfies Record<Extract<Role, "bank_node" | "carrier">, readonly string[]>;

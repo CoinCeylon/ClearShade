@@ -27,7 +27,12 @@ const untouched = new Proxy(
 // Opening the wallet and reading the deployment load Mesh, which takes a few seconds the first time.
 describe("wiring the on-chain actions for the server", { timeout: 60_000 }, () => {
   it("is nothing at all without the fee sponsor's key file or the custody master key", async () => {
-    const base = { CUSTODY_MASTER_KEY_VERSION: 1, KOIOS_API_TOKEN: undefined, DEMO_MODE: false };
+    const base = {
+      CUSTODY_MASTER_KEY_VERSION: 1,
+      KOIOS_API_TOKEN: undefined,
+      DEMO_MODE: false,
+      RELEASE_WINDOW_MINUTES: 120,
+    };
     expect(
       await wireTitleActions(
         { ...base, FEE_SPONSOR_SKEY_FILE: undefined, CUSTODY_MASTER_KEY: TEST_MASTER_KEY },
@@ -62,6 +67,7 @@ describe("wiring the on-chain actions for the server", { timeout: 60_000 }, () =
         CUSTODY_MASTER_KEY_VERSION: 1,
         KOIOS_API_TOKEN: undefined,
         DEMO_MODE: false,
+        RELEASE_WINDOW_MINUTES: 120,
       },
       untouched,
     );
@@ -83,6 +89,7 @@ describe("wiring the on-chain actions for the server", { timeout: 60_000 }, () =
         CUSTODY_MASTER_KEY_VERSION: 1,
         KOIOS_API_TOKEN: undefined,
         DEMO_MODE: false,
+        RELEASE_WINDOW_MINUTES: 120,
       },
       untouched,
     ).catch((thrown: unknown) => thrown as Error);

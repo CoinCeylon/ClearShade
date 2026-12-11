@@ -56,6 +56,10 @@ import type { Db, DbTransaction } from "../db/client.js";
 import { aiChecks, financingRequests, organisations, titles, transactions } from "../db/schema.js";
 import { ProblemError } from "../errors.js";
 import { pickOutputs, SponsorError, type FeeSponsor } from "../sponsor/sponsor.js";
+import { createLenderActions } from "./lender-actions.js";
+import { createReleaseActions } from "./release-actions.js";
+import { createSaleActions } from "./sale-actions.js";
+import { createSurrenderActions } from "./surrender-actions.js";
 import {
   createTransaction,
   finalise,
@@ -69,6 +73,23 @@ import {
 
 /** How long a transaction the platform builds stays valid: ten minutes, inside custody's 15-minute intent. */
 export const PLATFORM_WINDOW_MS = 10 * 60_000;
+
+/**
+ * The window of every purpose the platform builds for. ConfirmRelease too: the builders would give
+ * it two hours, but a bank's node signs nothing that stays valid for more than ten minutes, so a
+ * release that outlives that is rebuilt rather than kept open.
+ */
+export const PLATFORM_WINDOWS = {
+  issue: PLATFORM_WINDOW_MS,
+  transfer: PLATFORM_WINDOW_MS,
+  list: PLATFORM_WINDOW_MS,
+  buy: PLATFORM_WINDOW_MS,
+  cancelListing: PLATFORM_WINDOW_MS,
+  enforce: PLATFORM_WINDOW_MS,
+  releasePledge: PLATFORM_WINDOW_MS,
+  confirmRelease: PLATFORM_WINDOW_MS,
+  surrender: PLATFORM_WINDOW_MS,
+} as const;
 const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 const WEEK_MS = 7 * DAY_MS;
@@ -84,6 +105,11 @@ export type TitleActionDeps = {
   sponsor: FeeSponsor;
   custody: Custody;
   demoMode: boolean;
+  /**
+   * How long a ConfirmRelease stays valid: the builder's two hours unless set shorter. Custody
+   * refuses one that outlives its two-hour intent, whatever is set here.
+   */
+  releaseWindowMs?: number;
   now: () => Date;
   random: (size: number) => Uint8Array;
 };
@@ -129,7 +155,7 @@ const problem = (slug: ConstructorParameters<typeof ProblemError>[0], detail: st
  * What a builder or custody refused, as the problem the caller is told. The words are the
  * builder's own, which speak of the title's state and never of a bill, a salt or a bank.
  */
-function refusal(error: unknown): unknown {
+export function refusal(error: unknown): unknown {
   if (error instanceof InvalidStateError) {
     if (error.code === "not-in-registry")
       return problem("carrier-not-in-registry", "The carrier's key is not a carrier in the registry.");
@@ -233,7 +259,7 @@ export function createTitleActions(deps: TitleActionDeps) {
               utxos: [reservation.fee],
               collateral: reservation.collateral,
             },
-            validityWindows: { issue: PLATFORM_WINDOW_MS, transfer: PLATFORM_WINDOW_MS },
+            validityWindows: PLATFORM_WINDOWS,
             demoMode: deps.demoMode,
           };
           const { built, signers, createdByOrg, result } = await work(context, tx);
@@ -261,7 +287,17 @@ export function createTitleActions(deps: TitleActionDeps) {
     return (await custody.generateKey({ organisationId, purpose: "holder" })).keyHash;
   }
 
+  const saleDeps = { ...deps, transactions: transactionDeps, exclusive, reserveAndBuild, holderKeyOf };
+  const sale = createSaleActions(saleDeps);
+  const lender = createLenderActions(saleDeps);
+  const release = createReleaseActions(saleDeps);
+  const surrender = createSurrenderActions(saleDeps);
+
   return {
+    ...sale,
+    ...lender,
+    ...release,
+    ...surrender,
     transactions: transactionDeps,
 
     /** When a slot begins, as a date; undefined for a slot the network's clock cannot place. */

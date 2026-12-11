@@ -8,7 +8,6 @@ import { z } from "zod";
 import {
   createPlatformClient,
   NEVER_SENT,
-  NotBuiltYet,
   PlatformProblem,
   PlatformUnavailable,
   platformHeaders,
@@ -441,9 +440,15 @@ describe("the endpoints of DESIGN §8.2", () => {
     expect(seen[0]?.url).toBe("/v1/transactions/tx-1");
   });
 
-  it("release-pledge is still a stub: its builder (#38) and endpoint (#43) are not there", async () => {
-    await expect(client().requestReleasePledgeTransaction("title-1")).rejects.toBeInstanceOf(NotBuiltYet);
-    expect(seen).toHaveLength(0);
+  it("asks for the ReleasePledge of a title with no body, under an idempotency key", async () => {
+    queue = [{ status: 201, body: PENDING }];
+    const pending = await client().requestReleasePledgeTransaction("title-1", "release-pledge:loan-1");
+    expect(pending.id).toBe(PENDING.id);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ method: "POST", url: "/v1/titles/title-1/release-pledge-transactions" });
+    expect(seen[0]?.headers["idempotency-key"]).toBe("release-pledge:loan-1");
+    // Nothing is sent about the loan: the platform knows the pledge by the title.
+    expect(seen[0]?.body ?? "").toBe("");
   });
 });
 

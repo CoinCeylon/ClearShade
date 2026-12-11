@@ -71,15 +71,12 @@ export async function declineRequest(
 }
 
 /**
- * PLUG IN HERE (#32): the pledge made for a request is on the chain.
+ * The pledge made for a request is on the chain.
  *
- * Nothing calls this yet. A pledge on the chain names a one-time key and the report's hash, not the
- * bank and not the request, so the indexer of #33 cannot tell on its own which request a pledge
- * belongs to: two banks asked with the same check would look alike. The link is the transaction
- * row of #32: the pledge transaction is built for one financing request (custody signs it only
- * against an open request of the bank that asks). When that transaction is confirmed, whoever
- * records the confirmation (the worker's confirmation tracker, or the indexer once it can read
- * the transaction's row) calls this with the request the transaction was built for.
+ * A pledge on the chain names a one-time key and the report's hash, not the bank and not the
+ * request, so the indexer cannot tell on its own which request a pledge belongs to. The link is
+ * the custody intent consumed for that transaction's body hash. The worker's confirmation tracker
+ * calls this when that Pledge is confirmed.
  *
  * Returns true if the request was open or accepted and is now pledged.
  */

@@ -345,24 +345,44 @@ export function GET(request: NextRequest): NextResponse {
 const MAX_BL_PDF_BYTES = 10 * 1024 * 1024;
 const PDF_MAGIC = "%PDF-";
 
-/** `POST /v1/titles/{id}/documents`: multipart, `type` and `document` (the PDF). */
+/**
+ * `POST /v1/titles/{id}/documents`. The API sends the PDF as the body, with `type` and `filename`
+ * on the query. A multipart body (`type` and `document`) is still accepted.
+ */
 async function upload(request: NextRequest, user: StandInUser, titleId: string): Promise<NextResponse> {
   const key = request.headers.get("idempotency-key");
   if (!key) return problem(400, "idempotency-key-required", "Idempotency-Key is required", request);
 
-  const form = await request.formData().catch(() => undefined);
-  const type = form?.get("type");
-  const document = form?.get("document");
-  if (!isDocumentType(type) || !(document instanceof File))
-    return problem(400, "validation-error", "Expected the parts type and document", request);
-  if (document.size > MAX_BL_PDF_BYTES)
-    return problem(413, "payload-too-large", "The PDF is larger than 10 MB", request);
-  const bytes = Buffer.from(await document.arrayBuffer());
+  const contentType = request.headers.get("content-type") ?? "";
+  let type: string | null;
+  let name: string;
+  let bytes: Buffer;
+  if (contentType.includes("multipart/form-data")) {
+    const form = await request.formData().catch(() => undefined);
+    const part = form?.get("type");
+    const document = form?.get("document");
+    if (!isDocumentType(part) || !(document instanceof File))
+      return problem(400, "validation-error", "Expected the parts type and document", request);
+    type = part;
+    name = document.name;
+    if (document.size > MAX_BL_PDF_BYTES)
+      return problem(413, "payload-too-large", "The PDF is larger than 10 MB", request);
+    bytes = Buffer.from(await document.arrayBuffer());
+  } else {
+    type = request.nextUrl.searchParams.get("type");
+    const filename = request.nextUrl.searchParams.get("filename");
+    if (!isDocumentType(type)) return problem(400, "validation-error", "Expected type on the query", request);
+    name = filename && filename.trim() !== "" ? filename : `${type}.pdf`;
+    bytes = Buffer.from(await request.arrayBuffer());
+    if (bytes.length > MAX_BL_PDF_BYTES)
+      return problem(413, "payload-too-large", "The PDF is larger than 10 MB", request);
+  }
+  if (!isDocumentType(type)) return problem(400, "validation-error", "Expected type on the query", request);
   if (!bytes.subarray(0, 1024).includes(PDF_MAGIC))
     return problem(415, "unsupported-media-type", "The document is not a PDF", request);
 
   const outcome = once(user.organisation.id, key, () =>
-    uploadDocument(viewerOf(user), titleId, type, { name: document.name, bytes }),
+    uploadDocument(viewerOf(user), titleId, type, { name, bytes }),
   );
   if (outcome.ok) return NextResponse.json(outcome.answer, { status: 201 });
   return outcome.reason === "not-found"

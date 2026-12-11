@@ -407,9 +407,9 @@ and nobody else does (issue #43, items 1 to 4; DESIGN §7.1).
 - **Declining.** The bank posts `{ reasonCode }`: `already_financed`, `verification_failed` or
   `declined`. The platform is never told why in words, and not whether the reason was the bank's
   credit decision. The exporter gets `financing_request.declined` with the request's ID and the code.
-- **Pledged.** A request becomes `pledged` when the pledge made for it is on the chain. The pledge
-  on the chain names a one-time key, not the bank, so the link is the transaction row of #32:
-  `markRequestPledged` in `src/financing/status.ts` is the marked place, and nothing calls it yet.
+- **Pledged.** A request becomes `pledged` when the Pledge built for it is confirmed. The chain
+  names a one-time key, not the request, so the link is the custody intent consumed for that
+  transaction. `markRequestPledged` in `src/financing/status.ts` runs from the confirmation tracker.
 - **The lookup** is for bank keys with the scope `bl:lookup`. The carrier code is upper-cased and
   the bill number normalised as it was at issue (`normaliseBlNumber`), so "cs-dol 000123" finds
   "CS-DOL-000123". Exact match only. It answers `{ matches: [{ titleId }] }` and nothing else of a
@@ -418,9 +418,10 @@ and nobody else does (issue #43, items 1 to 4; DESIGN §7.1).
   the normalised bill number and the number of matches; the bill number is in the query string,
   which no log line holds.
 
-Not built here: listing the exporter's requests, and the list of banks to choose from (the web
-app's screens ask for both; they are #45's), and the rest of #43 (listings, cancel, enforce,
-release, buy), which builds transactions and waits for #32.
+`GET /v1/financing-requests` lists the caller's requests, newest first. The exporter's answer
+names the bank and the bill number. A bank's answer does not: the bill number stays on
+`GET /v1/financing-requests/{id}`, which is audited. The list of banks for the picker
+(`GET /v1/banks`) is not on this API yet.
 
 ## Logs
 

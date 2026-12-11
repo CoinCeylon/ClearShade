@@ -208,24 +208,23 @@ Everything runs on test networks. The deposit token (tUSD-D) is a test token wit
 
 ## Project status
 
-| Part | Status |
-| --- | --- |
-As of 10 December 2026. "Done" means it is on the main branch and its tests pass in CI.
+As of 11 December 2026. "Done" means it is on the main branch and its tests pass in CI.
 
 | Part | Status |
 | --- | --- |
 | Design and architecture | Done ([design](docs/DESIGN.md), [build plan](docs/BUILD-PLAN.md)) |
-| Cardano contracts | **Partly done.** The member registry and the test deposit token are written, tested and [deployed on Preprod](#demo-on-the-test-networks). The title contract, which holds the pledge lock and the settlement, is not written yet |
-| Midnight financing registry | Planned |
-| Web app | **Partly done.** Sign-in and the public verify page are done. The screens for each role and the bank console are written and in review; they run against a stand-in for the API |
-| API, worker and bank nodes | Planned |
-| AI document check | Planned |
-| Final run on the test networks | Planned. The [demo transactions](#demo-on-the-test-networks) are filled in after it |
-| Demo video | Planned |
+| Cardano contracts | Done. Registry, title and tUSD-D are tested and [deployed on Preprod](#demo-on-the-test-networks). The validators are frozen |
+| Midnight financing registry | Done. Deployed on Preview with the three banks; register, refusal and release were smoked. Renewal on Preview was not part of that smoke |
+| Web app and bank console | Done against the platform API and each bank node. With no API URL set, the web app still answers itself so the screens can be shown offline |
+| API, worker and bank nodes | Done. The worker confirms a Pledge by marking the financing request it was built for |
+| AI document check | Done. Rules decide; hidden text is reported beside the signed report |
+| Security review | Done ([review](docs/SECURITY-REVIEW.md)) |
+| Final run on the test networks | Not run as one demo. The [demo transactions](#demo-on-the-test-networks) stay empty until that run |
+| Demo video | Not recorded |
 
 ## Try it
 
-- **Run it.** The [setup guide](docs/SETUP.md) lists the tools, the first run and the Preprod deployment. It is a first draft and does not cover the whole demo yet.
+- **Run it.** `pnpm setup` checks Node, installs, starts Docker and migrates the database. The [setup guide](docs/SETUP.md) covers the test-network wallets and the first deployment. Filling passwords, the faucet and Lace are still done by hand.
 - **Check a title.** The verify page, `/verify` in the web app, reads a title from Cardano without a login. A demo title ID will be given here after the final run; no title exists yet.
 - **Demo video.** The link will be added here at submission.
 

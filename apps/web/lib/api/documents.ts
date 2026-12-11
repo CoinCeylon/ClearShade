@@ -6,8 +6,8 @@ import { api } from "./client";
  * The four trade documents an exporter uploads for a title (DESIGN §10.1): commercial invoice,
  * packing list, bill of lading and the letter-of-credit terms.
  *
- * TODO(#41): the upload is #41's `POST /v1/titles/{id}/documents`. The list is not in DESIGN §8.2;
- * its shape is the one proposed on issue #45. Confirm both against the OpenAPI when #41 lands.
+ * The upload is the file itself, `Content-Type: application/pdf`, with `type` and `filename` on
+ * the query (POST /v1/titles/{id}/documents). The list is the latest of each type.
  */
 
 export const DOCUMENT_TYPES = ["invoice", "packing_list", "bill_of_lading", "lc_terms"] as const;
@@ -41,8 +41,8 @@ export const UploadedSchema = z.object({ documentId: z.string(), sha256 });
 export type Uploaded = z.infer<typeof UploadedSchema>;
 
 /**
- * Uploads one document. The body is multipart: `type` and `document`. A new upload of a type
- * replaces the one before it. The answer carries the SHA-256 of the file the platform stored.
+ * Uploads one document. The body is the PDF itself. A new upload of a type replaces the one
+ * before it. The answer carries the SHA-256 of the file the platform stored.
  */
 export async function uploadDocument(
   titleId: string,
@@ -50,13 +50,12 @@ export async function uploadDocument(
   file: File,
   idempotencyKey: string,
 ): Promise<Uploaded> {
-  const body = new FormData();
-  body.set("type", type);
-  body.set("document", file, file.name);
+  const query = new URLSearchParams({ type, filename: file.name });
   return UploadedSchema.parse(
-    await api<unknown>(`/v1/titles/${encodeURIComponent(titleId)}/documents`, {
+    await api<unknown>(`/v1/titles/${encodeURIComponent(titleId)}/documents?${query.toString()}`, {
       method: "POST",
-      body,
+      body: file,
+      headers: { "content-type": "application/pdf" },
       idempotencyKey,
     }),
   );

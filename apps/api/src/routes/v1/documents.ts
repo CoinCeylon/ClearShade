@@ -1,6 +1,7 @@
 /*
  * Uploading trade documents for an AI check (#41, DESIGN §8.2, §10).
  *
+ *   GET  /v1/titles/{id}/documents                 the latest document of each type, for the holder
  *   POST /v1/titles/{id}/documents?type=invoice    the PDF itself as the body (application/pdf)
  *
  * Only the exporter whose organisation holds the title may upload. The file must be a PDF by its
@@ -24,6 +25,7 @@ import {
   TitleId,
 } from "@clearshade/shared";
 import type { FastifyPluginCallbackZod } from "fastify-type-provider-zod";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { audit } from "../../auth/audit.js";
@@ -61,6 +63,23 @@ const UploadQuery = z.strictObject({
     .describe("The file's name, to show to people. Left out, the type's name is used."),
 });
 
+const DOCUMENT_ORDER = DocumentType.options;
+
+const ListedDocument = z
+  .strictObject({
+    id: z.uuid(),
+    type: DocumentType,
+    fileName: z.string(),
+    sizeBytes: z.number().int().positive(),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    uploadedAt: z.iso.datetime(),
+  })
+  .describe("The latest upload of one type. The file itself stays encrypted and is not returned.");
+
+const DocumentList = z
+  .strictObject({ items: z.array(ListedDocument) })
+  .describe("The latest document of each type this exporter uploaded for the title, in type order.");
+
 const Uploaded = z
   .strictObject({
     documentId: z.uuid(),
@@ -77,6 +96,64 @@ const notPdf = () =>
 export const documentRoutes: FastifyPluginCallbackZod = (app, _options, done) => {
   const { db } = app.deps;
   const uploads = createLimiter(app, "upload", LIMITS.uploadsPerCaller);
+
+  app.get(
+    "/titles/:id/documents",
+    {
+      config: { permission: "document:read" },
+      schema: {
+        tags: ["Checks"],
+        summary: "The latest document of each type uploaded for a title. The holder only.",
+        description:
+          "One row per type, the newest upload of that type. A title this organisation does not hold does not exist. The file stays encrypted: this returns its name, size and hash.",
+        security: [{ session: [] }],
+        params: z.strictObject({ id: TitleId }),
+        response: { 200: DocumentList, ...problemResponses(400, 401, 403, 404) },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.principal;
+      if (principal.kind !== "user") throw notFound("No title has this ID.");
+      const titleId = request.params.id;
+      const title = await titleHeldBy(db, titleId, principal.organisationId);
+      if (title === undefined) {
+        await audit(request, "access.denied", { type: "title", id: titleId }, "denied", {
+          permission: "document:read",
+          reason: "not-holder",
+        });
+        throw notFound("No title has this ID.");
+      }
+      const uploaded = await db
+        .select({
+          id: documents.id,
+          type: documents.type,
+          filename: documents.filename,
+          sizeBytes: documents.sizeBytes,
+          sha256: documents.sha256,
+          createdAt: documents.createdAt,
+        })
+        .from(documents)
+        .where(and(eq(documents.titleId, titleId), eq(documents.organisationId, principal.organisationId)))
+        .orderBy(desc(documents.createdAt), desc(documents.id));
+      const items = DOCUMENT_ORDER.flatMap((type) => {
+        const row = uploaded.find((document) => document.type === type);
+        return row === undefined
+          ? []
+          : [
+              {
+                id: row.id,
+                type,
+                fileName: row.filename,
+                sizeBytes: row.sizeBytes,
+                sha256: row.sha256,
+                uploadedAt: row.createdAt.toISOString(),
+              },
+            ];
+      });
+      void reply.header("cache-control", "no-store");
+      return { items };
+    },
+  );
 
   // The body of an upload is the file: kept as the bytes that came, never parsed here.
   app.addContentTypeParser(PDF_CONTENT_TYPE, { parseAs: "buffer" }, (_request, body, next) => {

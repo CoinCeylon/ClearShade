@@ -58,6 +58,10 @@ The TypeScript apps run on Windows. The Midnight contract (Compact) runs only on
 
 ## 2. First run
 
+`pnpm setup` checks that Node is 22.12 or later, installs dependencies, starts Docker Compose, and migrates and seeds the platform database. The first time, if `.env` does not exist, it copies `.env.example` and stops: the passwords in that file have to be filled in by hand (`openssl rand -base64 24`), and then `pnpm setup` is run again. It does not request faucet funds and it does not open a wallet.
+
+The same steps by hand:
+
 ```bash
 cp .env.example .env
 ```

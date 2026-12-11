@@ -36,6 +36,7 @@ export const API_TAGS = [
     description: "Financing requests to one chosen member bank, and the member banks' B/L lookup.",
   },
   { name: "Listings", description: "Offering a title for sale, the lender's approval, and buying it." },
+  { name: "Admin", description: "The consortium admin: members, health and the audit log." },
 ];
 
 /** The two ways to prove who is calling. A route names the ones it accepts in `security`. */

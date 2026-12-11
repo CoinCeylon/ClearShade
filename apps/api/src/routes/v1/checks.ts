@@ -2,6 +2,7 @@
  * The AI document check, as the API sees it (#41, #42, #60; DESIGN §8.2, §10).
  *
  *   POST /v1/titles/{id}/checks   starts a check on the latest document of each type; 202
+ *   GET  /v1/checks               the caller's checks, newest first, without the report
  *   GET  /v1/checks/{id}          the check: status, and once it is done the signed report
  *   GET  /v1/checker-key          the checker's public key, for display
  *
@@ -32,8 +33,21 @@ import { audit } from "../../auth/audit.js";
 import { titleHeldBy } from "../../checks/holder.js";
 import { financingRequestsFromDatabase } from "../../checks/ports.js";
 import { databaseErrorCode } from "../../db/cli.js";
-import { aiCheckDocuments, aiChecks, documents } from "../../db/schema.js";
-import { dependencyUnavailable, notFound, ProblemError, problemResponses } from "../../errors.js";
+import {
+  AI_CHECK_STATUSES,
+  aiCheckDocuments,
+  aiChecks,
+  documents,
+  financingRequests as financingRequestRows,
+  titles,
+} from "../../db/schema.js";
+import {
+  dependencyUnavailable,
+  notFound,
+  ProblemError,
+  problemResponses,
+  unauthenticated,
+} from "../../errors.js";
 
 const DOCUMENT_TYPES = DocumentType.options;
 
@@ -43,6 +57,31 @@ const DOCUMENT_NAMES: Record<DocumentType, string> = {
   bill_of_lading: "bill of lading",
   lc_terms: "letter-of-credit terms",
 };
+
+const CHECK_LIST_LIMIT = 100;
+const OUTCOMES = ["pass", "fail", "needs_review"] as const;
+
+const CheckSummary = z
+  .strictObject({
+    id: z.uuid(),
+    titleId: TitleId,
+    blNumber: z
+      .string()
+      .optional()
+      .describe("For the exporter that ran the check. A bank's list does not carry it."),
+    status: z.enum(AI_CHECK_STATUSES),
+    outcome: z.enum(OUTCOMES).optional(),
+    createdAt: z.iso.datetime(),
+  })
+  .describe("A check without its report. The report is on GET /v1/checks/{id}.");
+
+const CheckList = z
+  .strictObject({ items: z.array(CheckSummary) })
+  .describe("The caller's checks, newest first, at most 100.");
+
+const CheckListQuery = z.strictObject({
+  titleId: TitleId.optional().describe("Only checks of this title."),
+});
 
 const Started = z
   .strictObject({ checkId: z.uuid() })
@@ -147,6 +186,86 @@ export const checkRoutes: FastifyPluginCallbackZod = (app, _options, done) => {
       await audit(request, "check.start", { type: "ai_check", id: checkId }, "success", { titleId });
       void reply.code(202).header("cache-control", "no-store");
       return { checkId };
+    },
+  );
+
+  app.get(
+    "/checks",
+    {
+      config: { permission: "check:read" },
+      schema: {
+        tags: ["Checks"],
+        summary: "The caller's checks, newest first, without the report.",
+        description:
+          "An exporter sees the checks its organisation ran, with the bill number. A bank sees the checks a financing request to it names, and not the bill number: that stays on the request itself. Nobody else's checks are in the list.",
+        security: [{ session: [] }, { apiKey: [] }],
+        querystring: CheckListQuery,
+        response: { 200: CheckList, ...problemResponses(400, 401, 403) },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.principal;
+      if (principal.kind === "public") throw unauthenticated();
+      const tellBill = principal.kind === "user";
+      const { titleId } = request.query;
+      const rows =
+        principal.kind === "api_key"
+          ? await db
+              .select({
+                id: aiChecks.id,
+                titleId: aiChecks.titleId,
+                status: aiChecks.status,
+                outcome: aiChecks.outcome,
+                createdAt: aiChecks.createdAt,
+              })
+              .from(aiChecks)
+              .innerJoin(financingRequestRows, eq(financingRequestRows.checkId, aiChecks.id))
+              .where(
+                and(
+                  eq(financingRequestRows.bankOrgId, principal.organisationId),
+                  titleId === undefined ? undefined : eq(aiChecks.titleId, titleId),
+                ),
+              )
+              .orderBy(desc(aiChecks.createdAt), desc(aiChecks.id))
+              .limit(CHECK_LIST_LIMIT)
+          : await db
+              .select({
+                id: aiChecks.id,
+                titleId: aiChecks.titleId,
+                status: aiChecks.status,
+                outcome: aiChecks.outcome,
+                createdAt: aiChecks.createdAt,
+                blNumber: titles.blNumber,
+              })
+              .from(aiChecks)
+              .innerJoin(titles, eq(titles.titleId, aiChecks.titleId))
+              .where(
+                and(
+                  eq(aiChecks.organisationId, principal.organisationId),
+                  titleId === undefined ? undefined : eq(aiChecks.titleId, titleId),
+                ),
+              )
+              .orderBy(desc(aiChecks.createdAt), desc(aiChecks.id))
+              .limit(CHECK_LIST_LIMIT);
+      const seen = new Set<string>();
+      const items = [];
+      for (const row of rows) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        const status = z.enum(AI_CHECK_STATUSES).parse(row.status);
+        const outcome = row.outcome === null ? undefined : z.enum(OUTCOMES).parse(row.outcome);
+        const bill = "blNumber" in row && typeof row.blNumber === "string" ? row.blNumber : undefined;
+        items.push({
+          id: row.id,
+          titleId: row.titleId,
+          ...(tellBill && bill !== undefined ? { blNumber: bill } : {}),
+          status,
+          ...(outcome === undefined ? {} : { outcome }),
+          createdAt: row.createdAt.toISOString(),
+        });
+      }
+      void reply.header("cache-control", "no-store");
+      return { items };
     },
   );
 

@@ -2,6 +2,7 @@
  * Financing requests (issue #43, items 1 to 3; DESIGN §7.1, §8.2).
  *
  *   POST /v1/financing-requests               the exporter asks one member bank for finance
+ *   GET  /v1/financing-requests               the exporter's own requests, or the bank's
  *   GET  /v1/financing-requests/{id}          the exporter that asked, and the bank that was asked
  *   POST /v1/financing-requests/{id}/decline  the bank that was asked declines, with a code
  *
@@ -28,14 +29,14 @@ import {
   TitleId,
 } from "@clearshade/shared";
 import type { FastifyPluginCallbackZod } from "fastify-type-provider-zod";
-import { and, eq, gt, inArray, isNull, or } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 
 import { audit } from "../../auth/audit.js";
 import { titleHeldBy } from "../../checks/holder.js";
 import type { Db, DbTransaction } from "../../db/client.js";
 import { aiChecks, apiKeys, documents, financingRequests, organisations, titles } from "../../db/schema.js";
-import { conflict, notFound, problemResponses, validationError } from "../../errors.js";
+import { conflict, notFound, problemResponses, unauthenticated, validationError } from "../../errors.js";
 import { appendEvent, FINANCING_REQUEST_RECEIVED } from "../../events/append.js";
 import { declineRequest } from "../../financing/status.js";
 
@@ -80,6 +81,31 @@ const View = z
   .describe(
     "A financing request, as its exporter or the bank it is addressed to may see it. Anyone else gets 404.",
   );
+
+const LIST_LIMIT = 100;
+
+const ListedRequest = z
+  .strictObject({
+    id: z.uuid(),
+    instrument: z.enum(FINANCING_INSTRUMENTS),
+    status: z.enum(STATUSES),
+    reasonCode: FinancingDeclineReason.optional().describe("Present only when the request was declined."),
+    titleId: TitleId.optional().describe("Present for a request against a title. Absent for an invoice."),
+    blNumber: z
+      .string()
+      .optional()
+      .describe("For the exporter. A bank's list does not carry it: the bank reads it from the request."),
+    bank: z
+      .strictObject({ id: z.uuid(), name: z.string() })
+      .optional()
+      .describe("The bank that was asked. Present for the exporter, and for nobody else."),
+    createdAt: z.iso.datetime(),
+  })
+  .describe("One financing request, without the salt, the report or any amount.");
+
+const RequestList = z
+  .strictObject({ items: z.array(ListedRequest) })
+  .describe("The caller's financing requests, newest first, at most 100. No salt and no amount.");
 
 const Declined = z
   .strictObject({ id: z.uuid(), status: z.literal("declined"), reasonCode: FinancingDeclineReason })
@@ -327,6 +353,67 @@ export const financingRequestRoutes: FastifyPluginCallbackZod = (app, _options, 
       });
       void reply.code(201).header("cache-control", "no-store");
       return { id, status: "open" as const };
+    },
+  );
+
+  app.get(
+    "/financing-requests",
+    {
+      config: { permission: "financing:read" },
+      schema: {
+        tags: ["Financing"],
+        summary: "The caller's financing requests, newest first.",
+        description:
+          "An exporter sees the requests it made, each with the bank's name and the bill number. A bank sees the requests addressed to it, and not the bill number: that is on GET /v1/financing-requests/{id}, which is audited. No salt, no report and no amount.",
+        security: [{ session: [] }, { apiKey: [] }],
+        response: { 200: RequestList, ...problemResponses(401, 403) },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.principal;
+      if (principal.kind === "public") throw unauthenticated();
+      const asBank = principal.kind === "api_key";
+      const rows = await db
+        .select({
+          id: financingRequests.id,
+          instrument: financingRequests.instrument,
+          status: financingRequests.status,
+          declineReason: financingRequests.declineReason,
+          titleId: financingRequests.titleId,
+          invoiceBlNumber: financingRequests.blNumber,
+          bankOrgId: financingRequests.bankOrgId,
+          createdAt: financingRequests.createdAt,
+          titleBlNumber: titles.blNumber,
+          bankName: organisations.name,
+        })
+        .from(financingRequests)
+        .innerJoin(organisations, eq(organisations.id, financingRequests.bankOrgId))
+        .leftJoin(titles, eq(titles.titleId, financingRequests.titleId))
+        .where(
+          asBank
+            ? eq(financingRequests.bankOrgId, principal.organisationId)
+            : eq(financingRequests.exporterOrgId, principal.organisationId),
+        )
+        .orderBy(desc(financingRequests.createdAt), desc(financingRequests.id))
+        .limit(LIST_LIMIT);
+      void reply.header("cache-control", "no-store");
+      return {
+        items: rows.map((row) => {
+          const reason = FinancingDeclineReason.nullable().parse(row.declineReason);
+          const bill = row.titleBlNumber ?? row.invoiceBlNumber;
+          return {
+            id: row.id,
+            instrument: row.instrument === "invoice" ? ("invoice" as const) : ("title" as const),
+            status: z.enum(STATUSES).parse(row.status),
+            ...(reason === null ? {} : { reasonCode: reason }),
+            ...(row.titleId === null ? {} : { titleId: row.titleId }),
+            // The bill number is the exporter's own. A bank reads it from the one request, which is audited.
+            ...(asBank || bill === null ? {} : { blNumber: bill }),
+            ...(asBank ? {} : { bank: { id: row.bankOrgId, name: row.bankName } }),
+            createdAt: row.createdAt.toISOString(),
+          };
+        }),
+      };
     },
   );
 

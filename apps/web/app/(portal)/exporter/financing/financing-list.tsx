@@ -58,7 +58,11 @@ export function FinancingList() {
             {requests.data.map((request) => (
               <tr key={request.id}>
                 <Td>
-                  <BillLink titleId={request.titleId} blNumber={request.blNumber} />
+                  {request.titleId ? (
+                    <BillLink titleId={request.titleId} blNumber={request.blNumber} />
+                  ) : (
+                    <span className="type-figures">{request.blNumber}</span>
+                  )}
                 </Td>
                 <Td className="font-sans">{bankLabel(request.bank)}</Td>
                 <Td className="font-sans">{INSTRUMENT_LABEL[request.instrument]}</Td>

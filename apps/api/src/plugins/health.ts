@@ -40,7 +40,7 @@ type Passed = { name: ReadinessCheckName; ok: true };
 type Failed = { name: ReadinessCheckName; ok: false; reason: string };
 
 /** Runs one check with a time limit. Never rejects. */
-async function runCheck(
+export async function runCheck(
   name: ReadinessCheckName,
   check: ReadinessCheck,
   timeoutMs: number,

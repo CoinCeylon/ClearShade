@@ -11,7 +11,16 @@
  * transaction, and it is made only if the row still has the status it was read with.
  */
 import type { ChainReader } from "@clearshade/api/chain";
-import { and, eq, inArray, listings, transactions, type Db } from "@clearshade/api/db";
+import {
+  and,
+  custodyIntents,
+  eq,
+  inArray,
+  listings,
+  markRequestPledged,
+  transactions,
+  type Db,
+} from "@clearshade/api/db";
 import { appendEvent } from "@clearshade/api/events";
 
 import type { Log } from "../runtime/logger.js";
@@ -76,6 +85,22 @@ export async function runConfirmations(deps: ConfirmationsDeps): Promise<Confirm
                 subjectId: listing.id,
                 data: { listingId: listing.id },
               });
+      }
+      // A confirmed Pledge belongs to the financing request its custody intent was bound to (#43).
+      // The chain names a one-time key, not the request; the intent, consumed for this body, does.
+      if (status === "confirmed" && row.purpose === "pledge") {
+        const [intent] = await tx
+          .select({ financingRequestId: custodyIntents.financingRequestId })
+          .from(custodyIntents)
+          .where(
+            and(
+              eq(custodyIntents.action, "pledge"),
+              eq(custodyIntents.status, "consumed"),
+              eq(custodyIntents.consumedTxHash, row.bodyHash),
+            ),
+          );
+        if (intent?.financingRequestId != null)
+          await markRequestPledged(tx, intent.financingRequestId, now());
       }
       return true;
     });

@@ -32,7 +32,8 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   headers.set("accept", "application/json, application/problem+json");
   if (method !== "GET" && method !== "HEAD" && csrfToken) headers.set("x-csrf-token", csrfToken);
   if (idempotencyKey) headers.set("idempotency-key", idempotencyKey);
-  if (request.body != null && !(request.body instanceof FormData))
+  // A caller that already named a type (a PDF upload) keeps it. FormData lets the browser set the boundary.
+  if (request.body != null && !(request.body instanceof FormData) && !headers.has("content-type"))
     headers.set("content-type", "application/json");
 
   let response: Response;

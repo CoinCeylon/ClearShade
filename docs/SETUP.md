@@ -256,7 +256,7 @@ pnpm --filter @clearshade/financing-registry test
 To deploy it on the local network (network ID `undeployed`) and call it:
 
 1. **Start the local services:** `pnpm infra:up` (node, indexer and proof server; see [§2](#2-first-run)).
-2. **Write the prover keys.** They are not in git (11 MB, 45 MB and 11 MB), and the proof server needs them. This needs the Compact toolchain 0.37.0:
+2. **Write the prover keys.** They are not in git (90 MB for the five circuits), and the proof server needs them. This needs the Compact toolchain 0.37.0:
    ```bash
    pnpm --filter @clearshade/financing-registry compact
    git status --short contracts/midnight/managed   # must print nothing: the committed files do not change
@@ -290,7 +290,43 @@ To deploy it on the local network (network ID `undeployed`) and call it:
    ```
    Any other outcome is an error and exit code 1. A claim the run registered is released before it stops.
 
-`--network preview` is refused by both scripts until the Preview deployment (#27).
+`pnpm midnight:smoke` and `pnpm midnight:warm` take `--network preview` as well; see below.
+
+### On Midnight Preview (#27)
+
+Preview is deployed once, by the consortium, and the record is committed. A person runs these; nothing below is run by CI.
+
+1. **The same preparation as above**, steps 1 to 3, with a member secret for all three banks (`pnpm midnight:member gen --party bank-c` as well). Only the proof server of `pnpm infra:up` is used: the node and the indexer are Preview's.
+2. **The consortium's wallet** holds tNIGHT and has DUST ([§5](#5-midnight-preview-wallets-11)). It pays for the deployment and for adding each bank.
+3. **A password for the consortium's private-state store**, in a file only you can read. The store (`.data/consortium/midnight-private-state/`) holds the signing key of the deployed contract, and nothing else holds it: back up the folder and the password together.
+   ```bash
+   openssl rand -base64 24 > .keys/consortium/private-state-password && chmod 600 .keys/consortium/private-state-password
+   ```
+4. **Deploy and onboard the three banks:**
+   ```bash
+   pnpm deploy:midnight --network preview
+   ```
+   It deploys with a lifetime cap of 365 days, adds the leaves of `bank-a`, `bank-b` and `bank-c`, prints each transaction with its link on the Midnight explorer, and writes `deployments/midnight-preview.json`. The record is written as soon as the contract is deployed, before any bank is added, so a run that stops half way is simply run again. Run again when everything is done, it sends nothing and changes no file. If the indexer does not show the recorded contract it stops: it never deploys a second registry on its own.
+5. **Commit `deployments/midnight-preview.json`.** It holds the address, the deploy transaction, the compiler versions and the member count; no bank's name, leaf or index.
+6. **Smoke run:** `pnpm midnight:smoke --network preview`. The consortium's wallet pays the fees unless `--payer bank-a` names another party's; the claims are `bank-a`'s and `bank-b`'s by their member secrets.
+
+The same run keeps the consortium's own records, in files git ignores (`scripts/src/lib/consortium-records.ts` is the one place that reads and writes them, and `pnpm onboard:bank` uses it too):
+
+| File | Holds |
+| --- | --- |
+| `.keys/consortium/audit-tags.json` | Each bank's audit tag, by party: `{ "bank-a": "<64 hex>" }`. Never publish a tag: whoever holds one can tell which claims are that bank's |
+| `.keys/consortium/members.json` | Each bank's leaf and its index in Preview's member tree, by party: `{ "bank-a": { "leaf": "<64 hex>", "index": 0 } }`. The local network's tree is in `members-undeployed.json` |
+| `.keys/consortium/audit-log.jsonl` | One line for each audit of a claim |
+
+### The auditor's check of a claim (#27)
+
+For the consortium auditor only, under consortium rules ([DESIGN §6.5](DESIGN.md#65-expiry-griefing-and-audit)). The shipment key comes from the member bank that raises the dispute.
+
+```bash
+pnpm audit:claim --network preview --key <64 hex characters>
+```
+
+It reads the claim from the indexer and sends no transaction. It tests each audit tag the consortium holds against the claim's audit commitment and prints the bank that registered it, or `no member matches`, and adds the result with the time to the audit log. A tag is used only if it hashes to the leaf recorded for its bank; any other is printed as `FLAGGED` and takes no part. The tag of a removed member is kept, so its old claims can still be attributed. No tag is ever printed.
 
 After a change to the `.compact` file, run step 2 again and commit `contracts/midnight/managed/` with it: the tests run against the committed output, and CI compiles the source separately.
 

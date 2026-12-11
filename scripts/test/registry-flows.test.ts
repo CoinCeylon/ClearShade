@@ -24,6 +24,7 @@ import {
 import {
   deployAndRecord,
   deployRegistry,
+  membersOf,
   parseRegistryNetwork,
   smokeRegistry,
   warmRegistry,
@@ -118,10 +119,15 @@ describe("parseRegistryNetwork", () => {
     expect(parseRegistryNetwork("undeployed")).toBe("undeployed");
   });
 
-  it("leaves Preview to #27 and refuses everything else", () => {
-    expect(() => parseRegistryNetwork("preview")).toThrow(/#27/);
-    for (const network of ["mainnet", "preprod", "local", ""])
+  it("takes Preview, and refuses everything else", () => {
+    expect(parseRegistryNetwork("preview")).toBe("preview");
+    for (const network of ["mainnet", "preprod", "local", "Preview", ""])
       expect(() => parseRegistryNetwork(network)).toThrow(/test networks only/);
+  });
+
+  it("onboards the two banks of the local smoke run locally, and the three of the demo on Preview", () => {
+    expect(membersOf("undeployed")).toEqual(["bank-a", "bank-b"]);
+    expect(membersOf("preview")).toEqual(["bank-a", "bank-b", "bank-c"]);
   });
 });
 
@@ -243,6 +249,71 @@ describe("deployRegistry", () => {
       deployTx: "sim-tx-0001",
       deployed: true,
     });
+  });
+
+  it("with ifGone stop, sends nothing when the indexer does not show the recorded contract", async () => {
+    const registry = simulatedRegistry();
+    const message = await messageOf(
+      deployRegistry(
+        registry.deps,
+        {
+          adminSecret: ADMIN_SECRET,
+          members: MEMBERS,
+          life: MAX_CLAIM_LIFE,
+          existing: { contractAddress: "contract-the-indexer-lost", deployTx: "tx", deployBlock: 7 },
+          ifGone: "stop",
+          waiting: NO_WAIT,
+        },
+        () => undefined,
+      ),
+    );
+    expect(message).toContain(
+      "the indexer has no contract at the recorded address contract-the-indexer-lost",
+    );
+    expect(message).toContain("nothing was sent");
+    expect(registry.transactions).toBe(0);
+    expect(registry.calls).toEqual([]);
+  });
+
+  it("with ifGone stop and no record at all, deploys: there is nothing to keep", async () => {
+    const registry = simulatedRegistry();
+    const result = await deployRegistry(
+      registry.deps,
+      { adminSecret: ADMIN_SECRET, members: MEMBERS, life: MAX_CLAIM_LIFE, ifGone: "stop", waiting: NO_WAIT },
+      () => undefined,
+    );
+    expect(result).toMatchObject({ deployed: true, memberCount: 2 });
+  });
+
+  it("says where a new contract is before it adds a member, and says nothing for a kept one", async () => {
+    const registry = simulatedRegistry();
+    const told: { contractAddress: string; members: bigint | undefined }[] = [];
+    const onDeployed = (at: { contractAddress: string }) => {
+      // Synchronous: no member can have been added between the deployment and this call.
+      told.push({ contractAddress: at.contractAddress, members: undefined });
+    };
+    const first = await deployRegistry(
+      registry.deps,
+      { adminSecret: ADMIN_SECRET, members: MEMBERS, life: MAX_CLAIM_LIFE, onDeployed, waiting: NO_WAIT },
+      () => undefined,
+    );
+    expect(told).toEqual([{ contractAddress: first.contractAddress, members: undefined }]);
+    // The call came after the deploy and before the first addMember.
+    expect(registry.calls.map(({ call }) => call.circuit)).toEqual(["addMember", "addMember"]);
+
+    await deployRegistry(
+      registry.deps,
+      {
+        adminSecret: ADMIN_SECRET,
+        members: MEMBERS,
+        life: MAX_CLAIM_LIFE,
+        existing: first,
+        onDeployed,
+        waiting: NO_WAIT,
+      },
+      () => undefined,
+    );
+    expect(told).toHaveLength(1);
   });
 
   it("stops before adding members when the kept contract has another admin", async () => {

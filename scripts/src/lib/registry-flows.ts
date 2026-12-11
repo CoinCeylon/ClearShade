@@ -38,15 +38,21 @@ import {
 
 export type Log = (line: string) => void;
 
-/** Only the local network here. Preview is deployed by #27; nothing else is a test network. */
-export function parseRegistryNetwork(value: string | undefined): "undeployed" {
+/** The local network (the default) or Preview (#27). Nothing else is a test network. */
+export function parseRegistryNetwork(value: string | undefined): RecordsNetwork {
   if (value === undefined || value === "undeployed") return "undeployed";
-  if (value === "preview")
-    throw new Error(
-      '--network preview is not available yet: the Preview deployment is #27. Use "undeployed".',
-    );
-  throw new Error(`--network must be "undeployed" (the local network; test networks only), not "${value}"`);
+  if (value === "preview") return "preview";
+  throw new Error(
+    `--network must be "undeployed" (the local network) or "preview" (test networks only), not "${value}"`,
+  );
 }
+
+/**
+ * The member banks a deployment onboards, in the order of their leaves. The local network keeps
+ * the two banks of #12, which its smoke run uses; Preview has the three of the demo (#27).
+ */
+export const membersOf = (network: RecordsNetwork): readonly ("bank-a" | "bank-b" | "bank-c")[] =>
+  network === "preview" ? ["bank-a", "bank-b", "bank-c"] : ["bank-a", "bank-b"];
 
 type Waiting = { attempts?: number; delayMs?: number; sleep?: (ms: number) => Promise<void> };
 
@@ -85,9 +91,23 @@ export type DeployInput = {
   life: bigint;
   /**
    * A deployment recorded by an earlier run. If the indexer still has that contract, it is kept
-   * and only missing leaves are added; if not (the local chain was reset), a new one is deployed.
+   * and only missing leaves are added. If not, `ifGone` decides.
    */
   existing?: { contractAddress: string; deployTx: string; deployBlock: number };
+  /**
+   * What to do when the indexer does not have the recorded contract. "deploy" (the default)
+   * deploys a new one: right for the local network, whose chain starts again on every reset.
+   * "stop" fails without sending anything: right for Preview, where the contract cannot be
+   * gone, so the indexer is at fault, and a second deployment would strand every bank and
+   * every claim on the first.
+   */
+  ifGone?: "deploy" | "stop";
+  /**
+   * Told where a new contract is as soon as its deployment is final, before any member is
+   * added. The caller records the address then: a run that fails later must find the contract
+   * again and never deploy a second one.
+   */
+  onDeployed?: (at: { contractAddress: string; deployTx: string; deployBlock: number }) => void;
   waiting?: Waiting;
 };
 
@@ -126,6 +146,12 @@ export async function deployRegistry(
     input.existing !== undefined && (await deps.source.snapshot(input.existing.contractAddress)) !== null
       ? input.existing
       : undefined;
+  if (input.existing !== undefined && kept === undefined && input.ifGone === "stop")
+    throw new Error(
+      `the indexer has no contract at the recorded address ${input.existing.contractAddress}, so nothing was sent. ` +
+        `Run this again when the indexer answers. A new deployment is a new registry: every bank is onboarded ` +
+        `again and every claim on the old one is lost to it, so it is never made on its own.`,
+    );
   let at: { contractAddress: string; deployTx: string; deployBlock: number };
   let admin: FinancingRegistryClient;
   if (kept) {
@@ -144,6 +170,7 @@ export async function deployRegistry(
       deployBlock: Number(deployTx.blockHeight),
     };
     log(`deployed   ${at.contractAddress}  ${txLine(deployTx)}`);
+    input.onDeployed?.(at);
   }
 
   const snapshot = await when(

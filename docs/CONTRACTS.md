@@ -442,7 +442,8 @@ The TypeScript codecs in `packages/cardano` are held to Aiken's bytes by the gol
 | Witnesses, constants, error codes | `contracts/midnight/src/` (`witnesses.ts`, `constants.ts`, `errors.ts`) |
 | Simulator tests | `contracts/midnight/src/test/`, run with `pnpm --filter @clearshade/financing-registry test`. They need no compiler, node or proof server |
 | TypeScript client and claims reader | `packages/midnight` (#29): `@clearshade/midnight` reads claims from the indexer with no wallet and no secret; `@clearshade/midnight/registry` calls the five circuits |
-| Local deployment and smoke run | `pnpm deploy:midnight --network undeployed`, then `pnpm midnight:smoke --network undeployed` ([SETUP.md §8](SETUP.md#8-the-financing-registry-on-the-local-midnight-network-12)) |
+| Deployment and smoke run | `pnpm deploy:midnight --network undeployed\|preview`, then `pnpm midnight:smoke` with the same network ([SETUP.md §8](SETUP.md#8-the-financing-registry-on-the-local-midnight-network-12)). The Preview deployment itself has not been made yet |
+| The auditor's check | `pnpm audit:claim --network preview --key <hex>`: which member registered a claim, from the consortium's audit tags (`scripts/src/lib/audit-claim.ts`). The tags and the party-to-index map are in `.keys/consortium/`, never in git |
 
 <!-- BEGIN GENERATED: midnight-deployed -->
 

@@ -10,6 +10,7 @@ import { gitIgnores } from "../src/lib/keys.js";
 import {
   deploymentPath,
   managedInfo,
+  deploymentRecord,
   managedProblems,
   readDeployment,
   writeDeployment,
@@ -152,6 +153,49 @@ describe("the Midnight deployment record", () => {
     expect(() => readDeployment("undeployed", root)).toThrow(/not a valid deployment record/);
     writeFileSync(deploymentPath("undeployed", root), JSON.stringify({ ...RECORD, network: "preview" }));
     expect(() => readDeployment("undeployed", root)).toThrow(/records a deployment on preview/);
+  });
+
+  it("keeps a recorded contract's own facts, and takes a new contract's from this run", () => {
+    const built = { toolchain: "0.37.0", languageVersion: "0.29.0" };
+    const now = new Date("2026-12-12T09:30:00.000Z");
+    const result = {
+      contractAddress: "0200placeholder",
+      deployTx: "00placeholder",
+      deployBlock: 12,
+      deployed: false,
+      maxClaimLife: 31_536_000n,
+      memberCount: 3,
+    };
+    const previous = { ...RECORD, network: "preview" as const };
+
+    // The same address: when and with what it was deployed stay; the member count follows.
+    expect(
+      deploymentRecord({
+        network: "preview",
+        result,
+        built: { toolchain: "9.9.9", languageVersion: "9.9.9" },
+        previous,
+        now,
+      }),
+    ).toEqual({ ...previous, memberCount: 3 });
+    // No record, or one of another address: a deployment of now, with what this tree was built with.
+    for (const earlier of [
+      undefined,
+      { ...previous, contractAddress: "0200another" },
+      { ...previous, deployTx: "00another" },
+    ])
+      expect(deploymentRecord({ network: "preview", result, built, previous: earlier, now })).toEqual({
+        network: "preview",
+        contractAddress: "0200placeholder",
+        deployTx: "00placeholder",
+        deployBlock: 12,
+        deployedAt: "2026-12-12T09:30:00.000Z",
+        toolchain: "0.37.0",
+        languageVersion: "0.29.0",
+        blockTimeUnit: "seconds",
+        maxClaimLife: 31_536_000,
+        memberCount: 3,
+      });
   });
 
   it("is git-ignored for the local network only", () => {

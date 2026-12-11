@@ -6,6 +6,11 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "../api/test/db/harness.ts",
+        "../api/test/auth/harness.ts",
+        "../api/test/checks/harness.ts",
+        "../api/test/helpers.ts",
+        "../api/src/**",
+        "../api/drizzle/**",
         "../../deployments/**",
         "../../contracts/cardano/plutus.json"
       ],

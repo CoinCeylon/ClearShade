@@ -148,6 +148,8 @@ describe.skipIf(!found.ok)("tx-submit", () => {
       organisationOfKeyHash: () => Promise.resolve(null),
       confirmationDepth: 3,
       pollSeconds: 20,
+      // No job here sends another: the AI check, which does, is left out.
+      queue: { send: () => Promise.resolve(null) },
     };
     expect(jobDefinitions(deps).map((job) => job.name)).toEqual(["cardano-indexer", "tx-confirmations"]);
     const withNode = jobDefinitions({ ...deps, submitter: submitter() });

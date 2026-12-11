@@ -1,0 +1,92 @@
+# The three banks (#40): one image (infra/bank-node.Dockerfile), three configurations.
+#
+#   pnpm infra:up && pnpm banks:up
+#
+# This file is read together with docker-compose.yml (scripts/banks.mjs passes both), which has
+# the Postgres and the proof server these services wait for. Each bank has its own env file
+# (apps/bank-node/.env.bank-<x>, git-ignored), its own database, its own keys and its own volume
+# for Midnight private state. Every port is bound to 127.0.0.1.
+#
+# The image keeps the repository's layout under /app, and the node runs in /app/apps/bank-node,
+# so the relative paths of an env file (../../.keys/bank-a, ../../deployments/preprod.json,
+# ../../.data/bank-a/...) mean the same here as with `pnpm banks:dev`. Only what differs inside
+# Compose is set below, and it wins over the env file.
+#
+# The three share the one proof server, by its service name. That sends every bank's witnesses to
+# the same process: acceptable only because the demo runs on one machine. In production each bank
+# runs its own (apps/bank-node/README.md, "Three banks on one machine").
+name: clearshade
+
+services:
+  bank-a: &bank
+    profiles: ["banks"]
+    image: clearshade/bank-node:0.1.0
+    build:
+      context: ..
+      dockerfile: infra/bank-node.Dockerfile
+    env_file: ../apps/bank-node/.env.bank-a
+    environment:
+      &bank-environment # Inside its container the node listens on every interface; the port is published on 127.0.0.1 only.
+      HOST: 0.0.0.0
+      PORT: "4101"
+      DATABASE_URL: postgres://bank_a:${BANK_A_DB_PASSWORD:?set BANK_A_DB_PASSWORD in .env}@postgres:5432/bank_a
+      # Inside Compose the proof server is reached by its service name, not 127.0.0.1.
+      PROOF_SERVER_URL: http://proof-server:6300
+      PROOF_SERVER_ALLOWED_HOSTS: proof-server
+      # The platform API runs on the host (pnpm dev) unless BANKS_PLATFORM_API_URL says otherwise.
+      PLATFORM_API_URL: ${BANKS_PLATFORM_API_URL:-http://host.docker.internal:4000}
+      CONSOLE_DIST: /app/apps/bank-console/dist
+    ports: ["127.0.0.1:4101:4101"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ../.keys/bank-a:/app/.keys/bank-a:ro
+      - ../deployments:/app/deployments:ro
+      - bank-a-midnight:/app/.data/bank-a
+    healthcheck:
+      test:
+        - "CMD"
+        - "node"
+        - "-e"
+        - "fetch('http://127.0.0.1:' + process.env.PORT + '/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      proof-server:
+        condition: service_healthy
+
+  bank-b:
+    <<: *bank
+    env_file: ../apps/bank-node/.env.bank-b
+    environment:
+      <<: *bank-environment
+      PORT: "4102"
+      DATABASE_URL: postgres://bank_b:${BANK_B_DB_PASSWORD:?set BANK_B_DB_PASSWORD in .env}@postgres:5432/bank_b
+    ports: ["127.0.0.1:4102:4102"]
+    volumes:
+      - ../.keys/bank-b:/app/.keys/bank-b:ro
+      - ../deployments:/app/deployments:ro
+      - bank-b-midnight:/app/.data/bank-b
+
+  bank-c:
+    <<: *bank
+    env_file: ../apps/bank-node/.env.bank-c
+    environment:
+      <<: *bank-environment
+      PORT: "4103"
+      DATABASE_URL: postgres://bank_c:${BANK_C_DB_PASSWORD:?set BANK_C_DB_PASSWORD in .env}@postgres:5432/bank_c
+    ports: ["127.0.0.1:4103:4103"]
+    volumes:
+      - ../.keys/bank-c:/app/.keys/bank-c:ro
+      # Bank C alone holds a Cardano member key (bank-confirmed releases, the tUSD-D demo mint).
+      - ../.keys/preprod/bank-c-member.json:/app/.keys/preprod/bank-c-member.json:ro
+      - ../deployments:/app/deployments:ro
+      - bank-c-midnight:/app/.data/bank-c
+
+volumes:
+  bank-a-midnight: {}
+  bank-b-midnight: {}
+  bank-c-midnight: {}

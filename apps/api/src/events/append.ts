@@ -23,13 +23,20 @@
  * `POST /v1/financing-requests`): `financing_request.received` carries the bill number, its salt
  * and the signed report. It is accepted only when its audience is the bank that the financing
  * request it carries was addressed to; for any other organisation it is refused.
+ *
+ * Closed events. An event in `CLOSED_FORMS` has data with no free text at all: every member is an
+ * ID or one of a few fixed words, and each is checked against the rows it names, so the data can
+ * say only what those rows already say. Such an event is not searched for salts and bill numbers:
+ * there is nowhere in it to put one. That matters for who may write it: the search has to read
+ * every title's salts, and the AI check's worker, which handles untrusted documents, has no right
+ * to read them (0006). `check.completed` is the one closed event.
  */
 import { FinancingRequestShared } from "@clearshade/shared";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { DbTransaction } from "../db/client.js";
-import { events, financingRequests, organisations, titles } from "../db/schema.js";
+import { aiChecks, events, financingRequests, organisations, titles } from "../db/schema.js";
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 export type EventData = { [key: string]: JsonValue };
@@ -84,8 +91,50 @@ export const CheckCompletedData = z.strictObject({
 });
 export type CheckCompletedData = z.infer<typeof CheckCompletedData>;
 
-/** Events whose data has one fixed form. Any other event passes the general rules only. */
-const FIXED_FORMS: Record<string, z.ZodType> = { [CHECK_COMPLETED]: CheckCompletedData };
+/**
+ * `check.completed` says what one row of `ai_checks` says, and goes to the organisation that ran
+ * the check: the check exists and is completed, it is a check of the event's title, its outcome is
+ * the one given, and the audience is its organisation. Reads `ai_checks` and nothing else.
+ */
+async function assertCheckCompleted(tx: DbTransaction, event: NewEvent, data: EventData): Promise<void> {
+  const parsed = CheckCompletedData.safeParse(data);
+  if (
+    !parsed.success ||
+    event.titleId !== parsed.data.titleId ||
+    (event.subjectId !== undefined && event.subjectId !== null && event.subjectId !== parsed.data.checkId)
+  )
+    throw new EventRefused("bad-data", `${CHECK_COMPLETED} carries its fixed fields and nothing else`);
+  const [check] = await tx
+    .select({
+      organisationId: aiChecks.organisationId,
+      titleId: aiChecks.titleId,
+      status: aiChecks.status,
+      outcome: aiChecks.outcome,
+    })
+    .from(aiChecks)
+    .where(eq(aiChecks.id, parsed.data.checkId));
+  // One answer for "no such check", "another title's check" and "another organisation's check".
+  if (
+    check === undefined ||
+    check.titleId !== parsed.data.titleId ||
+    check.organisationId !== event.audienceOrgId ||
+    check.status !== "completed" ||
+    check.outcome !== parsed.data.outcome
+  )
+    throw new EventRefused(
+      "wrong-recipient",
+      `${CHECK_COMPLETED} reports a completed check, with its outcome, to the organisation that ran it`,
+    );
+}
+
+/**
+ * Events whose data is closed (see the note at the top of this file): each has a rule of its own,
+ * which checks the data against the rows it names, and is not searched for salts and bill numbers.
+ * A new entry must have no free text, and its rule must leave the data nothing to say of its own.
+ */
+const CLOSED_FORMS: Record<string, (tx: DbTransaction, event: NewEvent, data: EventData) => Promise<void>> = {
+  [CHECK_COMPLETED]: assertCheckCompleted,
+};
 
 const TYPE = /^[a-z][a-z_]*(\.[a-z][a-z_]*)+$/;
 const MAX_DEPTH = 6;
@@ -263,10 +312,9 @@ export async function appendEvents(tx: DbTransaction, list: readonly NewEvent[])
     }
     if (size > (handOver ? MAX_BYTES_WITH_REPORT : MAX_BYTES))
       throw new EventRefused("bad-data", "an event's data is too large");
-    const form = FIXED_FORMS[event.type];
-    if (form !== undefined && !form.safeParse(data).success)
-      throw new EventRefused("bad-data", `${event.type} carries its fixed fields and nothing else`);
-    if (handOver) await assertHandOver(tx, event, data);
+    const closed = CLOSED_FORMS[event.type];
+    if (closed !== undefined) await closed(tx, event, data);
+    else if (handOver) await assertHandOver(tx, event, data);
     else await assertPublic(tx, event, data);
     rows.push({
       audienceOrgId: event.audienceOrgId,

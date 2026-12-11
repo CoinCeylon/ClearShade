@@ -47,7 +47,14 @@
     {
       "idx": 6,
       "version": "7",
-      "when": 1796985843865,
+      "when": 1796986107337,
+      "tag": "0006_check_worker_title_facts_and_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796989693020,
       "tag": "0007_transactions_and_surrender",
       "breakpoints": true
     }

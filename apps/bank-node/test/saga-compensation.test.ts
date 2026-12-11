@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { ProofServerUnavailable } from "@clearshade/midnight";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { COMPENSATION_MARGIN_SLOTS, compensationAllowed } from "../src/saga/compensation.js";
 import { ReleaseRefused, type ClaimToRelease } from "../src/policy/release-guard.js";
@@ -12,6 +12,10 @@ import type { SignedTx } from "../src/saga/types.js";
 import { describeWithDatabase, useTestDatabase, type TestDatabase } from "./database.js";
 import { STRANGER_ADDRESS, TITLE_ID, TITLE_REF, type TxModel } from "./pledge-fixture.js";
 import { REQUEST_ID, sagaWorld, TITLE_DATUM, titleOnChain, type SagaWorld } from "./saga-world.js";
+
+// Each test here runs a whole case through the saga on a real database: up to two seconds on a
+// laptop, and the CI runner is 6 to 20 times slower.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 /** TEST VALUES: a loan as an officer would approve it. */
 const LOAN: LoanApproval = {
@@ -32,7 +36,7 @@ describeWithDatabase("compensation, recovery and the release guard", () => {
   });
   beforeEach(async () => {
     await database.pool.query(
-      "truncate saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+      "truncate alerts, reconciliation_runs, chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
     );
     world = await sagaWorld(database.db);
   });
@@ -604,7 +608,7 @@ describeWithDatabase("compensation, recovery and the release guard", () => {
   it("allows the release when the title is pledged to another lender, listed without a pledge, or gone", async () => {
     for (const next of ["other-lender", "listed-free", "gone"] as const) {
       await database.pool.query(
-        "truncate saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+        "truncate alerts, reconciliation_runs, chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
       );
       world = await sagaWorld(database.db);
       const claim = await pledgedLoan();
@@ -802,11 +806,12 @@ describe("releaseClaim has one caller", () => {
     const text = [
       join(SRC, "policy/release-guard.ts"),
       join(SRC, "policy/signing-policy.ts"),
+      join(SRC, "policy/title-actions.ts"),
       join(SRC, "saga/compensation.ts"),
     ]
       .map((file) => readFileSync(file, "utf8"))
       .join("\n");
-    // No environment, no demo mode, no "skip" or "force" reaches these three files.
+    // No environment, no demo mode, no "skip" or "force" reaches these four files.
     for (const pattern of [
       /process\.env/,
       /demo.?mode/i,

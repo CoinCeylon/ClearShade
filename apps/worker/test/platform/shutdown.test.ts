@@ -1,3 +1,4 @@
+import { installJobQueue } from "@clearshade/api/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { runIndexer } from "../../src/indexer/run.js";
@@ -25,7 +26,8 @@ const found = await findDatabase();
  * where the option names read from pg-boss's type files are shown to work: a queue is created,
  * a job is sent and run, a job that is running finishes before stop returns.
  *
- * pg-boss installs its schema when it starts and polls for jobs every second or so, which takes
+ * The owner role installs pg-boss's schema, as `db:migrate` does; the worker runs as the runtime
+ * role, which may not create a schema. pg-boss polls for jobs every second or so, which takes
  * several seconds in all: each test has its own limit.
  */
 describe.skipIf(!found.ok)("the worker on pg-boss", () => {
@@ -36,8 +38,8 @@ describe.skipIf(!found.ok)("the worker on pg-boss", () => {
     if (!found.ok) return;
     base = await workerDatabase(found.url);
     await base.issueTitle(titleId, "DEMO 000301");
-    // pg-boss makes its own schema: the role the worker runs as may create one in this database.
-    await base.database.admin.query(`grant create on database "${base.database.name}" to clearshade_app`);
+    // pg-boss's schema is installed by the owner; the role the worker runs as only uses it.
+    await installJobQueue(base.database.owner);
   }, 60_000);
   afterAll(async () => {
     await base?.drop();

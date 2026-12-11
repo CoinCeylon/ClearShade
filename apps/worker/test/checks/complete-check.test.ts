@@ -107,7 +107,7 @@ describe("completing a check", () => {
         type: "check.completed",
         titleId: TITLE_ID,
         subjectId: CHECK_ID,
-        data: { checkId: CHECK_ID, outcome: "pass" },
+        data: { checkId: CHECK_ID, titleId: TITLE_ID, outcome: "pass" },
       },
     ]);
   });
@@ -116,7 +116,7 @@ describe("completing a check", () => {
     const { store, deps } = setup(pending({ extraction: overAmount() }));
     await completeCheck(deps, { checkId: CHECK_ID, title: TITLE });
     const text = JSON.stringify(store.events());
-    expect(store.events()[0]?.data).toEqual({ checkId: CHECK_ID, outcome: "fail" });
+    expect(store.events()[0]?.data).toEqual({ checkId: CHECK_ID, titleId: TITLE_ID, outcome: "fail" });
     for (const quoted of ["Demo", "USD", "51,500", "CS-DOL"]) expect(text).not.toContain(quoted);
   });
 

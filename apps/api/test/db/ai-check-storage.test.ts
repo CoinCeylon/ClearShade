@@ -339,6 +339,105 @@ describe.skipIf(!found.ok)("the storage of the AI check", () => {
       ])
         expect(await errorCode(database.worker.query(statement)), statement).toBe(NO_RIGHT);
     });
+
+    it("reads of a title what R11 needs, column by column, and nothing else (0006)", async () => {
+      const ok = async (statement: string) =>
+        expect(await errorCode(database.worker.query(statement)), statement).toBeUndefined();
+      const refused = async (statement: string) =>
+        expect(await errorCode(database.worker.query(statement)), statement).toBe(NO_RIGHT);
+
+      await ok("select title_id, status, datum, bl_details, doc_salt from titles");
+      await ok(`select datum, doc_salt from titles where title_id = '${TITLE}'`);
+      // The bill number and its salt stay with the carrier, the holder and the bank the holder
+      // chooses. The check's worker reads untrusted documents and is refused each of them.
+      await refused("select bl_salt from titles");
+      await refused("select bl_number from titles");
+      await refused("select bl_number_normalised from titles");
+      await refused("select title_id from titles where position(bl_salt in 'x') > 0");
+      await refused("select title_id from titles where bl_number_normalised = 'CSDOL000123'");
+      await refused("select count(*) from titles group by bl_salt");
+      await refused("select * from titles");
+      for (const column of [
+        "holder_key_hash",
+        "carrier_key_hash",
+        "carrier_org_id",
+        "utxo_tx_hash",
+        "last_tx_hash",
+        "doc_sha256",
+        "carrier_code",
+      ])
+        await refused(`select ${column} from titles`);
+      for (const statement of [
+        "update titles set status = 'active'",
+        "update titles set datum = '{}'",
+        "update titles set doc_salt = doc_salt",
+        "delete from titles",
+        `insert into titles (title_id) values ('${TITLE}')`,
+      ])
+        await refused(statement);
+
+      // Nothing of an organisation: not its name, not its kind.
+      for (const statement of [
+        "select name from organisations",
+        "select kind from organisations",
+        "select id from organisations",
+        "select 1 from organisations",
+        "update organisations set name = 'x'",
+      ])
+        await refused(statement);
+    });
+
+    it("appends to the event feed and can do nothing else with it (0006)", async () => {
+      const event = `insert into events (audience_org_id, type, title_id, subject_id, data)
+                     values ('${organisationId}', 'check.completed', '${TITLE}', 'x', '{}')`;
+      const added = await database.worker.query<{ id: string }>(`${event} returning id`);
+      expect(added.rows).toHaveLength(1);
+      for (const statement of [
+        "select * from events",
+        "select data from events",
+        "select type, audience_org_id from events",
+        `${event} returning data`,
+        "update events set data = '{}'",
+        "delete from events",
+        "truncate events",
+        "select setval('events_id_seq', 1)",
+      ])
+        expect(await errorCode(database.worker.query(statement)), statement).toBe(NO_RIGHT);
+      await database.admin.query("delete from events");
+    });
+
+    it("0006 gives the API's role nothing: it still cannot write a report, an extraction or a cache", async () => {
+      const sql = readFileSync(
+        join(MIGRATIONS_FOLDER, "0006_check_worker_title_facts_and_events.sql"),
+        "utf8",
+      );
+      const statements = sql
+        .split("\n")
+        .filter((line) => !line.startsWith("--"))
+        .join("\n");
+      expect(statements).not.toContain("clearshade_app");
+      expect(statements).not.toMatch(/\b(CREATE|ALTER|DROP|REVOKE|UPDATE|DELETE)\b/);
+      expect([...statements.matchAll(/TO (\w+);/g)].map((match) => match[1])).toEqual(
+        Array.from({ length: 4 }, () => "clearshade_worker"),
+      );
+      // The grants, each in full: what the worker's role has beyond 0005 is exactly this.
+      expect(statements.split("\n").filter((line) => line.startsWith("GRANT"))).toEqual([
+        "GRANT SELECT (title_id, status, datum, bl_details, doc_salt) ON titles TO clearshade_worker;",
+        "GRANT INSERT ON events TO clearshade_worker;",
+        "GRANT SELECT (id) ON events TO clearshade_worker;",
+        "GRANT USAGE ON SEQUENCE events_id_seq TO clearshade_worker;",
+      ]);
+      for (const kept of ["bl_salt", "bl_number", "organisations"]) expect(statements).not.toContain(kept);
+      const { id } = await newCheck();
+      for (const statement of [
+        `update ai_checks set extraction = '{}' where id = '${id}'`,
+        `update ai_checks set report_canonical = '{}', signature = '${SIGNATURE}' where id = '${id}'`,
+        "select 1 from ai_page_cache",
+        "insert into ai_page_cache (sha256, page, version, sealed, key_version) values ('x', 1, 'v', ''::bytea, 1)",
+        "insert into ai_extraction_cache (sha256, doc_type, prompt_version, model, sealed, key_version) values ('x', 'invoice', 'v', 'm', ''::bytea, 1)",
+      ])
+        expect(await errorCode(database.app.query(statement)), statement).toBe(NO_RIGHT);
+    });
   });
 
   describe("a signed report", () => {

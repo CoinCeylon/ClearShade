@@ -138,7 +138,8 @@ describe("the Koios reader, against hand-written answers", () => {
     expect(calls[0]).toMatchObject({
       method: "POST",
       url: `${BASE}/tx_info`,
-      body: { _tx_hashes: [TX], _assets: true },
+      // Without `_bytecode` Koios sends an inline datum without its bytes.
+      body: { _tx_hashes: [TX], _assets: true, _bytecode: true },
     });
     const [title, change] = tx?.outputs ?? [];
     expect(title).toMatchObject({ txHash: TX, outputIndex: 0, address: ADDRESS, lovelace: 2_000_000n });
@@ -210,6 +211,7 @@ describe("the Koios reader, against hand-written answers", () => {
   it("refuses an answer that is not in the expected form, and takes nothing from it", async () => {
     const tip = (handWritten("tip") as Record<string, unknown>[])[0] ?? {};
     const tx = (handWritten("tx_info") as Record<string, unknown>[])[0] ?? {};
+    const firstOutput = (tx.outputs as Record<string, unknown>[] | undefined)?.[0] ?? {};
     const bad: [keyof ChainReader, unknown][] = [
       ["tip", []],
       ["tip", {}],
@@ -220,6 +222,8 @@ describe("the Koios reader, against hand-written answers", () => {
       ["tx", [{ ...tx, block_hash: null }]],
       ["tx", [{ ...tx, outputs: [{ tx_hash: TX, tx_index: 0, value: "2e6" }] }]],
       ["tx", [{ ...tx, outputs: undefined }]],
+      // What Koios sends for a datum whose bytes were not asked for. It is never read as "no datum".
+      ["tx", [{ ...tx, outputs: [{ ...firstOutput, inline_datum: { bytes: null, value: {} } }] }]],
     ];
     for (const [method, json] of bad) {
       const { reader } = fakeFetch([{ json }]);

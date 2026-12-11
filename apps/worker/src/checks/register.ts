@@ -1,9 +1,9 @@
 /**
  * The `ai-check` job on a queue (DESIGN §8.5; issue #41, steps 2 and 9).
  *
- * The queue is pg-boss, which comes with #33. This file needs only what is below of it, so it is
- * written against an interface of its own, and the place where the real queue is put in is marked
- * in `start.ts`.
+ * The queue is pg-boss, in the worker's runtime: `aiCheckJobHandler` is what
+ * `src/runtime/jobs.ts` puts in its list of jobs. `registerAiCheckJob` is the same handler on a
+ * queue of the smallest kind, which the tests use.
  */
 import { AI_CHECK_JOB, AI_CHECK_RETRY, AiCheckJobData } from "@clearshade/shared";
 
@@ -36,12 +36,11 @@ export type AiCheckJobLog =
  * run it again. Only `AiCheckRetry` is thrown
  * to the queue, and it carries an error type and nothing else.
  */
-export async function registerAiCheckJob(
-  queue: JobQueue,
+export function aiCheckJobHandler(
   deps: AiCheckDeps,
   log: (entry: AiCheckJobLog) => void = () => undefined,
-): Promise<void> {
-  await queue.work(AI_CHECK_JOB, { ...AI_CHECK_RETRY }, async (job) => {
+): (job: QueuedJob) => Promise<void> {
+  return async (job) => {
     const data = AiCheckJobData.safeParse(job.data);
     if (!data.success) {
       log({ event: "ai-check.job.refused", jobId: job.id, reason: "bad-payload" });
@@ -71,5 +70,14 @@ export async function registerAiCheckJob(
       });
       throw new AiCheckRetry(checkId, "unexpected-error");
     }
-  });
+  };
+}
+
+/** Registers the handler on a queue of this file's own small kind. The worker's runtime has its own list of jobs. */
+export async function registerAiCheckJob(
+  queue: JobQueue,
+  deps: AiCheckDeps,
+  log: (entry: AiCheckJobLog) => void = () => undefined,
+): Promise<void> {
+  await queue.work(AI_CHECK_JOB, { ...AI_CHECK_RETRY }, aiCheckJobHandler(deps, log));
 }

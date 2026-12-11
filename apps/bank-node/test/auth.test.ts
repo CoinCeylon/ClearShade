@@ -426,13 +426,27 @@ describeWithDatabase("officer_sign_in_with_argon2id", () => {
 
   it("ends the session at sign-out", async () => {
     const { app } = await node();
-    const cookie = cookieOf(await signIn(app, EMAIL, PASSWORD));
+    const signedIn = await signIn(app, EMAIL, PASSWORD);
+    const cookie = cookieOf(signedIn);
+    const { csrfToken } = signedIn.json<{ csrfToken: string }>();
     const before = await auditCount("officer.sign_out");
+
+    // Without the session's CSRF token, or with another one, nobody is signed out (#39).
+    for (const headers of [{ cookie: cookie.pair }, { cookie: cookie.pair, "x-csrf-token": "A".repeat(43) }])
+      expectProblem(
+        await app.inject({ method: "POST", url: "/api/auth/sign-out", headers }),
+        403,
+        "csrf-failed",
+      );
+    expect(
+      (await app.inject({ method: "GET", url: "/api/me", headers: { cookie: cookie.pair } })).statusCode,
+    ).toBe(200);
+    expect(await auditCount("officer.sign_out")).toBe(before);
 
     const out = await app.inject({
       method: "POST",
       url: "/api/auth/sign-out",
-      headers: { cookie: cookie.pair },
+      headers: { cookie: cookie.pair, "x-csrf-token": csrfToken },
     });
 
     expect(out.statusCode).toBe(204);

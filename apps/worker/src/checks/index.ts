@@ -109,7 +109,12 @@ export {
   type VisibilityConfig,
 } from "./visibility.js";
 /* The check in PostgreSQL, its stored documents, and the job on a queue. */
-export { PgCheckStore, type AppendCheckEvent } from "./pg/check-store.js";
+export {
+  PgCheckStore,
+  type AppendCheckEvent,
+  type CheckTransaction,
+  type RunInTransaction,
+} from "./pg/check-store.js";
 export { StoredDocumentError, StoredDocumentSource, type SealedFiles } from "./pg/document-source.js";
 export {
   PgExtractionCache,
@@ -117,7 +122,10 @@ export {
   type RandomBytes,
   type SealingKey,
 } from "./pg/sealed-cache.js";
-export { inTransaction, type SqlClient, type SqlPool, type SqlRows } from "./pg/sql.js";
+export type { SqlClient, SqlRows } from "./pg/sql.js";
+export { checkCompletedAppender, type AppendToFeed, type FeedEvent } from "./pg/check-event.js";
+export { titleFactsFromDatabase, TitleFactsUnavailable, type TitleFactsProblem } from "./pg/title-facts.js";
+export { drizzleTransactions, sqlChunks } from "./pg/transactions.js";
 export {
   DOCUMENT_KEY_ENV,
   DOCUMENT_KEY_VERSION_ENV,
@@ -128,10 +136,11 @@ export {
   sealedFilesIn,
 } from "./pg/storage-config.js";
 export {
+  aiCheckJobHandler,
   registerAiCheckJob,
   type AiCheckJobLog,
   type JobQueue,
   type QueuedJob,
   type RetryOptions,
 } from "./register.js";
-export { aiCheckDeps, startAiCheckWorker, type AiCheckWorkerPorts } from "./start.js";
+export { aiCheckDeps, isAiCheckConfigError, MODEL_API_KEY_ENV, type AiCheckWorkerPorts } from "./start.js";

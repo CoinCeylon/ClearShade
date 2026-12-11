@@ -11,10 +11,17 @@ const MAINNET_KOIOS_HOSTS = new Set(["api.koios.rest", "koios.rest"]);
 
 const wholeNumber = (min: number, max: number) => z.coerce.number().int().min(min).max(max);
 
+const postgresUrl = z
+  .string()
+  .refine((value) => /^postgres(ql)?:\/\//.test(value) && URL.canParse(value), "a postgres:// URL");
+
 const Environment = z.object({
-  DATABASE_URL: z
-    .string()
-    .refine((value) => /^postgres(ql)?:\/\//.test(value) && URL.canParse(value), "a postgres:// URL"),
+  DATABASE_URL: postgresUrl,
+  /**
+   * The AI check's own connection, as the role `clearshade_worker`. Left out: this worker runs no AI
+   * checks. The check's other settings (its keys, the model) are read where the check is put together.
+   */
+  WORKER_DATABASE_URL: postgresUrl.optional(),
   /** Test networks only. There is no mainnet value. */
   CARDANO_NETWORK: z.enum(["preprod"]).default("preprod"),
   KOIOS_URL: z
@@ -42,6 +49,8 @@ const Environment = z.object({
 
 export type WorkerConfig = {
   databaseUrl: string;
+  /** Undefined: no AI checks are run by this worker. */
+  checkDatabaseUrl: string | undefined;
   network: "preprod";
   koiosUrl: string;
   koiosApiToken: string | undefined;
@@ -84,6 +93,7 @@ export function loadConfig(env: Record<string, string | undefined>): WorkerConfi
   const value = parsed.data;
   return {
     databaseUrl: value.DATABASE_URL,
+    checkDatabaseUrl: value.WORKER_DATABASE_URL,
     network: value.CARDANO_NETWORK,
     koiosUrl: value.KOIOS_URL,
     koiosApiToken: value.KOIOS_API_TOKEN,

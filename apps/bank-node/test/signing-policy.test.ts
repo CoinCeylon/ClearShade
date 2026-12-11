@@ -37,6 +37,7 @@ import {
   TITLE_REF,
   TITLE_UNIT,
   titleUtxo,
+  type Cbor,
   type TxModel,
 } from "./pledge-fixture.js";
 
@@ -469,6 +470,18 @@ describe("what may not ride along", () => {
     );
   });
 
+  it("refuses a mint, a withdrawal or a certificate field that is there but empty", () => {
+    // The ledger refuses these too. A reader that counted entries would see nothing to refuse.
+    const withField = (field: number, value: Cbor) =>
+      refusals((model) => {
+        model.extraBody = new Map([[field, value]]);
+      });
+    expectRefused(withField(9, new Map()), "mint_present");
+    expectRefused(withField(5, new Map()), "withdrawals_present");
+    expectRefused(withField(4, []), "certificates_present");
+    expectRefused(withField(4, { tag: 258, value: [] }), "certificates_present");
+  });
+
   it("refuses withdrawals, certificates, governance fields and metadata", () => {
     expectRefused(
       refusals((model) => {
@@ -584,7 +597,8 @@ describe("the redeemer and the signers", () => {
     expectRefused(withSigners([]), "wrong_required_signers");
     expectRefused(withSigners([HOLDER, LENDER, "0d".repeat(28)]), "wrong_required_signers");
     expectRefused(withSigners([HOLDER, "0d".repeat(28)]), "wrong_required_signers");
-    expectRefused(withSigners([HOLDER, HOLDER]), "wrong_required_signers");
+    // The same signer twice is not a set of signers: the reader refuses it before the policy looks.
+    expectRefused(withSigners([HOLDER, HOLDER]), "undecodable");
   });
 });
 
@@ -659,7 +673,18 @@ describe("the policy as a whole", () => {
   });
 
   it("has a test that produces every refusal it can give", () => {
-    expect([...produced].sort()).toEqual((Object.keys(REFUSALS) as RefusalCode[]).sort());
+    // The five that no Pledge can get belong to the later actions and to the token moves;
+    // title-actions.test.ts produces each of them.
+    const later: RefusalCode[] = [
+      "wrong_title_status",
+      "valid_past_expiry",
+      "starts_before_enforceable_after",
+      "wrong_mint",
+      "wrong_recipient_output",
+    ];
+    expect([...produced].sort()).toEqual(
+      (Object.keys(REFUSALS) as RefusalCode[]).filter((code) => !later.includes(code)).sort(),
+    );
   });
 
   it("takes no option that could switch a check off", () => {

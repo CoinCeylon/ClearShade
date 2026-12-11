@@ -22,6 +22,20 @@
       "when": 1796925245237,
       "tag": "0002_inbox_source",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796969574310,
+      "tag": "0003_console",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796983661576,
+      "tag": "0004_reconciliation",
+      "breakpoints": true
     }
   ]
 }

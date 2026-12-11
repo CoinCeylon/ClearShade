@@ -193,10 +193,12 @@ describe("the bank node's API", () => {
 
   it("answers an unexpected error with fixed text, and keeps what the error said for the log", async () => {
     const { app, logs } = await node();
-    app.get("/api/test/fails", () => {
+    // Every route under /api says who may call it (#39); these two are open to anyone.
+    const OPEN = { config: { access: "public" } } as const;
+    app.get("/api/test/fails", OPEN, () => {
       throw new Error("the ledger table is on fire");
     });
-    app.get("/api/test/upstream", () => {
+    app.get("/api/test/upstream", OPEN, () => {
       throw Object.assign(new Error("upstream said no"), { statusCode: 404 });
     });
 

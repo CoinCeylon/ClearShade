@@ -25,3 +25,4 @@ export * from "./schemas/sanctions.js";
 export * from "./log-error.js";
 export * from "./document-seal.js";
 export * from "./check-job.js";
+export * from "./core-banking.js";

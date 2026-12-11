@@ -486,3 +486,13 @@ pnpm banks:down                 # stops the three; their volumes are kept
 `pnpm onboard:bank` lists as `todo` the steps that need a network: adding the bank's leaf to the member tree on Midnight (`pnpm deploy:midnight`), adding Bank C to the registry on Cardano (`pnpm registry:update`), and the bank's platform API key. Run it again afterwards; a second run changes nothing.
 
 The three banks share the one proof server of `pnpm infra:up`, so it sees the private inputs of all three. That is acceptable only on one machine, for the demo: in production each bank runs its own.
+
+## 13. The back-office simulators (#44)
+
+Two demo tools stand for systems outside ClearShade: a carrier's system, which issues titles through the platform's public API with the carrier's API key, and a core-banking stub, which a bank's node pays loans out into. How to set them up and run them, what they print, and the curl fallback are in [simulators/README.md](../simulators/README.md).
+
+```bash
+cp simulators/.env.example simulators/.env      # then fill it in; git ignores it
+pnpm sim:carrier -- --bill CS-DOL-000123        # issue the demo's bill
+pnpm sim:bank -- --bank bank-a --port 4201      # Bank A's core stub; 4202 and 4203 for B and C
+```

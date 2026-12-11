@@ -788,6 +788,7 @@ describe.skipIf(!found.ok)("intents and signing", () => {
       tx.ttl = slotAt(now + 9 * 60_000);
       return tx;
     };
+    let checkId = "";
     const setRequest = (set: string, values: unknown[] = []) =>
       seeded.database.admin.query(`update financing_requests set ${set} where id = $1`, [
         requestId,
@@ -802,13 +803,25 @@ describe.skipIf(!found.ok)("intents and signing", () => {
          values ($1, $2, $3, $4, 'active', 'DEMO 000123', 'DEMO', 'DEMO123', '{}', $5, $5, $5), ($6, $2, $3, $4, 'active', 'DEMO 000124', 'DEMO', 'DEMO124', '{}', $5, $5, $5)`,
         [TITLE_ID, org["demo-ocean-line"], carrierKey, holderKey, "5a".repeat(32), "c2".repeat(32)],
       );
+      // A completed check is a whole signed report (0005_ai_check_storage.sql). Custody reads its hash
+      // only; the other parts are fixed, fictional bytes that sign nothing.
       const check = await seeded.database.admin.query<{ id: string }>(
-        "insert into ai_checks (title_id, requested_by, status, outcome, report_hash) values ($1, $2, 'completed', 'pass', $3) returning id",
-        [TITLE_ID, user[EMAIL.exporter], REPORT_HASH],
+        `insert into ai_checks (title_id, requested_by, organisation_id, status, outcome, extraction, report_json,
+           report_canonical, report_hash, signature, signer_public_key, ruleset_version, model_id, completed_at)
+         values ($1, $2, $3, 'completed', 'pass', '{}', '{}', '{}', $4, $5, $6, 'test', 'test', now()) returning id`,
+        [
+          TITLE_ID,
+          user[EMAIL.exporter],
+          org["demo-tea-exports"],
+          REPORT_HASH,
+          "5b".repeat(64),
+          "5c".repeat(32),
+        ],
       );
+      checkId = check.rows[0]?.id ?? "";
       const request = await seeded.database.admin.query<{ id: string }>(
         "insert into financing_requests (title_id, exporter_org_id, bank_org_id, check_id, status) values ($1, $2, $3, $4, 'open') returning id",
-        [TITLE_ID, org["demo-tea-exports"], org["bank-a"], check.rows[0]?.id],
+        [TITLE_ID, org["demo-tea-exports"], org["bank-a"], checkId],
       );
       requestId = request.rows[0]?.id ?? "";
     });
@@ -904,10 +917,15 @@ describe.skipIf(!found.ok)("intents and signing", () => {
       expect(await refusal(ask({ pledge: pledge({ reportHash: "e9".repeat(32) }) }))).toBe(
         "report-hash-mismatch",
       );
-      // A check with no report yet has no hash to match.
-      await seeded.database.admin.query("update ai_checks set report_hash = null");
+      // A check with no report yet has no hash to match. (A signed report cannot be changed, so this is
+      // another check of the same title, still queued.)
+      const queued = await seeded.database.admin.query<{ id: string }>(
+        "insert into ai_checks (title_id, requested_by, organisation_id) values ($1, $2, $3) returning id",
+        [TITLE_ID, user[EMAIL.exporter], org["demo-tea-exports"]],
+      );
+      await setRequest("check_id = $2", [queued.rows[0]?.id]);
       expect(await refusal(ask())).toBe("report-hash-mismatch");
-      await seeded.database.admin.query("update ai_checks set report_hash = $1", [REPORT_HASH]);
+      await setRequest("check_id = $2", [checkId]);
     });
 
     it("refuses a lender that is the holder or a custody key, and a title that is not free to pledge", async () => {

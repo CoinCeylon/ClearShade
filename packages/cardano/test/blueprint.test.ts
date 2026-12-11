@@ -417,8 +417,10 @@ describe("verifyDeployment", () => {
     ["traceLevel", (d) => (d.traceLevel = "verbose"), ["traceLevel"]],
   ];
 
+  // These edits are to the registry and the deposit: the file is taken without its title section,
+  // which has a test of its own below, so that each edit lists its own fields and no others.
   it.each(edits)("throws when %s is edited, and lists what differs", (_, edit, fields) => {
-    const deployment = preprod();
+    const deployment = { ...preprod(), title: null };
     edit(deployment);
     // Still a well-formed file: only the check against the blueprint catches the edit.
     expect(() => parseDeployment(deployment)).not.toThrow();
@@ -516,8 +518,29 @@ describe("verifyDeployment", () => {
     );
   });
 
+  it("lists the recorded title's parameters too when the registry or the deposit policy ID is edited", () => {
+    const fieldsAfter = (edit: (deployment: Deployment) => void): string[] => {
+      const deployment = preprod();
+      if (deployment.title === null) return [];
+      edit(deployment);
+      try {
+        verifyDeployment(blueprint, deployment);
+      } catch (error) {
+        return (error as DeploymentMismatchError).differences.map((difference) => difference.field);
+      }
+      return ["no error"];
+    };
+    // The title is applied to both policy IDs: a title recorded over another registry or deposit is caught.
+    const registry = fieldsAfter((d) => d.registry && (d.registry.policyId = flip(d.registry.policyId)));
+    const deposit = fieldsAfter((d) => d.deposit && (d.deposit.policyId = flip(d.deposit.policyId)));
+    if (preprod().title !== null) {
+      expect(registry).toContain("title.params[0] (registry_policy)");
+      expect(deposit).toContain("title.params[1] (deposit_policy)");
+    }
+  });
+
   it("passes a file with nothing deployed but the lock address, and says what is not deployed", () => {
-    const deployment = { ...preprod(), registry: null, deposit: null };
+    const deployment = { ...preprod(), registry: null, deposit: null, title: null };
     const { scripts, notDeployed } = verifyDeployment(blueprint, deployment);
     expect(Object.keys(scripts)).toEqual(["alwaysFail"]);
     expect(notDeployed).toEqual(expect.arrayContaining(["registry", "deposit"]));
@@ -525,7 +548,8 @@ describe("verifyDeployment", () => {
 
   describe("with a stand-in title in the blueprint", () => {
     const standIn = withStandInTitle();
-    const base = preprod();
+    // The committed file without its title section: these tests record a stand-in title themselves.
+    const base = { ...preprod(), title: null };
     const registryPolicy = base.registry?.policyId ?? "";
     const depositPolicy = base.deposit?.policyId ?? "";
     const title = applyParams(standIn, "title", [bytes(registryPolicy), bytes(depositPolicy)]);

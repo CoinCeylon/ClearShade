@@ -109,6 +109,23 @@ export async function organisationOfKeyHash(db: Db, keyHash: string): Promise<st
   return row?.organisationId;
 }
 
+/**
+ * The key hash of an organisation's key, or undefined. A key hash is public (it is what the chain
+ * knows the key by) and reading it needs no master key, so an endpoint that only has to know whether
+ * the caller's organisation holds a title can ask this without a `Custody`.
+ */
+export async function keyHashOf(
+  db: Db,
+  organisationId: string,
+  purpose: KeyPurpose,
+): Promise<string | undefined> {
+  const [row] = await db
+    .select({ keyHash: custodyKeys.keyHash })
+    .from(custodyKeys)
+    .where(and(eq(custodyKeys.organisationId, organisationId), eq(custodyKeys.purpose, purpose)));
+  return row?.keyHash;
+}
+
 export function createCustody(options: CustodyOptions): Custody {
   const { db, chain } = options;
   if (!/^[0-9a-f]{56}$/.test(options.titlePolicyId))
@@ -170,13 +187,7 @@ export function createCustody(options: CustodyOptions): Custody {
       );
       return made;
     },
-    keyHash: async (organisationId, purpose) => {
-      const [row] = await db
-        .select({ keyHash: custodyKeys.keyHash })
-        .from(custodyKeys)
-        .where(and(eq(custodyKeys.organisationId, organisationId), eq(custodyKeys.purpose, purpose)));
-      return row?.keyHash;
-    },
+    keyHash: (organisationId, purpose) => keyHashOf(db, organisationId, purpose),
     createIntent: (request) =>
       audited(null, request.organisationId, () => createIntent(intentContext(), request)),
     createPledgeIntent: (request) =>

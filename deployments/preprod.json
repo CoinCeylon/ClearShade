@@ -36,5 +36,18 @@
       "outputIndex": 0
     }
   },
-  "title": null
+  "title": {
+    "params": [
+      "baaff0969c36be6e1f4820be7bd0a17b810e75069a3cd50508caf2fd",
+      "16820ae274e55ff75ec47c12e49d29c5310ba9a8b459ef59bc14141c"
+    ],
+    "scriptHash": "2b15e40fe57ac1e9ac87de38f0f230e58bf91ae8c080a20eae07c47c",
+    "policyId": "2b15e40fe57ac1e9ac87de38f0f230e58bf91ae8c080a20eae07c47c",
+    "address": "addr_test1wq43teq0u4avr6dvsl0r3u8jxrjch7g6arqgpgsw4cruglq9lwskx",
+    "blueprintHash": "1e33d3152c3a2ac4b3c46d8da2609e7dacb0c93ce903ac96400472f7",
+    "referenceScript": {
+      "txHash": "7cfa2641af3dc513cdaf68fcb9a18943cb3d59afe709b0b012d492c415fc259e",
+      "outputIndex": 0
+    }
+  }
 }

@@ -393,6 +393,26 @@ export const documents = pgTable(
   ],
 );
 
+/** Where a check is (#41, #42). `completed` means it has a signed report; nothing else does. */
+export const AI_CHECK_STATUSES = [
+  "queued",
+  "extracting",
+  "extracted",
+  "needs_review",
+  "failed",
+  "completed",
+] as const;
+
+/**
+ * One AI document check (DESIGN §10). Two parties write here, and the grants of
+ * 0005_ai_check_storage.sql keep them apart:
+ *   - the API (`clearshade_app`) makes a check: title, who asked, `queued`. It cannot write an
+ *     extraction or any part of a report;
+ *   - the check worker (`clearshade_worker`) reads the documents, stores the extraction and the
+ *     signed report.
+ * A row that is `completed` holds a signed report and is never changed again: a trigger refuses the
+ * UPDATE for every role. A re-run is a new row.
+ */
 export const aiChecks = pgTable(
   "ai_checks",
   {
@@ -403,8 +423,17 @@ export const aiChecks = pgTable(
     requestedBy: uuid("requested_by")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
-    /** Where the check is. Its vocabulary belongs to the check worker (#41, #42); a new check is `queued`. */
+    /** The exporter organisation the check was started for: the title's holder at that moment. */
+    organisationId: uuid("organisation_id")
+      .notNull()
+      .references(() => organisations.id, { onDelete: "restrict" }),
+    /** One of `AI_CHECK_STATUSES`. A new check is `queued`. */
     status: text("status").notNull().default("queued"),
+    /**
+     * What was read from the documents, after grounding (`CheckExtraction` of @clearshade/shared).
+     * It quotes the documents. Not covered by the signature.
+     */
+    extraction: jsonb("extraction"),
     outcome: aiCheckOutcome("outcome"),
     /** The report, to query. */
     reportJson: jsonb("report_json"),
@@ -413,14 +442,17 @@ export const aiChecks = pgTable(
      * `jsonb` does not keep key order or number spelling, so the signed text is kept beside it.
      */
     reportCanonical: text("report_canonical"),
-    /** SHA-256 of `report_canonical`: what the signature covers. */
+    /** blake2b-256 of `report_canonical`: what the signature covers, and the pledge's `report_hash`. */
     reportHash: text("report_hash"),
     /** Ed25519, 64 bytes as hex. */
     signature: text("signature"),
     signerPublicKey: text("signer_public_key"),
     rulesetVersion: text("ruleset_version"),
     modelId: text("model_id"),
+    /** Not written by the check worker: an error's message can quote a document. See `error_type`. */
     error: text("error"),
+    /** Why a check failed: a short code such as `document-hash-mismatch`. Never a message. */
+    errorType: text("error_type"),
     completedAt: timestamptz("completed_at"),
     createdAt: createdAt(),
   },
@@ -430,6 +462,108 @@ export const aiChecks = pgTable(
     check("ai_checks_report_hash_format", isHex(table.reportHash, HASH_BYTES)),
     check("ai_checks_signature_format", isHex(table.signature, 64)),
     check("ai_checks_signer_public_key_format", isHex(table.signerPublicKey, 32)),
+    check(
+      "ai_checks_status_known",
+      sql`${table.status} IN (${sql.raw(AI_CHECK_STATUSES.map((status) => `'${status}'`).join(", "))})`,
+    ),
+    check("ai_checks_error_type_format", sql`${table.errorType} ~ '^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$'`),
+    // A check is completed exactly when it has a report, and a report is whole or absent.
+    check(
+      "ai_checks_completed_has_report",
+      sql`(${table.status} = 'completed') = (${table.reportCanonical} IS NOT NULL)`,
+    ),
+    check(
+      "ai_checks_report_is_whole",
+      sql`(
+        ${table.reportCanonical} IS NULL AND ${table.reportJson} IS NULL AND ${table.reportHash} IS NULL
+        AND ${table.signature} IS NULL AND ${table.signerPublicKey} IS NULL AND ${table.outcome} IS NULL
+        AND ${table.rulesetVersion} IS NULL AND ${table.modelId} IS NULL AND ${table.completedAt} IS NULL
+      ) OR (
+        ${table.reportCanonical} IS NOT NULL AND ${table.reportJson} IS NOT NULL AND ${table.reportHash} IS NOT NULL
+        AND ${table.signature} IS NOT NULL AND ${table.signerPublicKey} IS NOT NULL AND ${table.outcome} IS NOT NULL
+        AND ${table.rulesetVersion} IS NOT NULL AND ${table.modelId} IS NOT NULL AND ${table.completedAt} IS NOT NULL
+        AND ${table.extraction} IS NOT NULL
+      )`,
+    ),
+  ],
+);
+
+/**
+ * The documents a check was started on: the latest of each type at that moment, with the hash the
+ * file had then. Written once by the API when the check is made; nobody may change or remove a row.
+ */
+export const aiCheckDocuments = pgTable(
+  "ai_check_documents",
+  {
+    checkId: uuid("check_id")
+      .notNull()
+      .references(() => aiChecks.id, { onDelete: "cascade" }),
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => documents.id, { onDelete: "restrict" }),
+    type: documentType("type").notNull(),
+    sha256: text("sha256").notNull(),
+  },
+  (table) => [
+    // One document of each type in a check.
+    primaryKey({ name: "ai_check_documents_pkey", columns: [table.checkId, table.type] }),
+    index("ai_check_documents_document_id_idx").on(table.documentId),
+    check("ai_check_documents_sha256_format", isHex(table.sha256, HASH_BYTES)),
+  ],
+);
+
+/**
+ * The model's answers, kept so that a check run again sends only a changed file to the model (#41).
+ * Keyed by the file's hash, the document type, the prompt version and the model that was asked.
+ *
+ * An answer quotes its document, so it is kept as the documents are: `sealed` is the answer under
+ * the document key (IV, tag, ciphertext), bound to its key columns. The API's role has no right on
+ * this table at all.
+ */
+export const aiExtractionCache = pgTable(
+  "ai_extraction_cache",
+  {
+    sha256: text("sha256").notNull(),
+    docType: documentType("doc_type").notNull(),
+    promptVersion: text("prompt_version").notNull(),
+    model: text("model").notNull(),
+    sealed: bytea("sealed").notNull(),
+    keyVersion: integer("key_version").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({
+      name: "ai_extraction_cache_pkey",
+      columns: [table.sha256, table.docType, table.promptVersion, table.model],
+    }),
+    check("ai_extraction_cache_sha256_format", isHex(table.sha256, HASH_BYTES)),
+    check("ai_extraction_cache_key_version_positive", sql`${table.keyVersion} >= 1`),
+  ],
+);
+
+/**
+ * Painted pages (#60): for a file's hash, a page and the version of the analysis, which runs of text
+ * a reader can see. Whoever can write a row here can make hidden text count as visible, so:
+ *   - only the check worker's role may write, and the API's role has no right on the table at all;
+ *   - `sealed` is the page under the document key, bound to its key columns: a row written by
+ *     someone without that key does not open, and the page is painted again.
+ */
+export const aiPageCache = pgTable(
+  "ai_page_cache",
+  {
+    sha256: text("sha256").notNull(),
+    /** 1-based. */
+    page: integer("page").notNull(),
+    version: text("version").notNull(),
+    sealed: bytea("sealed").notNull(),
+    keyVersion: integer("key_version").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({ name: "ai_page_cache_pkey", columns: [table.sha256, table.page, table.version] }),
+    check("ai_page_cache_sha256_format", isHex(table.sha256, HASH_BYTES)),
+    check("ai_page_cache_page_positive", sql`${table.page} >= 1`),
+    check("ai_page_cache_key_version_positive", sql`${table.keyVersion} >= 1`),
   ],
 );
 

@@ -47,9 +47,13 @@ export async function eventFixture(seeded: Seeded): Promise<Fixture> {
       BL_SALT_B,
     ],
   );
+  // A completed check is a whole signed report (0005_ai_check_storage.sql). The feed reads its hash
+  // only; the other parts are fixed, fictional bytes that sign nothing.
   const check = await admin.query<{ id: string }>(
-    "insert into ai_checks (title_id, requested_by, status, outcome, report_hash) values ($1, $2, 'completed', 'pass', $3) returning id",
-    [TITLE_A, users.rows[0]?.id, REPORT_HASH],
+    `insert into ai_checks (title_id, requested_by, organisation_id, status, outcome, extraction, report_json,
+       report_canonical, report_hash, signature, signer_public_key, ruleset_version, model_id, completed_at)
+     values ($1, $2, $3, 'completed', 'pass', '{}', '{}', '{}', $4, $5, $6, 'test', 'test', now()) returning id`,
+    [TITLE_A, users.rows[0]?.id, org["demo-tea-exports"], REPORT_HASH, "5b".repeat(64), "5c".repeat(32)],
   );
   const checkId = check.rows[0]?.id ?? "";
   const request = async (titleId: string, bank: string) =>

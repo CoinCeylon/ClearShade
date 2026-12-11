@@ -15,8 +15,10 @@ import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from "fas
 
 import type { Config } from "./config.js";
 import type { RandomBytes } from "./auth/api-keys.js";
+import type { CheckQueue, FinancingRequestLookup } from "./checks/ports.js";
 import type { Db } from "./db/client.js";
 import type { AppPool } from "./db/pool.js";
+import type { DocumentFiles } from "./documents/files.js";
 import { loggerOptions, type LogStream } from "./logging.js";
 import { authPlugin } from "./plugins/auth.js";
 import { healthPlugin, type ReadinessChecks } from "./plugins/health.js";
@@ -46,6 +48,12 @@ export type AppDeps = {
   now?: () => Date;
   /** Where random bytes for session tokens and API keys come from. Left out, the system's. */
   random?: RandomBytes;
+  /** Where the sealed files of uploaded documents go (#41). Left out, uploads are refused with 503. */
+  documentFiles?: DocumentFiles;
+  /** Hands a new check to the worker's queue (#41, #33). Left out, starting a check is refused with 503. */
+  checkQueue?: CheckQueue;
+  /** Which financing requests reference a check (#42). Left out, the `financing_requests` table is read. */
+  financingRequests?: FinancingRequestLookup;
 };
 
 declare module "fastify" {

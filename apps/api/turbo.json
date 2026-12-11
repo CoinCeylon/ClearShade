@@ -3,7 +3,15 @@
   "extends": ["//"],
   "tasks": {
     "test": {
-      "inputs": ["$TURBO_DEFAULT$", "../../.env.example", "../worker/src/**"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../../.env.example",
+        "../worker/src/**",
+        "../worker/test/checks/**",
+        "../worker/scripts/fixtures/**",
+        "../worker/fixtures/**",
+        "../worker/data/sanctions/fictional/**"
+      ],
       "env": ["DATABASE_URL"]
     }
   }

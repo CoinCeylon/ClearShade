@@ -133,3 +133,10 @@ holds the compiled scripts. Nothing is signed with a real key and nothing is sen
 
 `pnpm --filter @clearshade/cardano test:devnet` and `test:preprod` run the flow in `integration/`
 against a chain. They need a deployment and funded test keys, and are never part of `pnpm test`.
+
+`pnpm cardano:smoke --network preprod [--flow issue|pledge|sale|bank-sale|enforce|surrender|all] [--resume]`
+is the opt-in smoke run a person starts once the title is deployed: the same five life cycles with
+real transactions, built by these builders alone, with an explorer link for each step
+([`docs/SETUP.md`](../../docs/SETUP.md), section 11). The carrier, the fee sponsor and the member
+bank sign with their own test keys; the importer is the deployer's wallet, and the exporter and the
+lender are accounts 1 and 2 of the deployer's mnemonic, so no key is generated for it.

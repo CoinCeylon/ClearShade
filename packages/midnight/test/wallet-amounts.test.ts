@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  formatDust,
-  formatNight,
-  minimumDust,
-  networkConfig,
-  parseMidnightNetwork,
-  parseNight,
-} from "../src/lib/midnight-wallet.js";
+import { formatDust, formatNight, minimumDust, parseNight } from "../src/wallet.js";
 
 describe("tNIGHT amounts", () => {
   it("reads whole and decimal tNIGHT as Stars (10^6 per tNIGHT)", () => {
@@ -32,23 +25,5 @@ describe("DUST readiness", () => {
     expect(minimumDust({})).toBe(60n * 10n ** 15n);
     expect(minimumDust({ MIDNIGHT_MIN_DUST: "1.5" })).toBe(1_500n * 10n ** 12n);
     expect(() => minimumDust({ MIDNIGHT_MIN_DUST: "lots" })).toThrow();
-  });
-});
-
-describe("Midnight networks", () => {
-  it("accepts test networks only", () => {
-    expect(parseMidnightNetwork("preview")).toBe("preview");
-    expect(() => parseMidnightNetwork("mainnet")).toThrow(/test networks only/);
-  });
-
-  it("never points Preview at a local .env", () => {
-    const local = {
-      MIDNIGHT_NETWORK_ID: "undeployed",
-      MIDNIGHT_INDEXER_URL: "http://127.0.0.1:8088/api/v4/graphql",
-    };
-    expect(networkConfig("preview", local).indexer).toBe(
-      "https://indexer.preview.midnight.network/api/v4/graphql",
-    );
-    expect(networkConfig("undeployed", local).indexer).toBe("http://127.0.0.1:8088/api/v4/graphql");
   });
 });

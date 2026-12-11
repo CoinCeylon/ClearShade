@@ -1,0 +1,223 @@
+# @clearshade/bank-node
+
+The service each bank runs for itself: its own database, its own keys and its own Midnight wallet.
+Loan data lives here and never on the platform, and the bank's one-time pledge keys are derived
+here. One image, three configurations: Bank A (Colombo, lender) on port 4101, Bank B (Colombo) on
+4102, Bank C (Hamburg, the importer's bank) on 4103.
+
+Design: [DESIGN §9](../../docs/DESIGN.md#9-bank-node), [§4.3](../../docs/DESIGN.md#43-data-ownership),
+[§6.3](../../docs/DESIGN.md#63-private-state-and-witnesses-per-bank-in-the-bank-node) and
+[§12.2](../../docs/DESIGN.md#122-keys).
+
+This package is the base (#30): configuration, database, key manager, Midnight client, platform
+client, officer sign-in and health. The financing saga and the signing policy (#31), the console's
+endpoints, roles and CSRF (#39) and reconciliation (#40) are built on it.
+
+## Run one bank
+
+Everything below is for Bank A; use `b` and `c` for the others. Test networks only.
+
+```sh
+cp apps/bank-node/.env.example apps/bank-node/.env.bank-a     # then fill it in; the file is git-ignored
+pnpm infra:up                                                  # PostgreSQL, proof server, Midnight node and indexer
+pnpm --filter @clearshade/bank-node keys:init --bank a         # the root of the one-time keys; never overwrites
+pnpm --filter @clearshade/bank-node db:migrate --bank a        # creates the tables in bank_a
+pnpm --filter @clearshade/bank-node seed --bank a              # one officer; the password is printed once
+pnpm --filter @clearshade/bank-node dev:a                      # http://bank-a.localhost:4101
+```
+
+The node also needs the bank's Midnight wallet seed and member secret
+([SETUP §5](../../docs/SETUP.md#5-midnight-preview-wallets-11) and
+[§8](../../docs/SETUP.md#8-the-financing-registry-on-the-local-midnight-network-12)), the
+consortium's pepper, its platform API key, and a deployed registry (`MIDNIGHT_DEPLOYMENT`).
+
+If a variable is missing or wrong, the node prints the variable's name and what it must be and
+exits with status 1. If a secret file is missing, is readable by other users or has the wrong
+shape, it prints the file's path and exits with status 1. It never prints a value.
+
+| Address                                                            | What it is                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /healthz`                                                     | The process is up. Checks nothing else                                                                                                                                                                                           |
+| `GET /readyz`                                                      | 200 when the bank's database, the platform API, Koios, the proof server and the Midnight indexer answer and the wallet is synced; 503 naming the ones that do not. A 200 also reports the wallet's DUST and warns when it is low |
+| `GET /api/config`                                                  | The bank's name, theme and roles, for the console. Public                                                                                                                                                                        |
+| `POST /api/auth/sign-in`, `POST /api/auth/sign-out`, `GET /api/me` | Officer sign-in and the current session                                                                                                                                                                                          |
+
+The wallet syncs in the background: minutes on a first start, seconds after. Until it has, `/readyz`
+answers 503 naming `midnightWallet`; the node already serves the console and reads claims.
+
+## Configuration
+
+`src/config.ts` is the list of every variable, as a zod schema, and `.env.example` in this folder
+lists each one with what it is for (a test fails until a new variable is there). Three points
+differ from what issue #30 first named:
+
+- Cardano is read through **Koios** (`KOIOS_URL`), as the design and the platform API do. There is
+  no Blockfrost variable.
+- The console's look is `BANK_THEME` and `BANK_ROLES`, as the console host (#36) reads them.
+- `SECRETS_DIR` names the folder; the file names inside it are fixed (below).
+
+## Keys and secrets
+
+| File in `SECRETS_DIR` (`.keys/<bank>/`) | What it is                                       | Made by                                   |
+| --------------------------------------- | ------------------------------------------------ | ----------------------------------------- |
+| `midnight-wallet.seed`                  | The Midnight wallet's seed                       | `pnpm midnight:wallet new --party <bank>` |
+| `member-secret.hex`                     | The Midnight member secret                       | `pnpm midnight:member gen --party <bank>` |
+| `pepper.hex`                            | The consortium's shared pepper for shipment keys | Given to each member bank                 |
+| `one-time-root.seed`                    | The root of the one-time pledge keys             | `keys:init`                               |
+
+Each is 32 bytes as hexadecimal and must be readable by its owner only (`chmod 600`); the node
+checks both at start-up. The platform API key, the private-state password and, for Bank C only,
+the Cardano member key have their own paths in the configuration.
+
+**One-time keys.** A pledge is held by a key used once. Key number `i` is the payment key at
+`m/1852'/1815'/i'/0/0` under the root. The account level is hardened, so no extended public key
+exists that could link two of a bank's loans. The database stores the path and the key hash, never
+a key; the private key is derived in memory for one signature and dropped. Every allocation and
+every signature writes a row to the audit log. `one-time-root.seed` is never overwritten: every key
+the bank has used derives from it, so back it up with the bank's other keys.
+
+**Nothing leaves.** No response, log line, error or audit row holds a seed, a private key, the
+member secret, the pepper, a claim secret or a nonce. The key manager has no method that returns
+one. As a net under that rule, every log line and every response body is checked against the
+secrets the process holds before it goes out, and a test drives the node through its routes and
+its error paths and searches everything it sent and wrote.
+
+**What the platform is sent.** A one-time key hash, a claim commitment, a report hash, a date, a
+witness, a reason code. The platform client has no method that takes a loan amount, a client
+reference or terms, and its request bodies are strict, so a field that is not listed cannot be sent.
+
+## The proof server
+
+The proof server receives the private inputs of every Midnight proof: the bank's member secret,
+its claim secrets and the shipment key. **It must run beside the bank node, on a network the bank
+controls.** A bank never uses a proof server run by the platform, by another bank or by a public
+provider.
+
+`PROOF_SERVER_URL` is this machine by default (`http://127.0.0.1:6300`). For a node in a container,
+`PROOF_SERVER_ALLOWED_HOSTS` lists the proof server's host names on the bank's private network. It
+is empty by default, takes only names with no dot and private addresses, and the node refuses a
+public address in every case.
+
+## The database
+
+`src/db/schema.ts` is the schema; `drizzle/` holds the migrations. Each bank has its own database
+and role (`bank_a`, `bank_b`, `bank_c`), and no role can reach another bank's database.
+
+The audit log is append-only. A trigger refuses `UPDATE`, `DELETE` and `TRUNCATE` on it for every
+role, the superuser included, and the role that runs the node has no right to do any of the three.
+The role that owns the table could still drop the trigger: in production the node runs as a role
+that does not own its tables, and the log is also shipped to a store the bank's operators cannot
+change.
+
+After a change to the schema: `pnpm --filter @clearshade/bank-node db:generate`, then commit the
+new file in `drizzle/`.
+
+## Officer sign-in
+
+Passwords are stored as argon2id hashes and nothing else; the database refuses any other form.
+A session is a random token in a cookie that is `HttpOnly`, `SameSite=Strict` and host-only, with
+one name per bank (`cs_bank_a_session`); in production it is also `Secure` and carries the
+`__Host-` prefix. The database keeps a keyed hash of the token, never the token. Sign-in answers
+an unknown email exactly as it answers a wrong password and does the same work for both, and it
+is limited to 5 attempts per email in 15 minutes and 30 per address in 5 minutes.
+
+Open each console on its own host name (`http://bank-a.localhost:4101`), never on plain
+`localhost`: browsers do not keep cookies apart by port.
+
+Roles on routes and the CSRF check come with #39. Until then the only routes that change anything
+are sign-in and sign-out.
+
+## The financing saga
+
+The saga is the only link between the two chains, and it protects one rule: **a live pledge
+always has a live claim**. It runs each financing case through the eleven steps of
+[DESIGN §7.1](../../docs/DESIGN.md#71-financing-saga-run-by-the-lending-banks-node), keeps its
+place in the bank's database after every step, and after a crash rebuilds what happened from the
+two chains before it does anything else.
+
+| Step                | What happens                                                                                                                                                                     |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 Intake            | A case opens: a financing request from the platform's event feed, or a case from the bank's own loan system. A request seen twice opens nothing                                  |
+| 2 Verify            | The bank reads the title from Cardano by its policy token and checks it itself: Active, carrier in the registry, holder, bill commitment, and the AI report's hash and signature |
+| 3 Already financed? | The shipment's key is looked up on Midnight. A live claim ends the case with "Already financed by a member bank", and never more                                                 |
+| 4 Approval          | The saga waits for an officer, who fixes the amount, the tenor and the collateral method                                                                                         |
+| 5 Secrets first     | The claim secret, and for a pledge the nonce and the one-time key, are committed to the database before anything is sent                                                         |
+| 6 Claim             | `registerClaim` on Midnight. The step looks at the chain first, so a repeat finds its own claim                                                                                  |
+| 7 Pledge request    | The platform is asked to build the Pledge transaction, from public fields only                                                                                                   |
+| 8 Signing policy    | The transaction is checked against what the bank approved. Its ID and upper bound are stored before anything is signed                                                           |
+| 9 Sign and confirm  | The one-time key signs; the bank watches Cardano itself until 3 confirmations                                                                                                    |
+| 10 Compensation     | If the pledge did not happen and cannot happen any more, the claim is given up                                                                                                   |
+| 11 Disburse         | The bank's own system is told to pay, once                                                                                                                                       |
+
+A loan is secured by the claim alone or by the claim and a pledge of the title
+([DESIGN §7.4](../../docs/DESIGN.md#74-claim-only-loans)). A **claim-only** loan goes from step 6
+straight to step 11: it has no one-time key, no nonce and nothing on Cardano.
+
+Until the console exists (#39), a waiting case is approved from the command line:
+
+```sh
+pnpm --filter @clearshade/bank-node saga:approve <requestId> --amount 250000.00 --tenor-days 90 --bank a
+#   --method claim_and_pledge | claim_only     --currency USD     --client-ref <text>
+```
+
+**The signing policy** (`src/policy/signing-policy.ts`) decides whether the one-time key signs.
+The platform builds the transaction and is not trusted. The key signs only if the transaction
+spends exactly the title the bank verified, returns it to the title address with exactly the
+`Pledged` datum the bank encodes itself, carries the `Pledge` redeemer with exactly that pledge,
+takes its other inputs and collateral from the fee sponsor and pays change only to it, mints
+nothing, withdraws nothing, carries no certificate, names the holder and the one-time key as
+its only required signers, is for Preprod, and stops being valid within 10 minutes. Any
+difference is a refusal with its reasons recorded; nothing is ever fixed up, and no setting
+switches a check off. The transaction is decoded by a small strict reader of its own
+(`src/chain/tx-decode.ts`): a field it does not know is a refusal.
+
+**Compensation** gives a claim up only when the chain's tip is past the upper bound of every
+transaction the saga signed, by a margin of 120 slots, and none of them is on the chain. The tip
+is the chain's own; the node's clock is never used for this, because a fast clock would release
+a claim while the pledge can still land.
+
+**The release guard** (`src/policy/release-guard.ts`) is the only code that calls `releaseClaim`.
+It refuses while a signed Pledge can still land, and while the title is Pledged, or Listed with
+a pledge, to the loan's one-time key. A claim that never had a pledge is released when the bank
+says the loan is closed.
+
+Cardano is read through Koios (`src/chain/cardano-reader.ts`), never through the platform, and a
+title is always found by its policy token.
+
+| Variable              | For                                                                                                                                           |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FEE_SPONSOR_ADDRESS` | The platform's fee sponsor. Without it, and until the title contract is in `deployments/preprod.json`, the node lends against the claim alone |
+| `ENFORCE_ROUNDING`    | `week` (default): `enforceable_after` is rounded up to a week. `hour` is taken only with `DEMO_MODE=true`                                     |
+
+## Tests
+
+```sh
+pnpm --filter @clearshade/bank-node test
+```
+
+Nothing real is contacted: the platform is a fake server, the Midnight wallet a fake over the
+contract simulator, and the readiness checks are passed in. The tests that need PostgreSQL (the
+audit log, key allocation, sign-in, the search for secrets) run when `DATABASE_URL` names a server
+they may create databases on; each test file makes and drops its own. Without it they are skipped,
+and on CI that is a failure:
+
+```sh
+docker run -d --name bank-node-test-pg -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:16.16
+DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/postgres pnpm --filter @clearshade/bank-node test
+docker rm -f bank-node-test-pg
+```
+
+`src/midnight/sdk.ts`, the few lines that open the real wallet, is the one file these tests do not
+run: it needs a node, an indexer and a proof server. The integration tests of `packages/midnight`
+run the same calls against the local network.
+
+## Demo limits
+
+- Claim secrets and nonces are kept in the bank's database, and the wallet seed, the member secret
+  and the one-time key root are files on disk. In production they belong under a KMS or a hardware
+  security module, and the node asks it to sign.
+- Each bank keeps its own Midnight private-state directory (`PRIVATE_STATE_DIR`). Back it up with
+  the bank's database: without both, the bank cannot prove that a claim is its own, and so cannot
+  release it.
+- The sign-in limit is kept in memory, per process. It is enough for one node per bank; several
+  nodes behind a balancer need a shared store.

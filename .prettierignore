@@ -17,3 +17,6 @@ deployments/*.json
 apps/worker/data/sanctions
 # written by drizzle-kit (#14) in its own layout
 apps/api/drizzle/meta
+
+# written by drizzle-kit generate (#30) in its own layout
+apps/bank-node/drizzle/meta

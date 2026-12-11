@@ -11,3 +11,5 @@ export {
   type JsonValue,
   type NewEvent,
 } from "./append.js";
+/** Whose key a key hash is: custody's public entry answers, with the organisation's ID and nothing of the key. */
+export { organisationOfKeyHash } from "../custody/index.js";

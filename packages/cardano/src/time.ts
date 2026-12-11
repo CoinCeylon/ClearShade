@@ -131,6 +131,73 @@ export function lowerSlotAfter(ms: bigint, config: SlotConfig): number {
   return toSlot(BigInt(config.zeroSlot) + slotsSince(ms, config).whole + 1n);
 }
 
+/**
+ * The first slot whose start is at or after `ms`: the earliest valid `invalidBefore` for an
+ * Enforce, whose validator wants the lower bound at or after `enforceable_after`. A time before
+ * the network's fixed-length slots began gives the network's first such slot.
+ */
+export function firstSlotAtOrAfter(ms: bigint, config: SlotConfig): number {
+  return ms <= BigInt(checked(config).zeroTime) ? config.zeroSlot : lowerSlotAtOrAfter(ms, config);
+}
+
+/**
+ * The first slot whose start is strictly after `ms`: the earliest valid `invalidBefore` for a
+ * cancellation by anyone, whose validator wants the lower bound after `expires_at`. A time before
+ * the network's fixed-length slots began gives the network's first such slot.
+ */
+export function firstSlotAfter(ms: bigint, config: SlotConfig): number {
+  return ms < BigInt(checked(config).zeroTime) ? config.zeroSlot : lowerSlotAfter(ms, config);
+}
+
+// --- When a pledge can be enforced ------------------------------------------------------------
+
+const HOUR_MS = 3_600_000n;
+const WEEK_MS = 7n * 24n * HOUR_MS;
+
+/**
+ * How a pledge's `enforceable_after` is rounded up (DESIGN §5.5): to a whole week, so that the
+ * chain shows only a rough tenor, or to a whole hour in demo mode, so that Enforce can be shown
+ * live. Weeks count from the Unix epoch, so a week ends on a Thursday at 00:00 UTC.
+ */
+export type EnforceRounding = "week" | "hour";
+
+/**
+ * The `enforceable_after` of a pledge made at `pledgedAtMs` for a loan of `tenorMs`: the end of
+ * the loan, rounded up to the next whole week (or hour). A time already on a boundary stays.
+ * Hour rounding is a demo setting and is refused unless `demoMode` is exactly true.
+ */
+export function enforceableAfterFor(pledge: {
+  pledgedAtMs: bigint;
+  tenorMs: bigint;
+  rounding: EnforceRounding;
+  demoMode?: boolean;
+}): bigint {
+  const { pledgedAtMs, tenorMs, rounding } = pledge;
+  if (typeof pledgedAtMs !== "bigint" || typeof tenorMs !== "bigint")
+    throw new SlotTimeError("a time and a tenor must be bigints of milliseconds");
+  if (pledgedAtMs < 0n || tenorMs < 0n) throw new SlotTimeError("a time and a tenor cannot be negative");
+  if (rounding !== "week" && rounding !== "hour")
+    throw new SlotTimeError("enforceable_after is rounded up to a week, or to an hour in demo mode");
+  if (rounding === "hour" && pledge.demoMode !== true)
+    throw new SlotTimeError("rounding enforceable_after to the hour is allowed only with DEMO_MODE=true");
+  const step = rounding === "week" ? WEEK_MS : HOUR_MS;
+  const due = pledgedAtMs + tenorMs;
+  return ((due + step - 1n) / step) * step;
+}
+
+/**
+ * When a pledge made at `pledgedAtMs` could first be enforced: its `enforceable_after`, and the
+ * first slot (with the time it begins) that an Enforce may be valid from.
+ */
+export function whenEnforceable(
+  pledge: { pledgedAtMs: bigint; tenorMs: bigint; rounding: EnforceRounding; demoMode?: boolean },
+  config: SlotConfig,
+): { enforceableAfter: bigint; firstSlot: number; firstSlotMs: bigint } {
+  const enforceableAfter = enforceableAfterFor(pledge);
+  const firstSlot = firstSlotAtOrAfter(enforceableAfter, config);
+  return { enforceableAfter, firstSlot, firstSlotMs: slotToPosixMs(firstSlot, config) };
+}
+
 // --- The chain tip ----------------------------------------------------------------------------
 
 /** Anything that can say which block is the latest. */

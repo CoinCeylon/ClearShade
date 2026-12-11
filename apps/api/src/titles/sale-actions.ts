@@ -26,6 +26,7 @@ import {
   buildBuy,
   buildCancelListing,
   buildList,
+  findRegistryUtxo,
   findTitleUtxo,
   ListingNotExpiredError,
   paymentKeyHash,
@@ -33,6 +34,7 @@ import {
   type BuiltTx,
   type SaleTerms,
 } from "@clearshade/cardano";
+import { termsHash, type ModeATerms } from "@clearshade/shared";
 import { eq } from "drizzle-orm";
 
 import type { DbTransaction } from "../db/client.js";
@@ -85,7 +87,13 @@ export type ListingProposal = {
   expiresAt: number;
   settlement:
     | { kind: "atomic_swap"; price: bigint }
-    | { kind: "bank_confirmed"; buyerBankKeyHash: string; buyerBankOrganisationId?: string };
+    | {
+        kind: "bank_confirmed";
+        buyerBankKeyHash: string;
+        buyerBankOrganisationId?: string;
+        /** An unpledged title only: the terms the platform hashes. */
+        terms?: ModeATerms;
+      };
   requestId?: string;
 };
 
@@ -215,9 +223,34 @@ export function createSaleActions(deps: SaleDeps) {
           throw problem("title-state", "The title is pledged, and its lender is not known to the platform.");
       }
 
-      // An unpledged bank-confirmed sale needs the hash of terms the platform would keep: not built yet.
-      if (!pledged && input.settlement.kind !== "atomic_swap")
-        throw problem("title-state", "A bank-confirmed sale of an unpledged title is not built yet.");
+      let ownTerms: { terms: ModeATerms; salt: string; hash: string } | undefined;
+      if (input.settlement.kind === "bank_confirmed") {
+        const { settlement } = input;
+        // The buyer's bank confirms the payment with its key in the registry: it must be there.
+        let registry;
+        try {
+          registry = await findRegistryUtxo(reader);
+        } catch (error) {
+          throw refusal(error);
+        }
+        if (!registry.datum.banks.includes(settlement.buyerBankKeyHash))
+          throw invalid("buyerBankKeyHash", "not a bank in the registry");
+        // The terms of a pledged title are the lender's to hash. The platform takes none of them.
+        if (pledged && settlement.terms !== undefined)
+          throw invalid("terms", "never sent for a pledged title: its lender approves with their hash");
+        if (!pledged) {
+          if (settlement.terms === undefined)
+            throw invalid("terms", "required for a title that is not pledged");
+          if (settlement.terms.lender_amount !== 0)
+            throw invalid("terms.lender_amount", "0 for a title that is not pledged: there is no lender");
+          const salt = deps.random(32);
+          ownTerms = {
+            terms: settlement.terms,
+            salt: Buffer.from(salt).toString("hex"),
+            hash: Buffer.from(termsHash(salt, settlement.terms)).toString("hex"),
+          };
+        }
+      }
 
       const base = {
         titleId: input.titleId,
@@ -248,7 +281,15 @@ export function createSaleActions(deps: SaleDeps) {
                 mode: "bank_confirmed",
                 buyerBankKeyHash: input.settlement.buyerBankKeyHash,
                 buyerBankOrgId: input.settlement.buyerBankOrganisationId ?? null,
-                status: "awaiting_lender",
+                ...(ownTerms === undefined
+                  ? { status: "awaiting_lender" }
+                  : {
+                      // Unpledged only (and a constraint refuses anything else): the operator sees these.
+                      modeATerms: ownTerms.terms,
+                      termsSalt: ownTerms.salt,
+                      termsHash: ownTerms.hash,
+                      status: "listed",
+                    }),
               },
         )
         .returning();
@@ -266,15 +307,20 @@ export function createSaleActions(deps: SaleDeps) {
         );
         return { listingId: listing.id, status: "awaiting_lender" };
       }
-      if (input.settlement.kind !== "atomic_swap") throw new Error("unreachable: refused before the row");
-
       try {
         const row = await buildListFor(
           listing,
           {
             buyer: buyerKey,
             expiresAt: BigInt(input.expiresAt),
-            settlement: { kind: "AtomicSwap", price: input.settlement.price, lenderAmount: 0n },
+            settlement:
+              input.settlement.kind === "atomic_swap"
+                ? { kind: "AtomicSwap", price: input.settlement.price, lenderAmount: 0n }
+                : {
+                    kind: "BankConfirmed",
+                    buyerBank: input.settlement.buyerBankKeyHash,
+                    termsHash: ownTerms?.hash ?? "",
+                  },
           },
           null,
           false,

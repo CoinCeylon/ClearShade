@@ -18,7 +18,7 @@
  * The answer to a bank's node is the shape its client reads (`{ listings: [...] }`); the answer
  * to a portal is the shape the web app reads (`{ items: [...] }`).
  */
-import { Hex32, KeyHash, TitleId } from "@clearshade/shared";
+import { Hex32, KeyHash, ModeATerms, TitleId } from "@clearshade/shared";
 import type { FastifyPluginCallbackZod } from "fastify-type-provider-zod";
 import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
@@ -54,6 +54,9 @@ const ListingCreate = z
       buyerBankOrganisationId: z.uuid().optional(),
       buyerBankKeyHash: KeyHash.optional().describe("The buyer's bank's key in the Cardano registry."),
       expiresAt: z.number().int().positive(),
+      terms: ModeATerms.optional().describe(
+        "For a title that is NOT pledged, and required then: the platform hashes these terms, and so sees them. For a pledged title they are refused: its lender sends the hash and nothing else.",
+      ),
     }),
   ])
   .describe("Who the title is offered to, how the sale is settled, and until when.");
@@ -126,6 +129,10 @@ const ListingView = z.strictObject({
   transactionId: z.string().optional(),
   buyTransactionId: z.string().optional(),
   fundsConfirmedAt: z.iso.datetime().optional(),
+  terms: ModeATerms.optional().describe(
+    "A bank-confirmed sale of a title that was not pledged: its terms, to the seller and the buyer's bank.",
+  ),
+  termsSalt: Hex32.optional().describe("With `terms`: the salt their hash on Cardano was made with."),
   releaseTransactionId: z.string().optional(),
 });
 
@@ -256,6 +263,12 @@ export const listingRoutes: FastifyPluginCallbackZod = (app, _options, done) => 
       ...(listing.fundsConfirmedAt === null
         ? {}
         : { fundsConfirmedAt: listing.fundsConfirmedAt.toISOString() }),
+      // Kept for an unpledged title only (a constraint says so): the buyer's bank checks the hash with them.
+      ...((role === "seller" || role === "buyer_bank") &&
+      listing.modeATerms !== null &&
+      listing.termsSalt !== null
+        ? { terms: ModeATerms.parse(listing.modeATerms), termsSalt: listing.termsSalt }
+        : {}),
       ...(listing.releaseTransactionId === null
         ? {}
         : { releaseTransactionId: listing.releaseTransactionId }),
@@ -321,6 +334,7 @@ export const listingRoutes: FastifyPluginCallbackZod = (app, _options, done) => 
           ...(body.buyerBankOrganisationId === undefined
             ? {}
             : { buyerBankOrganisationId: body.buyerBankOrganisationId }),
+          ...(body.terms === undefined ? {} : { terms: body.terms }),
         };
       }
       const started = await titleActions.proposeListing({

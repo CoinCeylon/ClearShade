@@ -1,4 +1,5 @@
 import { readTransaction } from "@clearshade/cardano";
+import { termsHash } from "@clearshade/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { LIFE_CYCLE_LIMIT_MS, SET_UP_LIMIT_MS } from "../../../../packages/cardano/test/chain-fixture.js";
@@ -7,7 +8,7 @@ import { EMAIL, signIn } from "../auth/harness.js";
 import { findTestDatabase } from "../db/harness.js";
 import { expectProblem } from "../helpers.js";
 import { LENDER_KEY, SPONSOR_KEY, STRANGER_KEY, testKey, WALLET_KEY, witnessSet } from "./harness.js";
-import { DAY, pledgedScene, type PledgedScene } from "./pledged-scene.js";
+import { DAY, issuedScene, pledgedScene, type IssuedScene, type PledgedScene } from "./pledged-scene.js";
 
 const found = await findTestDatabase();
 const MINUTE = 60_000;
@@ -17,6 +18,13 @@ const BUYER_BANK_KEY = testKey(0x07);
 /** Hashes of made-up payment references. The references themselves exist nowhere. */
 const PAYMENT_REF = "9a".repeat(32);
 const TERMS_HASH = "74".repeat(32);
+/** Made-up terms of a sale of a title that is not pledged. The account is no account. */
+const TERMS = {
+  price: 5_000_000,
+  lender_amount: 0,
+  currency: "USD",
+  remittance_account: "TEST-ACCOUNT-0001",
+};
 
 type Pending = {
   id: string;
@@ -28,13 +36,24 @@ type Pending = {
 
 /** A pledged title listed for a bank-confirmed sale to the importer, confirmed by Bank B: built, signed, landed. */
 async function listedForBanks(scene: PledgedScene): Promise<string> {
-  const proposed = await scene.post(scene.exporter.headers, `/v1/titles/${scene.titleId}/listings`, {
+  const proposal = {
     settlement: "bank_confirmed",
     buyerOrganisationId: scene.world.org["demo-imports-hamburg"],
     buyerBankOrganisationId: scene.world.org["bank-b"],
     buyerBankKeyHash: BUYER_BANK_KEY.keyHash,
     expiresAt: scene.world.now().getTime() + 3 * DAY,
-  });
+  };
+  // The terms of a pledged title, however well-formed, are refused and kept nowhere.
+  for (const terms of [TERMS, { ...TERMS, lender_amount: 35_000 }]) {
+    const refused = await scene.post(scene.exporter.headers, `/v1/titles/${scene.titleId}/listings`, {
+      ...proposal,
+      terms,
+    });
+    expectProblem(refused, 400, "validation-error");
+    expect(refused.body).not.toContain("TEST-ACCOUNT");
+  }
+  expect((await scene.world.seeded.database.admin.query("select 1 from listings")).rowCount).toBe(0);
+  const proposed = await scene.post(scene.exporter.headers, `/v1/titles/${scene.titleId}/listings`, proposal);
   expect(proposed.statusCode, proposed.body).toBe(201);
   const { listingId, status } = proposed.json<{ listingId: string; status: string }>();
   expect(status).toBe("awaiting_lender");
@@ -109,20 +128,19 @@ describe.skipIf(!found.ok)("releasing a bank-confirmed sale: the bank asks first
       lender_amount: null,
       mode_a_terms: null,
     });
-    // Nor can anyone send one: a price or terms with a bank-confirmed sale, an amount with a terms hash.
-    for (const extra of [{ price: "50000" }, { terms: { price: 50_000, lender_amount: 35_000 } }])
-      expectProblem(
-        await scene.post(scene.exporter.headers, `/v1/titles/${scene.titleId}/listings`, {
-          settlement: "bank_confirmed",
-          buyerOrganisationId: scene.world.org["demo-imports-hamburg"],
-          buyerBankOrganisationId: scene.world.org["bank-b"],
-          buyerBankKeyHash: BUYER_BANK_KEY.keyHash,
-          expiresAt: scene.world.now().getTime() + DAY,
-          ...extra,
-        }),
-        400,
-        "validation-error",
-      );
+    // Nor can anyone send one: a price with a bank-confirmed sale, an amount with a terms hash.
+    expectProblem(
+      await scene.post(scene.exporter.headers, `/v1/titles/${scene.titleId}/listings`, {
+        settlement: "bank_confirmed",
+        buyerOrganisationId: scene.world.org["demo-imports-hamburg"],
+        buyerBankOrganisationId: scene.world.org["bank-b"],
+        buyerBankKeyHash: BUYER_BANK_KEY.keyHash,
+        expiresAt: scene.world.now().getTime() + DAY,
+        price: "50000",
+      }),
+      400,
+      "validation-error",
+    );
     expectProblem(
       await scene.post(scene.bankA(), `/v1/listings/${listingId}/approve`, {
         termsHash: TERMS_HASH,
@@ -331,6 +349,118 @@ describe.skipIf(!found.ok)("releasing a bank-confirmed sale: the seller confirms
         ],
       });
       await scene.landAs("released", "active");
+      expect(scene.titleOnChain()).toMatchObject({ holder: WALLET_KEY.keyHash, status: { kind: "Active" } });
+    },
+    LIFE_CYCLE_LIMIT_MS,
+  );
+});
+
+describe.skipIf(!found.ok)("a bank-confirmed sale of a title that is not pledged", () => {
+  let scene: IssuedScene;
+
+  beforeAll(async () => {
+    if (!found.ok) return;
+    scene = await issuedScene(found.url, { banks: [BUYER_BANK_KEY.keyHash] });
+  }, SET_UP_LIMIT_MS);
+  afterAll(async () => {
+    await scene?.world.close();
+  });
+
+  it(
+    "hashes the seller's terms, shows them to the buyer's bank only, and releases with two witnesses",
+    async () => {
+      const propose = (changes: Record<string, unknown> = {}) =>
+        scene.post(scene.exporter.headers, `/v1/titles/${scene.titleId}/listings`, {
+          settlement: "bank_confirmed",
+          buyerOrganisationId: scene.world.org["demo-imports-hamburg"],
+          buyerBankOrganisationId: scene.world.org["bank-b"],
+          buyerBankKeyHash: BUYER_BANK_KEY.keyHash,
+          expiresAt: scene.world.now().getTime() + 3 * DAY,
+          terms: TERMS,
+          ...changes,
+        });
+      // No terms, a lender's share where there is no lender, a bank that is not in the registry.
+      expectProblem(await propose({ terms: undefined }), 400, "validation-error");
+      expectProblem(await propose({ terms: { ...TERMS, lender_amount: 1 } }), 400, "validation-error");
+      expectProblem(await propose({ buyerBankKeyHash: STRANGER_KEY.keyHash }), 400, "validation-error");
+      expect(
+        (await scene.world.seeded.database.admin.query("select 1 from listings where status <> 'withdrawn'"))
+          .rowCount,
+      ).toBe(0);
+
+      const proposed = await propose();
+      expect(proposed.statusCode, proposed.body).toBe(201);
+      const { listingId, transactionId } = proposed.json<{ listingId: string; transactionId: string }>();
+      expect(transactionId).toBeTruthy();
+      await scene.landAs("listed", "listed");
+
+      // The hash on Cardano is the hash of the stored terms under the stored salt.
+      const row = (
+        await scene.world.seeded.database.admin.query<{
+          mode_a_terms: typeof TERMS;
+          terms_salt: string;
+          terms_hash: string;
+          pledged: boolean;
+        }>("select mode_a_terms, terms_salt, terms_hash, pledged from listings where id = $1", [listingId])
+      ).rows[0];
+      expect(row).toMatchObject({ mode_a_terms: TERMS, pledged: false });
+      const expected = Buffer.from(termsHash(Buffer.from(row?.terms_salt ?? "", "hex"), TERMS)).toString(
+        "hex",
+      );
+      expect(row?.terms_hash).toBe(expected);
+      expect(scene.titleOnChain()).toMatchObject({
+        status: {
+          kind: "Listed",
+          pledge: null,
+          terms: {
+            settlement: { kind: "BankConfirmed", buyerBank: BUYER_BANK_KEY.keyHash, termsHash: expected },
+          },
+        },
+      });
+
+      // The buyer's bank reads the terms and the salt, and can check the hash. The buyer's portal gets neither.
+      const forBank = (await scene.get(scene.bankB(), `/v1/listings/${listingId}`)).json<{
+        terms?: unknown;
+        termsSalt?: string;
+      }>();
+      expect(forBank).toMatchObject({ terms: TERMS, termsSalt: row?.terms_salt, termsHash: expected });
+      const forBuyer = (await scene.get({ cookie: scene.importer.cookie }, `/v1/listings/${listingId}`)).json<
+        Record<string, unknown>
+      >();
+      expect(forBuyer.terms).toBeUndefined();
+      expect(forBuyer.termsSalt).toBeUndefined();
+      expectProblem(await scene.get(scene.bankA(), `/v1/listings/${listingId}`), 404, "not-found");
+      // No event carries any of it.
+      const events = await scene.world.seeded.database.admin.query<{ data: unknown }>(
+        "select data from events",
+      );
+      for (const event of events.rows)
+        expect(JSON.stringify(event.data)).not.toMatch(/5000000|TEST-ACCOUNT|price|amount/i);
+      expect(scene.world.logs.text).not.toContain("TEST-ACCOUNT");
+
+      // The release: the buyer's bank and the holder. There is no lender to ask.
+      const confirmed = await scene.post(scene.exporter.headers, `/v1/listings/${listingId}/confirm-funds`, {
+        confirmed: true,
+      });
+      expect(confirmed.statusCode, confirmed.body).toBe(200);
+      const pending = await scene
+        .nodeClient(scene.world.seeded.keys["bank-b/bank-node"])
+        .requestReleaseTransaction(listingId, { paymentRef: PAYMENT_REF }, "release:listing-3");
+      expect(readTransaction(pending.cbor ?? "").requiredSigners.sort()).toEqual(
+        [BUYER_BANK_KEY.keyHash, scene.world.holderKey].sort(),
+      );
+      expect(
+        (
+          await scene.world.seeded.database.admin.query(
+            "select 1 from events where type = 'release.signature_requested'",
+          )
+        ).rowCount,
+      ).toBe(0);
+      const signed = await scene.post(scene.bankB(), `/v1/transactions/${pending.id}/witnesses`, {
+        witness: witnessSet([BUYER_BANK_KEY.witness(pending.txHash ?? "")]),
+      });
+      expect(signed.json()).toMatchObject({ status: "signed" });
+      await scene.landAs("released", "active", WALLET_KEY.keyHash);
       expect(scene.titleOnChain()).toMatchObject({ holder: WALLET_KEY.keyHash, status: { kind: "Active" } });
     },
     LIFE_CYCLE_LIMIT_MS,

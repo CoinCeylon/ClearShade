@@ -68,7 +68,7 @@ PostgreSQL, through Drizzle. `src/db/schema.ts` is the schema (DESIGN §8.6); th
 
 | Command | What it does | Connects as |
 | --- | --- | --- |
-| `pnpm --filter @clearshade/api db:migrate` | Applies the migrations that are not yet applied | `DATABASE_MIGRATION_URL` (`clearshade_owner`) |
+| `pnpm --filter @clearshade/api db:migrate` | Applies the migrations that are not yet applied, then installs or updates the job queue's schema (`pgboss`) | `DATABASE_MIGRATION_URL` (`clearshade_owner`) |
 | `pnpm --filter @clearshade/api db:seed` | The demo's organisations, one user per role, API keys for the bank nodes and the carrier simulator | `DATABASE_URL` (`clearshade_app`) |
 | `pnpm --filter @clearshade/api db:generate` | Writes a new migration after `schema.ts` changed. Needs no database | nothing |
 | `pnpm --filter @clearshade/api db:studio` | drizzle-kit's table browser | `DATABASE_MIGRATION_URL` |
@@ -278,8 +278,8 @@ document, never calls a model, never decides an outcome and never signs: `apps/w
   characters; 404 when it is not set). The secret half is read by the worker and by nothing here.
   A verifier pins the public key in its own configuration and does not take it from this route.
 
-**Who may write what** (`drizzle/0005_ai_check_storage.sql`, tested in
-`test/db/ai-check-storage.test.ts`):
+**Who may write what** (`drizzle/0005_ai_check_storage.sql` and
+`drizzle/0006_check_worker_title_facts_and_events.sql`, tested in `test/db/ai-check-storage.test.ts`):
 
 | Table | `clearshade_app` (the API) | `clearshade_worker` (the check worker) |
 | --- | --- | --- |
@@ -287,6 +287,9 @@ document, never calls a model, never decides an outcome and never signs: `apps/w
 | `ai_check_documents` | reads; adds the list once | reads |
 | `documents` | reads and writes | reads |
 | `ai_extraction_cache`, `ai_page_cache` | nothing | reads, adds and replaces entries |
+| `titles` | as before | reads five columns, for R11: `title_id`, `status`, `datum`, `bl_details`, `doc_salt`. Never the bill number or its salt |
+| `organisations` | as before | nothing |
+| `events` | reads and adds | adds a row; reads nothing of the feed |
 | everything else | as before | nothing |
 
 A completed check is a whole signed report: a CHECK constraint refuses one with a part missing, and
@@ -294,22 +297,42 @@ a trigger refuses any UPDATE of it for every role, the owner included. Both cach
 trade documents, so every entry is sealed under the document key and bound to its cache key; an
 entry that does not open is treated as absent, never believed.
 
-**Not connected yet.** Three things come with the platform's #33 and are interfaces with fakes
-until then, each marked `PLUG IN HERE (#33)`:
+**The queue.** A new check is one job, `ai-check`, on pg-boss in the same database
+(`src/checks/queue.ts`): the job carries the check's ID and nothing else, and the queue runs it
+again twice after a transient failure. The API only sends; the worker's runtime takes the job
+(`apps/worker/src/runtime/jobs.ts`). pg-boss's schema is installed by `db:migrate`; where it is
+not, a check is refused with 503 and marked `failed` (`not-queued`), never left waiting.
 
-| What | Where it plugs in | Until then |
-| --- | --- | --- |
-| The job queue (pg-boss) | `checkQueue` in `src/server.ts`; `queue` in `apps/worker/src/checks/start.ts` | `POST /v1/titles/{id}/checks` answers 503 |
-| `appendEvent`, for `check.completed` | `appendEvent` in `apps/worker/src/checks/start.ts` | the worker is not started |
-| The title's facts for rule R11 | `titleFacts` in `apps/worker/src/checks/start.ts` | the worker is not started |
+The job's own ID is the check's ID, and a queue holds one job for one ID, so a check has at most
+one job whoever sends it. The check is stored first and queued second: if the API stops between
+the two, the check is `queued` with no job. The worker's sweep (`apps/worker/src/checks/sweep.ts`,
+every minute) sends the job of any check that has been `queued` for more than a minute; for a
+check that has its job already, that send does nothing.
 
-`check.completed` carries the check's ID, the title's ID and the outcome, and is written in the
-transaction that stores the report. The bank rule reads `financing_requests` through
-`FinancingRequestLookup` (`src/checks/ports.ts`); the routes that create those rows come with #43.
+**The event.** When a report is stored, the exporter that ran the check gets `check.completed` in
+`GET /v1/events`: the check's ID, the title's ID and the outcome, and nothing else. The worker
+appends it through `appendEvent` (`src/events/append.ts`) in the transaction that stores the
+report, so there is no report without its event and no event without its report.
+`check.completed` is a closed event: `appendEvent` accepts it only if the check exists and is
+completed, is a check of that title, has that outcome, and was run by the organisation the event is
+addressed to. Its data can therefore say only what the check's own row says, and it is not
+searched for salts and bill numbers as other events are. That is what lets the worker's role do
+without the right to read them.
+
+**The title's facts.** Rule R11 compares the uploaded bill of lading with the carrier's vessel and
+voyage (`titles.bl_details`) and with the document commitment of the title's datum as the indexer
+read it from the chain (`titles.datum`). A title the indexer has not read yet has no commitment:
+the job is tried again, and after its last run the check is `failed`, never decided on a guess.
+
+The bank rule reads `financing_requests` through `FinancingRequestLookup` (`src/checks/ports.ts`);
+the routes that create those rows come with #43.
 
 The tests in `test/checks` run the worker's own code (`apps/worker/src`) against the test database
 as `clearshade_worker`, with the worker's fixture PDFs and a model that answers from hand-written
-files. No model is called.
+files. No model is called. The whole path, from the route through pg-boss and the worker's runtime
+to the report and the event, is in the worker's package
+(`apps/worker/test/platform/ai-check.test.ts`): the runtime imports the API as a built package,
+which the API's own tests cannot do.
 
 ## Logs
 

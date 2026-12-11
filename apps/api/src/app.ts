@@ -111,6 +111,7 @@ export async function buildApp(config: Config, deps: AppDeps) {
     next(null, payload);
   });
   app.addHook("onClose", async () => {
+    await deps.checkQueue?.close?.();
     await deps.pool.end();
   });
 

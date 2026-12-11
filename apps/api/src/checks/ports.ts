@@ -10,11 +10,13 @@ import { financingRequests } from "../db/schema.js";
 
 /**
  * Hands a new check to the worker's queue: the `ai-check` job of DESIGN §8.5, with `AI_CHECK_RETRY`
- * of @clearshade/shared. The queue itself (pg-boss) comes with #33; until server.ts is given one,
- * the API has no `checkQueue` and refuses to start a check rather than leave one queued for ever.
+ * of @clearshade/shared. The real one is pg-boss (queue.ts); an API that is given no `checkQueue`
+ * refuses to start a check rather than leave one queued for ever.
  */
 export interface CheckQueue {
   enqueue(checkId: string): Promise<void>;
+  /** Closes the queue's connections. Called when the API closes. */
+  close?(): Promise<void>;
 }
 
 /** The financing requests that reference a check: they decide which bank may read it. */

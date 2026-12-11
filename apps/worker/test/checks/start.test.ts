@@ -2,37 +2,31 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { CompletedCheck, type PendingCheck } from "@clearshade/shared";
+import type { Db } from "@clearshade/api/db";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { AiCheckConfigError } from "../../src/checks/ai-check.config.js";
 import { CheckerKey, CheckerKeyConfigError } from "../../src/checks/checker-key.js";
-import { completeCheck } from "../../src/checks/complete-check.js";
-import { PgCheckStore, type AppendCheckEvent } from "../../src/checks/pg/check-store.js";
+import { PgCheckStore } from "../../src/checks/pg/check-store.js";
 import { StoredDocumentSource } from "../../src/checks/pg/document-source.js";
 import { PgExtractionCache, PgPageVisibilityCache } from "../../src/checks/pg/sealed-cache.js";
-import type { SqlClient, SqlPool, SqlRows } from "../../src/checks/pg/sql.js";
+import type { SqlClient, SqlRows } from "../../src/checks/pg/sql.js";
 import {
   DocumentStorageConfigError,
   documentKeyFromEnv,
   documentStoreFolderFromEnv,
   sealedFilesIn,
 } from "../../src/checks/pg/storage-config.js";
-import type { JobQueue, QueuedJob } from "../../src/checks/register.js";
-import { aiCheckDeps, startAiCheckWorker, type AiCheckWorkerPorts } from "../../src/checks/start.js";
-import {
-  CheckAlreadyCompleted,
-  CheckStatusConflict,
-  InMemoryCheckStore,
-  type CheckCompletedEvent,
-} from "../../src/checks/store.js";
+import { TitleFactsUnavailable } from "../../src/checks/pg/title-facts.js";
+import { aiCheckDeps, isAiCheckConfigError, type AiCheckWorkerPorts } from "../../src/checks/start.js";
 import { FakeModel } from "./extraction-fixtures.js";
-import { consistent, FICTIONAL_MANIFEST, NOW, SANCTIONS, TEST_KEY, TITLE, TITLE_ID } from "./fixtures.js";
+import { FICTIONAL_MANIFEST, NOW } from "./fixtures.js";
 
 /*
  * Keys made here from constants: a checker seed of the bytes 0 to 31 and a document key of 32 bytes of
- * 0x05. Fixed and public: they sign and open nothing real. No database, no queue and no model: each is a
- * few lines below.
+ * 0x05. Fixed and public: they sign and open nothing real. No database and no model: the pool below
+ * answers from a function, and the model is the fake. The worker put together on a real database, with
+ * the platform's event feed and a real queue, is in test/platform/ai-check.test.ts.
  */
 const SEED = Uint8Array.from({ length: 32 }, (_, index) => index);
 const DOCUMENT_KEY = Buffer.alloc(32, 5);
@@ -40,72 +34,37 @@ const ENV = {
   CHECKER_ED25519_SECRET: Buffer.from(SEED).toString("hex"),
   DOCUMENT_ENCRYPTION_KEY: DOCUMENT_KEY.toString("base64"),
 };
-const CHECK_ID = "5e7e0d1b-00c1-4000-8000-000000000001";
-const ORG_ID = "5e7e0d1b-00e1-4000-8000-00000000000e";
 
-type Asked = { text: string; values: unknown[] | undefined; through: "pool" | "transaction" };
-
-/**
- * A pool that answers from a function and keeps what it was asked. `connect` gives one client, whose
- * queries are marked as the transaction's.
- */
+/** A pool that answers from a function and keeps what it was asked. */
 function fakePool(answer: (text: string, values?: unknown[]) => Partial<SqlRows<unknown>> = () => ({})) {
-  const asked: Asked[] = [];
-  let released = 0;
-  const client = (through: Asked["through"]): SqlClient => ({
+  const asked: { text: string; values: unknown[] | undefined }[] = [];
+  const pool: SqlClient = {
     query: <R>(text: string, values?: unknown[]) => {
-      asked.push({ text: text.replace(/\s+/g, " ").trim(), values, through });
+      asked.push({ text: text.replace(/\s+/g, " ").trim(), values });
       const { rows = [], rowCount = null } = answer(text, values);
       return Promise.resolve({ rows: rows as R[], rowCount });
     },
-  });
-  const pool: SqlPool = {
-    ...client("pool"),
-    connect: () =>
-      Promise.resolve({
-        ...client("transaction"),
-        release: () => {
-          released += 1;
-        },
-      }),
   };
-  return { pool, asked, released: () => released };
+  return { pool, asked };
 }
 
-const noQueue: JobQueue = { work: () => Promise.resolve() };
+/** A database client that must not be used: putting the worker together opens no transaction. */
+const untouchedDb = {
+  transaction: () => {
+    throw new Error("a transaction was opened");
+  },
+} as unknown as Db;
+
 const ports = (over: Partial<AiCheckWorkerPorts> = {}): AiCheckWorkerPorts => ({
-  queue: noQueue,
-  appendEvent: () => Promise.resolve(),
-  titleFacts: () => Promise.resolve(TITLE),
   pool: fakePool().pool,
+  db: untouchedDb,
   model: new FakeModel(),
   env: ENV,
   now: () => NOW,
   ...over,
 });
 
-/** A completed check, made by the job's own step on a store in memory. */
-async function completedCheck(): Promise<{ check: CompletedCheck; event: CheckCompletedEvent }> {
-  const store = new InMemoryCheckStore();
-  const pending: PendingCheck = {
-    id: CHECK_ID,
-    titleId: TITLE_ID,
-    requestedByOrganisationId: ORG_ID,
-    createdAt: "2026-12-12T07:59:30.000Z",
-    status: "extracted",
-    extraction: consistent(),
-  };
-  store.put(pending);
-  const check = await completeCheck(
-    { store, key: TEST_KEY, now: () => NOW, sanctions: SANCTIONS },
-    { checkId: CHECK_ID, title: TITLE },
-  );
-  const event = store.events()[0];
-  if (event === undefined) throw new Error("no event");
-  return { check, event };
-}
-
-describe("aiCheckDeps: the worker put together from its ports and the environment", () => {
+describe("aiCheckDeps: the check put together from its ports and the environment", () => {
   it("uses PostgreSQL for the checks, the documents and both caches, and the settings for the rest", () => {
     const { pool, asked } = fakePool();
     const model = new FakeModel();
@@ -122,7 +81,7 @@ describe("aiCheckDeps: the worker put together from its ports and the environmen
     expect(deps.now()).toBe(NOW);
     // The painter is the job's own: nothing replaces it here.
     expect(deps.paintPage).toBeUndefined();
-    // Putting the worker together asks the database nothing and calls no model.
+    // Putting the check together asks the database nothing and calls no model.
     expect(asked).toEqual([]);
     expect(model.calls).toEqual([]);
   });
@@ -143,7 +102,36 @@ describe("aiCheckDeps: the worker put together from its ports and the environmen
     expect(deps.sanctions?.listsVersion).toBe("fictional-2026-12-01");
   });
 
-  it("does not start without a checker key or a document key, and never quotes either", () => {
+  it("reads a title's facts from the `titles` table, through the pool it was given", async () => {
+    const titleId = "5e".repeat(32);
+    const { pool, asked } = fakePool((text) =>
+      text.includes("from titles")
+        ? {
+            rows: [
+              {
+                status: "active",
+                datum: { docCommitment: "d1".repeat(32) },
+                blDetails: { vessel: { name: "Demo Voyager" }, voyage: "048W" },
+                docSalt: "02".repeat(32),
+              },
+            ],
+          }
+        : {},
+    );
+    const deps = aiCheckDeps(ports({ pool }));
+    expect(await deps.titleFacts(titleId)).toEqual({
+      vessel: "Demo Voyager",
+      voyage: "048W",
+      docSalt: "02".repeat(32),
+      docCommitment: "d1".repeat(32),
+    });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.values).toEqual([titleId]);
+    // A title the table does not have has no facts: the check is not decided on a guess.
+    await expect(aiCheckDeps(ports()).titleFacts(titleId)).rejects.toBeInstanceOf(TitleFactsUnavailable);
+  });
+
+  it("does not start without a checker key, a document key or, when no model is given, the model's API key", () => {
     const withoutChecker = { DOCUMENT_ENCRYPTION_KEY: ENV.DOCUMENT_ENCRYPTION_KEY };
     expect(() => aiCheckDeps(ports({ env: withoutChecker }))).toThrow(CheckerKeyConfigError);
     const withoutDocuments = { CHECKER_ED25519_SECRET: ENV.CHECKER_ED25519_SECRET };
@@ -152,137 +140,48 @@ describe("aiCheckDeps: the worker put together from its ports and the environmen
       AiCheckConfigError,
     );
 
+    // No model was passed in, so the real client would be made: it needs its key, and says which.
+    const { model: _fake, ...withoutModel } = ports();
+    void _fake;
+    for (const env of [ENV, { ...ENV, ANTHROPIC_API_KEY: "" }, { ...ENV, ANTHROPIC_API_KEY: "   " }]) {
+      let thrown: unknown;
+      try {
+        aiCheckDeps({ ...withoutModel, env });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(AiCheckConfigError);
+      expect((thrown as Error).message).toBe("ANTHROPIC_API_KEY is not set");
+    }
+  });
+
+  it("names the setting at fault and never quotes a value; start-up can tell these errors from any other", () => {
     for (const env of [
       { ...ENV, DOCUMENT_ENCRYPTION_KEY: Buffer.alloc(31, 5).toString("base64") },
       { ...ENV, CHECKER_ED25519_SECRET: "05".repeat(31) },
+      { ...ENV, SANCTIONS_MANIFEST_FILE: FICTIONAL_MANIFEST, SANCTIONS_MATCH_THRESHOLD: "2" },
+      { ...ENV, ANTHROPIC_MODEL: "Claude Opus" },
     ]) {
-      let message = "";
+      let thrown: unknown;
       try {
         aiCheckDeps(ports({ env }));
       } catch (error) {
-        message = error instanceof Error ? error.message : "";
+        thrown = error;
       }
+      expect(isAiCheckConfigError(thrown)).toBe(true);
+      const message = (thrown as Error).message;
       expect(message).not.toBe("");
-      for (const value of Object.values(env)) expect(message).not.toContain(value);
+      for (const value of [env.DOCUMENT_ENCRYPTION_KEY, env.CHECKER_ED25519_SECRET])
+        expect(message).not.toContain(value);
     }
+    expect(isAiCheckConfigError(new Error("something else"))).toBe(false);
+    expect(isAiCheckConfigError(undefined)).toBe(false);
   });
 
   it("gives its log to the job when there is one", () => {
     const log = () => undefined;
     expect(aiCheckDeps(ports({ log })).log).toBe(log);
     expect("log" in aiCheckDeps(ports())).toBe(false);
-  });
-});
-
-describe("startAiCheckWorker", () => {
-  it("registers the `ai-check` job on the queue it is given", async () => {
-    const taken: { name: string; handler: (job: QueuedJob) => Promise<void> }[] = [];
-    const queue: JobQueue = {
-      work: (name, _options, handler) => {
-        taken.push({ name, handler });
-        return Promise.resolve();
-      },
-    };
-    const entries: unknown[] = [];
-    await startAiCheckWorker(ports({ queue, log: (entry) => entries.push(entry) }));
-    expect(taken.map(({ name }) => name)).toEqual(["ai-check"]);
-    // The handler is the real one: a job that is not a check ID is refused through the worker's log.
-    await taken[0]?.handler({ id: "job-7", data: { checkId: "x" }, retryCount: 0 });
-    expect(entries).toEqual([{ event: "ai-check.job.refused", jobId: "job-7", reason: "bad-payload" }]);
-  });
-
-  it("does not register anything when a setting cannot be used", async () => {
-    let registered = 0;
-    const queue: JobQueue = {
-      work: () => {
-        registered += 1;
-        return Promise.resolve();
-      },
-    };
-    await expect(startAiCheckWorker(ports({ queue, env: {} }))).rejects.toThrow(/is not set$/);
-    expect(registered).toBe(0);
-  });
-});
-
-describe("`check.completed`, appended where the report is stored", () => {
-  const updated = (text: string) => (text.includes("update ai_checks") ? { rowCount: 1 } : {});
-
-  it("is appended through the transaction that stores the report, between BEGIN and COMMIT", async () => {
-    const { check, event } = await completedCheck();
-    const { pool, asked, released } = fakePool(updated);
-    const appended: { event: CheckCompletedEvent; after: string[] }[] = [];
-    const appendEvent: AppendCheckEvent = (tx, given) => {
-      appended.push({ event: given, after: asked.map(({ text }) => text.split(" ")[0] ?? "") });
-      return tx.query("insert into the_feed_of_33 values ($1)", [given.subjectId]).then(() => undefined);
-    };
-    await aiCheckDeps(ports({ pool, appendEvent })).store.complete(check, event);
-
-    expect(appended).toHaveLength(1);
-    // Every statement, the event's included, went through the transaction's client and none past it.
-    expect(asked.every(({ through }) => through === "transaction")).toBe(true);
-    expect(appended[0]?.after).toEqual(["BEGIN", "update"]);
-    expect(asked.map(({ text }) => text.split(" ")[0])).toEqual(["BEGIN", "update", "insert", "COMMIT"]);
-    expect(released()).toBe(1);
-
-    // The event: the check's ID, the title's ID and the outcome, addressed to the exporter. No more.
-    expect(appended[0]?.event).toEqual({
-      audienceOrgId: ORG_ID,
-      type: "check.completed",
-      titleId: TITLE_ID,
-      subjectId: CHECK_ID,
-      data: { checkId: CHECK_ID, outcome: check.outcome },
-    });
-    const text = JSON.stringify(appended[0]?.event);
-    for (const quote of ["CS-DOL", "48,500", "48500", "Demo", "salt", "INV-"])
-      expect(text, quote).not.toContain(quote);
-  });
-
-  it("takes the report back when the event cannot be appended", async () => {
-    const { check, event } = await completedCheck();
-    const { pool, asked, released } = fakePool(updated);
-    const store = aiCheckDeps(
-      ports({ pool, appendEvent: () => Promise.reject(new Error("the feed is away")) }),
-    ).store;
-    await expect(store.complete(check, event)).rejects.toThrow("the feed is away");
-    expect(asked.map(({ text }) => text.split(" ")[0])).toEqual(["BEGIN", "update", "ROLLBACK"]);
-    expect(released()).toBe(1);
-  });
-
-  it("appends nothing for a check that already has a report, or is not ready for one", async () => {
-    const { check, event } = await completedCheck();
-    for (const [status, error] of [
-      ["completed", CheckAlreadyCompleted],
-      ["queued", CheckStatusConflict],
-    ] as const) {
-      const { pool, asked } = fakePool((text) =>
-        text.includes("update ai_checks") ? { rowCount: 0 } : { rows: [{ status }] },
-      );
-      let appended = 0;
-      const store = aiCheckDeps(
-        ports({
-          pool,
-          appendEvent: () => {
-            appended += 1;
-            return Promise.resolve();
-          },
-        }),
-      ).store;
-      await expect(store.complete(check, event)).rejects.toBeInstanceOf(error);
-      expect(appended).toBe(0);
-      expect(asked.at(-1)?.text).toBe("ROLLBACK");
-    }
-  });
-
-  it("stores the signed text itself, and names the statuses a report may follow", async () => {
-    const { check, event } = await completedCheck();
-    const { pool, asked } = fakePool(updated);
-    await aiCheckDeps(ports({ pool })).store.complete(check, event);
-    const update = asked.find(({ text }) => text.startsWith("update ai_checks"));
-    expect(update?.text).toContain("where id = $1 and status in ('extracted', 'needs_review')");
-    expect(update?.values?.[0]).toBe(CHECK_ID);
-    expect(update?.values).toContain(check.reportCanonical);
-    expect(update?.values).toContain(check.signature);
-    expect(update?.values).toContain(TEST_KEY.publicKeyHex);
   });
 });
 

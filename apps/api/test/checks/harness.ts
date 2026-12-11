@@ -27,6 +27,8 @@ import {
 } from "../auth/harness.js";
 import { fixedBytes } from "../db/harness.js";
 import { LogCapture, passingChecks, testConfig } from "../helpers.js";
+import type { TitleFacts } from "../../../worker/src/checks/rules/index.js";
+import { titleFor } from "../../../worker/test/checks/extraction-fixtures.js";
 
 export const DOCUMENT_KEY = Buffer.alloc(32, 5);
 export const OTHER_DOCUMENT_KEY = Buffer.alloc(32, 7);
@@ -39,6 +41,23 @@ export const OTHER_TITLE_ID = "6f".repeat(32);
 export const NO_TITLE_ID = "70".repeat(32);
 
 export const OTHER_EXPORTER_EMAIL = "clerk@other-exports.clearshade.test";
+
+/** What the carrier issued the demo title with: the fixture bill of lading, its vessel and voyage. */
+export const ISSUED: TitleFacts = titleFor("bill-of-lading.pdf");
+/** The salt of the bill number: fixed bytes, 32 of 0x03. No event may ever carry it. */
+export const BL_SALT = "03".repeat(32);
+
+/** A title's datum as the indexer stores it in `titles.datum` (`datumToJson` of the worker). */
+export function indexedDatum(carrier: string, holder: string, docCommitment: string) {
+  return {
+    version: "1",
+    carrier,
+    blCommitment: "b1".repeat(32),
+    docCommitment,
+    holder,
+    status: { kind: "Active" },
+  };
+}
 
 export type World = Seeded & {
   /** Organisation IDs by slug. */
@@ -82,10 +101,13 @@ export async function checkWorld(url: string): Promise<World> {
     "select id from users where email = 'exporter@demo.clearshade.test'",
   );
 
+  // Each title as the platform holds it once the indexer has read it from the chain: the carrier's
+  // issue data, and the datum in the form the indexer stores (apps/worker/src/indexer). The demo
+  // exporter's title commits to the fixture bill of lading, so rule R11 can be decided on it.
   const title = (titleId: string, holder: string, bill: string) =>
     admin.query(
-      `insert into titles (title_id, carrier_org_id, carrier_key_hash, holder_key_hash, status, bl_number, carrier_code, bl_number_normalised, bl_details, bl_salt, doc_salt, doc_sha256)
-       values ($1, $2, $3, $4, 'active', $5, 'DEMO', $6, '{}', $7, $7, $7)`,
+      `insert into titles (title_id, carrier_org_id, carrier_key_hash, holder_key_hash, status, bl_number, carrier_code, bl_number_normalised, bl_details, bl_salt, doc_salt, doc_sha256, datum)
+       values ($1, $2, $3, $4, 'active', $5, 'DEMO', $6, $7, $8, $9, $10, $11)`,
       [
         titleId,
         org["demo-ocean-line"],
@@ -93,7 +115,11 @@ export async function checkWorld(url: string): Promise<World> {
         holder,
         bill,
         bill.replace(/[^A-Z0-9]/g, ""),
-        "02".repeat(32),
+        JSON.stringify({ vessel: { name: ISSUED.vessel }, voyage: ISSUED.voyage }),
+        BL_SALT,
+        ISSUED.docSalt,
+        "c2".repeat(32),
+        JSON.stringify(indexedDatum(carrierKeyHash, holder, ISSUED.docCommitment)),
       ],
     );
   await title(TITLE_ID, holderKeyHash, "CS-DOL-000123");
@@ -112,6 +138,13 @@ export async function checkWorld(url: string): Promise<World> {
       await seeded.database.drop();
     },
   };
+}
+
+/** The world's database as the runtime role, the way pg-boss is given a connection. */
+export function runtimeConnection(world: World, url: string): { connectionString: string; options: string } {
+  const address = new URL(url);
+  address.pathname = `/${world.database.name}`;
+  return { connectionString: address.href, options: "-c role=clearshade_app" };
 }
 
 /** A queue that keeps the check IDs it was given, or fails when told to. */

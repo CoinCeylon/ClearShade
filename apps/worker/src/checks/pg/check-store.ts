@@ -23,14 +23,23 @@ import {
   type AiCheckStore,
   type CheckCompletedEvent,
 } from "../store.js";
-import { inTransaction, type SqlClient, type SqlPool } from "./sql.js";
+import type { SqlClient } from "./sql.js";
+
+/**
+ * One open database transaction. `query` runs a statement in it; `handle` is the transaction as the
+ * event feed takes it (a Drizzle transaction: see transactions.ts).
+ */
+export type CheckTransaction<Handle> = { query: SqlClient["query"]; handle: Handle };
+
+/** Runs `work` in one transaction: all of it is kept, or, if it throws, none. */
+export type RunInTransaction<Handle> = <T>(work: (tx: CheckTransaction<Handle>) => Promise<T>) => Promise<T>;
 
 /**
  * Appends `check.completed` to the event feed, inside the transaction that stores the report: the
- * exporter is told exactly when the report exists. The feed itself (`appendEvent`, the `events` table)
- * comes with #33; this is all the check worker needs of it.
+ * exporter is told exactly when the report exists. The real one is `appendEvent` of the platform
+ * (start.ts); it is given the transaction's handle and must write through it.
  */
-export type AppendCheckEvent = (tx: SqlClient, event: CheckCompletedEvent) => Promise<void>;
+export type AppendCheckEvent<Handle> = (handle: Handle, event: CheckCompletedEvent) => Promise<void>;
 
 const ERROR_TYPE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/;
 
@@ -39,12 +48,14 @@ const COLUMNS = `id, title_id as "titleId", organisation_id as "organisationId",
   signer_public_key as "signerPublicKey", ruleset_version as "rulesetVersion", model_id as "modelId",
   created_at as "createdAt", completed_at as "completedAt"`;
 
-export class PgCheckStore implements AiCheckStore {
-  readonly #pool: SqlPool;
-  readonly #appendEvent: AppendCheckEvent;
+export class PgCheckStore<Handle = unknown> implements AiCheckStore {
+  readonly #pool: SqlClient;
+  readonly #transaction: RunInTransaction<Handle>;
+  readonly #appendEvent: AppendCheckEvent<Handle>;
 
-  constructor(pool: SqlPool, appendEvent: AppendCheckEvent) {
+  constructor(pool: SqlClient, transaction: RunInTransaction<Handle>, appendEvent: AppendCheckEvent<Handle>) {
     this.#pool = pool;
+    this.#transaction = transaction;
     this.#appendEvent = appendEvent;
   }
 
@@ -101,7 +112,7 @@ export class PgCheckStore implements AiCheckStore {
     const parsed = CompletedCheck.safeParse(check);
     if (!parsed.success) throw new Error(`check ${String(check.id)}: not a completed check`);
     const done = parsed.data;
-    await inTransaction(this.#pool, async (tx) => {
+    await this.#transaction(async (tx) => {
       // The report is stored twice: as the exact text that was signed, and parsed, to query.
       const { rowCount } = await tx.query(
         `update ai_checks set status = 'completed', extraction = $2::jsonb, outcome = $3,
@@ -127,7 +138,7 @@ export class PgCheckStore implements AiCheckStore {
         if (status === "completed") throw new CheckAlreadyCompleted(done.id);
         throw new CheckStatusConflict(done.id, status, "completed");
       }
-      await this.#appendEvent(tx, event);
+      await this.#appendEvent(tx.handle, event);
     });
   }
 

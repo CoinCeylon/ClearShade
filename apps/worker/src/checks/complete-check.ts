@@ -34,7 +34,7 @@ export function checkCompletedEvent(check: CompletedCheck): CheckCompletedEvent 
     type: "check.completed",
     titleId: check.titleId,
     subjectId: check.id,
-    data: { checkId: check.id, outcome: check.outcome },
+    data: { checkId: check.id, titleId: check.titleId, outcome: check.outcome },
   };
 }
 

@@ -60,12 +60,14 @@ export function tokenMatches(header: string | undefined, token: string): boolean
 type Kind = CoreLedgerEntry["type"];
 const PREFIX: Record<Kind, string> = { disbursement: "DISB", repayment: "REPAY" };
 
-/** What makes two notices for one loan the same notice. */
+/**
+ * What makes two notices for one loan the same notice: the money and whose it is. Not the value
+ * date: a node that sends its notice again after midnight means the same disbursement.
+ */
 const sameNotice = (a: CoreLedgerEntry, b: Omit<CoreLedgerEntry, "coreRef" | "bookedAt">) =>
   a.amountMinor === b.amountMinor &&
   a.currency === b.currency &&
   a.clientRef === b.clientRef &&
-  a.valueDate === b.valueDate &&
   a.source === b.source;
 
 export function buildBankCore(options: BankCoreOptions): FastifyInstance {

@@ -16,6 +16,7 @@ import { minimumDust } from "@clearshade/midnight/wallet";
 
 import { buildApp } from "./app.js";
 import { createAudit } from "./audit.js";
+import { httpCoreBanking } from "./core-banking.js";
 import type { ConsoleDeps } from "./console/context.js";
 import { tick } from "./console/flow.js";
 import { loadPeers } from "./console/peers.js";
@@ -27,7 +28,7 @@ import { sdkWalletOpener } from "./midnight/sdk.js";
 import { createPlatformClient } from "./platform/client.js";
 import { startReconcileJob, type ReconcileJob } from "./reconcile/job.js";
 import { cardanoWiring, createSaga, readCardanoDeployment } from "./saga/wire.js";
-import { readSecretFile } from "./secrets.js";
+import { readSecretFile, SecretsError } from "./secrets.js";
 import { prepare, startFailureMessage } from "./start.js";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -49,6 +50,18 @@ async function main(): Promise<void> {
         minLength: 32,
       })
     : undefined;
+  // The bank's own core banking system (#44): its address and its token, or neither.
+  if ((config.CORE_BANKING_URL === undefined) !== (config.CORE_BANKING_TOKEN_FILE === undefined))
+    throw new SecretsError(["CORE_BANKING_URL and CORE_BANKING_TOKEN_FILE are set together, or not at all."]);
+  const coreBanking =
+    config.CORE_BANKING_URL !== undefined && config.CORE_BANKING_TOKEN_FILE !== undefined
+      ? httpCoreBanking({
+          baseUrl: config.CORE_BANKING_URL,
+          token: readSecretFile(config.CORE_BANKING_TOKEN_FILE, "the core banking system's token", scrubber, {
+            minLength: 24,
+          }),
+        })
+      : undefined;
 
   // The wallet and the saga log through the app, which is built after them: until it is, a
   // line is dropped rather than written anywhere else.
@@ -112,6 +125,8 @@ async function main(): Promise<void> {
     checkerPublicKey: config.CHECKER_PUBLIC_KEY,
     enforceRounding: config.ENFORCE_ROUNDING,
     log,
+    // Left out, a disbursement is logged and nothing is told to any system.
+    ...(coreBanking === undefined ? {} : { coreBanking }),
   });
 
   // What the console's routes work with (#39).

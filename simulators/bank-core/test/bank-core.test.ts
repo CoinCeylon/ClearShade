@@ -143,12 +143,16 @@ describe("the core-banking stub", () => {
     expect(first.statusCode).toBe(201);
     expect(again.statusCode).toBe(200);
     expect(again.json()).toEqual(first.json());
-    // The same loan with another amount, client or date is not the same notice.
+    // Sent again the next day (a retry after midnight): still the same disbursement.
+    const nextDay = await post("/core/disbursements", disbursement({ valueDate: "2026-12-12" }));
+    expect(nextDay.statusCode).toBe(200);
+    expect(nextDay.json()).toEqual(first.json());
+    expect((await ledger()).entries[0]?.valueDate).toBe("2026-12-11");
+    // The same loan with another amount, currency or client is not the same notice.
     for (const changed of [
       disbursement({ amountMinor: 3_500_001 }),
       disbursement({ currency: "EUR" }),
       disbursement({ clientRef: "CLIENT-OTHER-0001" }),
-      disbursement({ valueDate: "2026-12-12" }),
     ]) {
       const response = await post("/core/disbursements", changed);
       expect(response.statusCode).toBe(409);

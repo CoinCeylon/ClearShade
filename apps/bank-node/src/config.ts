@@ -91,6 +91,10 @@ export const Env = z.object({
   PEER_SECRETS_FILE: path.optional(),
   // The key of the bank's own loan system for the loan-booking API (#65). Left out, that API is off.
   LOAN_SYSTEM_API_KEY_FILE: path.optional(),
+  // The bank's own core banking system, for step 11 (#44), and the file holding its token. Left
+  // out, a disbursement is only logged. Amounts go there and nowhere else.
+  CORE_BANKING_URL: httpUrl.transform(trimmed).optional(),
+  CORE_BANKING_TOKEN_FILE: path.optional(),
   // The web app's origin: the one other origin the demo faucet answers (Bank C, demo mode only).
   WEB_ORIGIN: z
     .url({ protocol: /^https?$/ })
@@ -149,6 +153,8 @@ const EXPECTED: Record<EnvKey, string> = {
   FEE_SPONSOR_ADDRESS: "the fee sponsor's test-network address (addr_test1...), or left out",
   PEER_SECRETS_FILE: "the path of the peer secrets file (.keys/<bank>/peer-secrets.json), or left out",
   LOAN_SYSTEM_API_KEY_FILE: "the path of the file holding the loan system's API key, or left out",
+  CORE_BANKING_URL: "the http or https URL of the bank's core banking system, or left out",
+  CORE_BANKING_TOKEN_FILE: "the path of the file holding the core banking system's token, or left out",
   WEB_ORIGIN: "the web app's origin, such as http://localhost:3000, with no path, or left out",
   CONSOLE_DIST: "the folder of the built console, or left out",
   DEMO_MODE: "true or false",

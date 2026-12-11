@@ -21,3 +21,5 @@ export * from "./check-report.js";
 export * from "./check-read.js";
 
 export * from "./schemas/sanctions.js";
+
+export * from "./log-error.js";

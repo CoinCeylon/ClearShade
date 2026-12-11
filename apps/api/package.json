@@ -18,6 +18,10 @@
       "types": "./dist/chain/index.d.ts",
       "import": "./dist/chain/index.js"
     },
+    "./transactions": {
+      "types": "./dist/transactions/index.d.ts",
+      "import": "./dist/transactions/index.js"
+    },
     "./events": {
       "types": "./dist/events/index.d.ts",
       "import": "./dist/events/index.js"
@@ -42,9 +46,11 @@
     "@fastify/cookie": "11.1.5",
     "@fastify/cors": "11.4.3",
     "@fastify/helmet": "13.2.1",
+    "@fastify/multipart": "10.1.9",
     "@fastify/rate-limit": "11.3.0",
     "@fastify/swagger": "9.9.6",
     "@fastify/swagger-ui": "6.1.5",
+    "@meshsdk/core": "1.9.2",
     "argon2": "0.45.2",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",

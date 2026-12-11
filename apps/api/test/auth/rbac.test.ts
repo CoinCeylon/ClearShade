@@ -55,20 +55,25 @@ const DESIGN_8_3: [Permission, Role[]][] = [
   ["title:verify", ["carrier", "exporter", "importer", "bank_node", "admin", "public"]],
   // Not a row of §8.3. §8.2 names the callers of GET /v1/events: organisations and bank nodes (issue #33).
   ["events:read", ["carrier", "exporter", "importer", "bank_node", "admin"]],
+  // Not rows of §8.3 either. §8.2: titles and transactions are read by their parties, and a
+  // witness is added by a signer from outside the platform (issue #32).
+  ["title:read", ["carrier", "exporter", "importer", "bank_node"]],
+  ["tx:read", ["carrier", "exporter", "importer", "bank_node"]],
+  ["tx:witness", ["exporter", "importer", "bank_node"]],
 ];
 
 describe("the permission matrix", () => {
   it("rbac_matrix_matches_design_8_3", () => {
     expect(Object.keys(PERMISSIONS).sort()).toEqual(DESIGN_8_3.map(([permission]) => permission).sort());
     expect(ROLES).toEqual(["carrier", "exporter", "importer", "bank_node", "admin", "public"]);
-    // Every permission against every role: 23 times 6 answers, each stated above.
+    // Every permission against every role: 26 times 6 answers, each stated above.
     let checked = 0;
     for (const [permission, allowed] of DESIGN_8_3)
       for (const role of ROLES) {
         expect(roleMay(role, permission), `${role} ${permission}`).toBe(allowed.includes(role));
         checked += 1;
       }
-    expect(checked).toBe(23 * 6);
+    expect(checked).toBe(26 * 6);
   });
 
   it("gives the public nothing but verifying a title", () => {
@@ -143,7 +148,7 @@ describe("the decision for a caller", () => {
   });
 
   it("offers a key only scopes its role can use, or that later endpoints define", () => {
-    const later = ["tx:witness"];
+    const later: string[] = [];
     for (const role of ["bank_node", "carrier"] as const)
       for (const scope of KEY_SCOPES[role])
         expect(
@@ -182,14 +187,21 @@ describe("routes", () => {
       "GET /v1/events events:read",
       "GET /v1/financing-requests/:id financing:read",
       "GET /v1/ping public",
+      "GET /v1/titles title:read",
+      "GET /v1/titles/:id title:read",
+      "GET /v1/transactions/:id tx:read",
       "POST /v1/api-keys api-key:manage-own",
       "POST /v1/api-keys/:id/revoke api-key:manage-own",
       "POST /v1/auth/sign-in public",
       "POST /v1/auth/sign-out public",
       "POST /v1/financing-requests financing:request",
       "POST /v1/financing-requests/:id/decline financing:decline",
+      "POST /v1/titles title:issue",
       "POST /v1/titles/:id/checks check:run",
       "POST /v1/titles/:id/documents document:upload",
+      "POST /v1/titles/:id/pledge-transactions tx:build-pledge",
+      "POST /v1/titles/:id/transfer title:transfer",
+      "POST /v1/transactions/:id/witnesses tx:witness",
     ]);
     await app.close();
   });

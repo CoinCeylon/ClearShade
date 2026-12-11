@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 
 import { FINANCING_DECLINE_REASONS, FinancingRequestDecline, PROBLEM_TYPES } from "@clearshade/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   createPlatformClient,
@@ -440,29 +441,34 @@ describe("the endpoints of DESIGN §8.2", () => {
     expect(seen[0]?.url).toBe("/v1/transactions/tx-1");
   });
 
-  it("has the listing, cancel, enforce and release calls as stubs for #39", async () => {
-    const platform = client();
-    for (const call of [
-      platform.approveListing("listing-1"),
-      platform.cancelListing("listing-1"),
-      platform.requestEnforceTransaction("title-1"),
-      platform.requestReleasePledgeTransaction("title-1"),
-      platform.requestReleaseTransaction("listing-1"),
-    ])
-      await expect(call).rejects.toBeInstanceOf(NotBuiltYet);
+  it("release-pledge is still a stub: its builder (#38) and endpoint (#43) are not there", async () => {
+    await expect(client().requestReleasePledgeTransaction("title-1")).rejects.toBeInstanceOf(NotBuiltYet);
     expect(seen).toHaveLength(0);
   });
 });
 
 describe("what a bank node never sends to the platform", () => {
   it("has no request body with a field for an amount, a client or terms", () => {
-    const fields = Object.values(REQUEST_BODIES).flatMap((schema) => Object.keys(schema.shape));
+    const shapes = (schema: z.ZodType): string[] =>
+      schema instanceof z.ZodUnion
+        ? (schema.options as z.ZodType[]).flatMap(shapes)
+        : Object.keys((schema as z.ZodObject).shape);
+    const fields = [...new Set(Object.values(REQUEST_BODIES).flatMap(shapes))];
+    // Every field a request body can hold. `lenderAmount` is the lender's share of a Mode B
+    // sale and `quantity` a faucet amount: both are token quantities Cardano shows by design.
     expect(fields.sort()).toEqual([
       "claimCommitment",
       "enforceableAfter",
+      "holder",
       "lender",
+      "lenderAmount",
+      "newHolder",
+      "paymentRef",
+      "quantity",
       "reasonCode",
+      "recipient",
       "reportHash",
+      "termsHash",
       "witness",
     ]);
     for (const forbidden of NEVER_SENT) expect(fields).not.toContain(forbidden);
@@ -499,12 +505,16 @@ describe("what a bank node never sends to the platform", () => {
       "cancelListing",
       "declineFinancingRequest",
       "getEvents",
+      "getListings",
+      "getReleaseTransaction",
       "getTransaction",
       "postWitness",
       "requestEnforceTransaction",
       "requestPledgeTransaction",
       "requestReleasePledgeTransaction",
       "requestReleaseTransaction",
+      "requestTusdBurnTransaction",
+      "requestTusdMintTransaction",
     ]);
     // Every method's source names its parameters: none is an amount, a client or terms.
     for (const [name, method] of Object.entries(platform)) {

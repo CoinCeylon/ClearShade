@@ -110,7 +110,7 @@ export function readTransaction(txHex: string): TxView {
     redeemers: (witnesses.redeemers()?.values() ?? []).map((redeemer) => ({
       tag: tags[Number(redeemer.tag())] ?? "other",
       index: Number(redeemer.index()),
-      data: redeemer.data().toCbor() as string,
+      data: String(redeemer.data().toCbor()),
       exUnits: { mem: Number(redeemer.exUnits().mem()), steps: Number(redeemer.exUnits().steps()) },
     })),
     witnessCount: witnesses.vkeys()?.size() ?? 0,

@@ -85,6 +85,22 @@ describe("config_refuses_missing_variables", () => {
     expect(() => loadConfig(without(...optional))).not.toThrow();
   });
 
+  it("takes the console API's own settings, and has none of them when they are left out", () => {
+    const base = loadConfig(ENV);
+    expect(base.PEER_SECRETS_FILE).toBeUndefined();
+    expect(base.LOAN_SYSTEM_API_KEY_FILE).toBeUndefined();
+    expect(base.WEB_ORIGIN).toBeUndefined();
+    const config = loadConfig({
+      ...ENV,
+      PEER_SECRETS_FILE: "/keys/bank-a/peer-secrets.json",
+      LOAN_SYSTEM_API_KEY_FILE: "/keys/bank-a/loan-system-api-key",
+      WEB_ORIGIN: "https://app.clearshade.test",
+    });
+    expect(config.PEER_SECRETS_FILE).toBe("/keys/bank-a/peer-secrets.json");
+    expect(config.LOAN_SYSTEM_API_KEY_FILE).toBe("/keys/bank-a/loan-system-api-key");
+    expect(config.WEB_ORIGIN).toBe("https://app.clearshade.test");
+  });
+
   it.each([
     ["NODE_ENV", "staging"],
     ["LOG_LEVEL", "loud"],
@@ -115,6 +131,10 @@ describe("config_refuses_missing_variables", () => {
     ["BANK_ROLES", "owner"],
     ["BANK_THEME", "bank-z"],
     ["CARDANO_TX_URL_TEMPLATE", "https://explorer.example/tx/"],
+    ["WEB_ORIGIN", "http://localhost:3000/"],
+    ["WEB_ORIGIN", "http://localhost:3000/faucet"],
+    ["WEB_ORIGIN", "ftp://localhost:3000"],
+    ["WEB_ORIGIN", "localhost:3000"],
   ])("refuses %s when it is not valid, and names it", (name, value) => {
     const error = refusal({ ...ENV, [name]: value });
     expect(error.invalid).toEqual([name]);

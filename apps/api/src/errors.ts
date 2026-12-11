@@ -25,6 +25,13 @@ export const PROBLEMS: Record<ProblemSlug, { status: number; title: string }> = 
   "dependency-unavailable": { status: 503, title: "A service the API depends on is not available" },
   "internal-error": { status: 500, title: "Internal error" },
   "documents-missing": { status: 422, title: "Documents are missing" },
+  "carrier-not-in-registry": { status: 403, title: "The carrier's key is not in the registry" },
+  "title-state": { status: 422, title: "The title is not in a state that allows this" },
+  "script-evaluation-failed": { status: 422, title: "The validator refused the transaction" },
+  "sponsor-pool-exhausted": { status: 503, title: "No fee sponsor output is free" },
+  "transaction-not-signable": { status: 409, title: "The transaction no longer takes witnesses" },
+  "transaction-expired": { status: 409, title: "The transaction's validity window has passed" },
+  "invalid-witness": { status: 422, title: "The witness is not valid for this transaction" },
   "bl-not-found": { status: 404, title: "No title for this bill" },
 };
 

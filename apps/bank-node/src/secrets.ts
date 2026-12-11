@@ -225,6 +225,34 @@ export function loadSecrets(
   return new Secrets(values);
 }
 
+/**
+ * Reads one more secret given by its own path (the loan system's API key): owner-only, at least
+ * `minLength` characters. Registers it with the scrubber. An error names the file only.
+ */
+export function readSecretFile(
+  path: string,
+  what: string,
+  scrubber: Scrubber,
+  options: { minLength: number; checkModes?: boolean },
+): string {
+  const checkModes = options.checkModes ?? process.platform !== "win32";
+  let content: string;
+  try {
+    const stats = statSync(path);
+    if (!stats.isFile()) throw new SecretsError([`${path}: not a file (${what}).`]);
+    if (checkModes && (stats.mode & 0o077) !== 0)
+      throw new SecretsError([`${path}: readable by others. Run: chmod 600 on it.`]);
+    content = readFileSync(path, "utf8").trim();
+  } catch (error) {
+    if (error instanceof SecretsError) throw error;
+    throw new SecretsError([`${path}: missing (${what}).`]);
+  }
+  if (content.length < options.minLength)
+    throw new SecretsError([`${path}: shorter than ${options.minLength} characters (${what}).`]);
+  scrubber.addText(content);
+  return content;
+}
+
 function requireBankC(bank: BankId, cardanoMember: Values["cardanoMember"]): void {
   if ((bank === "bank-c") !== (cardanoMember !== undefined))
     throw new SecretsError([

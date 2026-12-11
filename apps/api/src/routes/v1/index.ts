@@ -12,6 +12,8 @@ import { documentRoutes } from "./documents.js";
 import { eventRoutes } from "./events.js";
 import { financingRequestRoutes } from "./financing-requests.js";
 import { pingRoutes } from "./ping.js";
+import { titleRoutes } from "./titles.js";
+import { transactionRoutes } from "./transactions.js";
 
 export const v1Routes: FastifyPluginAsyncZod = async (app) => {
   await app.register(pingRoutes);
@@ -22,4 +24,6 @@ export const v1Routes: FastifyPluginAsyncZod = async (app) => {
   await app.register(eventRoutes);
   await app.register(financingRequestRoutes);
   await app.register(blLookupRoutes);
+  await app.register(titleRoutes);
+  await app.register(transactionRoutes);
 };

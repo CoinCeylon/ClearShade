@@ -68,7 +68,11 @@ export type SagaData = {
   /** POSIX milliseconds, as a decimal string. Claim-and-pledge loans only. */
   enforceableAfter?: string;
   oneTimeKey?: { accountIndex: number; keyHash: string };
-  claimTx?: { txId: string; explorerUrl: string };
+  claimTx?: { txId: string; explorerUrl: string; txHash?: string };
+  /** The `releaseClaim` transaction, when the saga gave its claim up (step 10). */
+  releaseTx?: { txId: string; txHash: string };
+  /** How many blocks were on top of the pledge when the saga last looked. */
+  confirmations?: number;
   /** The Pledge transaction the platform built for this attempt, unsigned. */
   pledge?: { attempt: number; platformTxId: string; cbor: string };
   /** Every transaction this saga decided to sign, newest last. */
@@ -172,6 +176,11 @@ export type SagaDeps = {
   /** Where claim secrets and nonces come from. */
   random: (bytes: number) => Uint8Array;
   log: SagaLog;
+  /**
+   * Told the type of every event in the platform's feed that the saga does not act on itself,
+   * after the cursor has moved past it (#40: a sale may have repaid a loan).
+   */
+  onEvent?: ((type: string) => void) | undefined;
 };
 
 /** A step: looks, acts once, and says what the saga becomes. */

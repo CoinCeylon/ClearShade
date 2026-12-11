@@ -36,6 +36,13 @@ describe("explainProblem", () => {
     ["dependency-unavailable", 503, /not responding/i, "safe"],
     ["internal-error", 500, /went wrong on our side/i, "safe"],
     ["documents-missing", 422, /documents are missing/i, "never"],
+    ["carrier-not-in-registry", 403, /not in the consortium registry/i, "never"],
+    ["sponsor-pool-exhausted", 503, /busy sending other transactions/i, "safe"],
+    ["title-state", 422, /not in a state that allows this/i, "never"],
+    ["script-evaluation-failed", 422, /rules on Cardano do not allow/i, "never"],
+    ["transaction-not-signable", 409, /no longer waiting for a signature/i, "never"],
+    ["transaction-expired", 409, /ran out of time/i, "never"],
+    ["invalid-witness", 422, /does not belong to this transaction/i, "never"],
     ["bl-not-found", 404, /no title is recorded/i, "never"],
   ] as const;
 

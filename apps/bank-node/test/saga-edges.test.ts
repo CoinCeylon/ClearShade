@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, expect, it } from "vitest";
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { createAudit } from "../src/audit.js";
 import { refKey } from "../src/chain/reader.js";
@@ -10,6 +10,10 @@ import { encodeTx, pledgeFixture, SPONSOR_REF } from "./pledge-fixture.js";
 import { BL_NUMBER, CARRIER_CODE, REQUEST_ID, sagaWorld, type SagaWorld } from "./saga-world.js";
 import { shipmentKey } from "@clearshade/shared";
 import { TEST_SECRETS } from "./helpers.js";
+
+// Each test here runs a whole case through the saga on a real database: up to two seconds on a
+// laptop, and the CI runner is 6 to 20 times slower.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 /** TEST VALUES: a loan as an officer would approve it. */
 const LOAN: LoanApproval = {
@@ -30,7 +34,7 @@ describeWithDatabase("the saga at its edges", () => {
   });
   beforeEach(async () => {
     await database.pool.query(
-      "truncate saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+      "truncate alerts, reconciliation_runs, chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
     );
     world = await sagaWorld(database.db);
   });

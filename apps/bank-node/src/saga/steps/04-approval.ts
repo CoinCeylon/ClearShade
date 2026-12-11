@@ -69,13 +69,21 @@ export function loanDates(input: {
   return { expiresAt, enforceableAfter, capAt };
 }
 
+export type ApprovedLoan = {
+  loanId: string;
+  /** The claim's expiry on Midnight: block time, in seconds. */
+  claimExpiresAt: bigint;
+  /** From when the pledge may be enforced: POSIX milliseconds. Null for a claim-only loan. */
+  enforceableAfter: bigint | null;
+};
+
 /** Approves the loan of a saga that waits at step 4, and sends the saga on to step 5. */
 export async function approveLoan(
   deps: Pick<SagaDeps, "db" | "audit" | "clock" | "midnight" | "cardano" | "enforceRounding">,
   sagaId: string,
   approval: LoanApproval,
   actor = "system",
-): Promise<{ loanId: string }> {
+): Promise<ApprovedLoan> {
   const input = LoanApproval.parse(approval);
   // Read from Midnight before the saga is locked: the lock is held for as short as can be.
   const blockTime = await deps.midnight.reader.latestBlockTime();
@@ -148,7 +156,11 @@ export async function approveLoan(
       now,
       actor,
     );
-    return { loanId: loan.id };
+    return {
+      loanId: loan.id,
+      claimExpiresAt: dates.expiresAt,
+      enforceableAfter: pledged ? dates.enforceableAfter : null,
+    };
   });
 }
 

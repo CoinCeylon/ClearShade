@@ -9,9 +9,10 @@ Design: [DESIGN §9](../../docs/DESIGN.md#9-bank-node), [§4.3](../../docs/DESIG
 [§6.3](../../docs/DESIGN.md#63-private-state-and-witnesses-per-bank-in-the-bank-node) and
 [§12.2](../../docs/DESIGN.md#122-keys).
 
-This package is the base (#30): configuration, database, key manager, Midnight client, platform
-client, officer sign-in and health. The financing saga and the signing policy (#31), the console's
-endpoints, roles and CSRF (#39) and reconciliation (#40) are built on it.
+This package holds the base (#30): configuration, database, key manager, Midnight client, platform
+client, officer sign-in and health; the financing saga and the signing policy (#31); and the API
+the console calls, with roles and the CSRF check (#39); and reconciliation, with the image and
+the Compose services for three banks (#40).
 
 ## Run one bank
 
@@ -124,8 +125,9 @@ is limited to 5 attempts per email in 15 minutes and 30 per address in 5 minutes
 Open each console on its own host name (`http://bank-a.localhost:4101`), never on plain
 `localhost`: browsers do not keep cookies apart by port.
 
-Roles on routes and the CSRF check come with #39. Until then the only routes that change anything
-are sign-in and sign-out.
+`GET /api/me` gives the signed-in officer the CSRF token of the session. Every request under `/api`
+that is not a `GET` must send it back in `x-csrf-token`, sign-out included; without it the answer
+is `403 csrf-failed` and nothing is done. Sign-in is the one exception: there is no session yet.
 
 ## The financing saga
 
@@ -189,6 +191,111 @@ title is always found by its policy token.
 | `FEE_SPONSOR_ADDRESS` | The platform's fee sponsor. Without it, and until the title contract is in `deployments/preprod.json`, the node lends against the claim alone |
 | `ENFORCE_ROUNDING`    | `week` (default): `enforceable_after` is rounded up to a week. `hour` is taken only with `DEMO_MODE=true`                                     |
 
+## The console API
+
+Everything the console (`apps/bank-console`) calls is under `/api` on the bank's own node, and
+described in [`openapi.json`](openapi.json) (OpenAPI 3.1; a signed-in officer also gets it from
+`GET /api/docs`). After a change to a route, write the file again; a test fails while it is stale:
+
+```sh
+pnpm --filter @clearshade/bank-node openapi
+```
+
+Every route under `/api` declares who may call it, and the node does not start with one that does
+not:
+
+| Access        | Who                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------- |
+| `public`      | Anyone: the console's configuration, sign-in, sign-out, `GET /api/me`, and Bank C's demo faucet         |
+| `officer`     | A signed-in officer: the inbox, due diligence, the portfolio, claims, listings, sagas                   |
+| `approver`    | A signed-in officer with the role `approver`: every decision and every transaction the bank signs       |
+| `peer`        | Another bank's node, by an HMAC-SHA-256 under the secret the two banks share (`PEER_SECRETS_FILE`)      |
+| `loan_system` | The bank's own loan system, by its API key (`LOAN_SYSTEM_API_KEY_FILE`). Without the key, no such route |
+
+- **Audit.** Every call that is not a `GET` writes one audit row, with the officer, the route
+  pattern, the status and the transaction hash when there is one. The row never holds a body.
+- **Idempotency.** A decision or a signature is sent with an `Idempotency-Key`. The same key from
+  the same officer with the same body gets the first answer again and does nothing twice; with
+  another body it is refused (`409 idempotency-key-reused`).
+- **Signing.** A transaction the platform built is decoded and checked against the bank's own
+  records by the signing policy before the bank's key touches it. A refusal is a `409` that names
+  the checks that failed, and nothing is signed. There is no demo setting that passes `Enforce`
+  before `enforceable_after`.
+- **What stays here.** Amounts, clients, tenor and terms are in the bank's database and in answers
+  to the bank's own officers. The platform is sent the title, the one-time key, the claim
+  commitment and, for a bank-confirmed sale, the hash of the terms; for an atomic swap it is sent
+  the bank's share of the price, which the listing on chain shows to everyone. The terms of a
+  bank-confirmed sale go from the lender's node to the importer's bank's node. That bank's officers
+  see the price, the share and the account to pay, never the loan or the client, and no screen
+  names the bank that lent. The member secret, claim secrets, nonces, key derivation paths and the
+  pepper are in no answer at all.
+- **Not built yet.** `POST /api/loans/{id}/release-pledge` and `POST /api/claims/{id}/renew` answer
+  `501`: the platform does not build a `ReleasePledge` transaction yet, and the registry contract
+  has no circuit that renews a claim (see Reconciliation).
+
+## Reconciliation
+
+Every ten minutes, give or take a tenth, the node compares its own books with the two chains
+(`src/reconcile/`, #40). It also runs a few seconds after an event in the platform's feed that the
+saga does not act on itself, after one of the node's own transactions lands, and when an approver
+asks (`POST /api/reconcile`). One run at a time for each bank: a Postgres advisory lock makes a
+second run step aside. Each run leaves a row in `reconciliation_runs` with counts and reason
+codes, never an amount or a client.
+
+A claim's time is Midnight's latest block time and a pledge's time is the time of Cardano's tip;
+the node's own clock only tells how long a case has been waiting. What a run does:
+
+- **Renews a claim** that expires within 14 days while the loan still needs it (the title is
+  pledged to the loan's key, or the loan is active or enforced). The new expiry is 30 days later,
+  rounded up to a whole week so that it does not show the tenor, and never past the registry's
+  lifetime cap. At the cap the run raises a critical alert instead; it warns 30 days before.
+  A claim that has expired is never registered again by the job.
+- **Closes a loan a sale repaid.** When the title is `Active`, held by the buyer of the bank's
+  atomic-swap listing, and the transaction that moved it paid tUSD-D to the loan's one-time key,
+  the loan becomes `repaid`, the claim is given up through the release guard, and the tokens are
+  burnt where they were paid. The platform builds the burn; the signing policy checks it against
+  what the chain shows at that key before the one-time key signs.
+- **Gives up a claim nothing needs**, through the release guard, which reads Cardano again and
+  refuses while the title is pledged to the bank's key.
+- **Raises alerts**: a pledge with no live claim, a loan with no claim, a loan whose pledge is
+  gone, a claim no loan needs, a pledge on one of the bank's keys that no loan explains, a loan
+  that can be enforced, a claim near or at the cap, a renewal that did not go through. One alert
+  for each condition however many runs see it; it resolves itself when the condition is gone.
+  `GET /api/alerts` lists the live ones and `POST /api/alerts/{id}/ack` records that an officer
+  has seen one.
+
+Two parts wait for other work and are tested with stand-ins only. The registry contract has no
+circuit that renews a claim, so on a real node a renewal that falls due raises the critical alert
+`renewal_failed` and changes nothing. And looking for pledges on the bank's keys that no loan
+explains needs a reader of every title on Cardano, which the Koios reader does not have.
+
+## Three banks on one machine
+
+One image, three configurations. Each bank has its own env file, database, keys and Midnight
+private state; the consoles are on `http://bank-a.localhost:4101`, `http://bank-b.localhost:4102`
+and `http://bank-c.localhost:4103`.
+
+```sh
+pnpm onboard:bank --bank a          # and b, c: what each node needs under .keys/; safe to repeat
+pnpm infra:up && pnpm banks:up      # Docker: builds infra/bank-node.Dockerfile, starts the three
+pnpm banks:dev                      # or without Docker: three processes, node --env-file=.env.bank-<x>
+```
+
+`pnpm onboard:bank` makes the bank's member secret if there is none, records its audit tag for the
+consortium, copies the consortium's pepper, and writes the secret the bank's node shares with each
+other bank's node (`--peers compose` when the nodes reach each other by service name). It never
+overwrites or prints a secret, and a second run changes nothing. Three steps need a network and
+are listed as `todo` with the command for each: the member tree on Midnight (`pnpm
+deploy:midnight`), Bank C in the registry on Cardano (`pnpm registry:update`) and the bank's
+platform API key.
+
+Under Compose (`infra/docker-compose.banks.yml`, profile `banks`) every port is published on
+`127.0.0.1` only, the keys are mounted read-only, each bank has a named volume for its Midnight
+private state, and the three reach the one proof server by its service name. The image keeps the
+repository's layout under `/app`, so the relative paths of an env file mean the same as with
+`pnpm banks:dev`; the node runs as the unprivileged user `node`, and nothing secret is in the
+image (`.dockerignore` keeps `.keys/`, `.env*` and `.data/` out of the build).
+
 ## Tests
 
 ```sh
@@ -219,5 +326,8 @@ run the same calls against the local network.
 - Each bank keeps its own Midnight private-state directory (`PRIVATE_STATE_DIR`). Back it up with
   the bank's database: without both, the bank cannot prove that a claim is its own, and so cannot
   release it.
+- The three banks of the demo share one proof server (`pnpm banks:up`). It sees the private inputs
+  of every proof, so here it sees those of all three banks. That is acceptable only because the
+  demo runs on one machine. In production each bank runs its own, on a network it controls.
 - The sign-in limit is kept in memory, per process. It is enough for one node per bank; several
   nodes behind a balancer need a shared store.

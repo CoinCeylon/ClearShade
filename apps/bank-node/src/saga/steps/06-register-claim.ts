@@ -95,7 +95,7 @@ export const registerClaim: Step = async (deps, saga): Promise<Transition> => {
     return {
       to: "step",
       step: afterClaim(saga),
-      data: { claimTx: { txId: tx.txId, explorerUrl: tx.explorerUrl } },
+      data: { claimTx: { txId: tx.txId, explorerUrl: tx.explorerUrl, txHash: tx.txHash } },
       detail: { claim: "registered", midnightTx: tx.txId, explorerUrl: tx.explorerUrl },
     };
   } catch (error) {

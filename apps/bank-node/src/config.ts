@@ -86,6 +86,16 @@ export const Env = z.object({
     .string()
     .regex(/^addr_test1[02-9ac-hj-np-z]{50,110}$/)
     .optional(),
+  // The other banks' nodes and the secret shared with each (#39), for Mode A terms. Left out,
+  // the node takes part in no bank-confirmed sale.
+  PEER_SECRETS_FILE: path.optional(),
+  // The key of the bank's own loan system for the loan-booking API (#65). Left out, that API is off.
+  LOAN_SYSTEM_API_KEY_FILE: path.optional(),
+  // The web app's origin: the one other origin the demo faucet answers (Bank C, demo mode only).
+  WEB_ORIGIN: z
+    .url({ protocol: /^https?$/ })
+    .refine((value) => URL.canParse(value) && new URL(value).origin === value)
+    .optional(),
   // The built console (apps/bank-console/dist). Left out, the node serves its API only.
   CONSOLE_DIST: path.optional(),
   DEMO_MODE: flag,
@@ -137,6 +147,9 @@ const EXPECTED: Record<EnvKey, string> = {
     "the path of Bank C's Cardano member key file; set for bank-c and for no other bank",
   ENFORCE_ROUNDING: "week, or hour when DEMO_MODE is true",
   FEE_SPONSOR_ADDRESS: "the fee sponsor's test-network address (addr_test1...), or left out",
+  PEER_SECRETS_FILE: "the path of the peer secrets file (.keys/<bank>/peer-secrets.json), or left out",
+  LOAN_SYSTEM_API_KEY_FILE: "the path of the file holding the loan system's API key, or left out",
+  WEB_ORIGIN: "the web app's origin, such as http://localhost:3000, with no path, or left out",
   CONSOLE_DIST: "the folder of the built console, or left out",
   DEMO_MODE: "true or false",
 };

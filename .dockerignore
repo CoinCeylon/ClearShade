@@ -1,0 +1,29 @@
+# What never goes into an image's build context (#40). The bank node's image is built from the
+# repository root, so everything secret or local is kept out here: no key, no .env file and no
+# runtime data can end up in a layer.
+.git
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+.keys
+secrets
+**/*.skey
+**/*.seed
+**/*.mnemonic
+**/*.pem
+.data
+**/node_modules
+**/dist
+**/.turbo
+**/.next
+**/coverage
+**/*.tsbuildinfo
+**/*.log
+contracts/cardano/build
+e2e/test-results
+.claude
+.vscode
+.idea

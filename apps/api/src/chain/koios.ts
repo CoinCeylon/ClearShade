@@ -1,16 +1,18 @@
 /*
  * `ChainReader` over Koios's REST interface (https://preprod.koios.rest/api/v1).
  *
- * NOT YET RUN AGAINST KOIOS. This file was written from Koios's published interface and is tested
- * against hand-written answers in that shape (test/chain/koios-hand-written). No request has been
- * sent to Koios from this code. The first run against Preprod must check, endpoint by endpoint,
- * that the field names below are the ones Koios sends.
+ * This file was written from Koios's published interface and is tested against hand-written
+ * answers in that shape (test/chain/koios-hand-written). On 11 December 2026 each of the five
+ * reads below was run once against Preprod, by hand, on the deployed title validator: the field
+ * names held, and the datums it returned decoded. That run found one fault, since corrected:
+ * `tx_info` sends an inline datum's bytes only when `_bytecode` is true. Paging past 1,000 rows
+ * and the retries have not been seen against Koios.
  *
  *   tip()            GET  /tip
  *   policyAssets()   GET  /policy_asset_list?_asset_policy=…
  *   scriptUtxos()    POST /address_utxos      { _addresses: […], _extended: true }
  *   assetTxs()       GET  /asset_txs?_asset_policy=…&_asset_name=…&_history=true
- *   txUtxos(), tx()  POST /tx_info            { _tx_hashes: […], _assets: true, _scripts: true, … }
+ *   txUtxos(), tx()  POST /tx_info            { _tx_hashes: […], _assets: true, _bytecode: true, … }
  *
  * Every answer is checked field by field; one that does not have the expected form is a
  * `ChainReadError` and nothing is taken from it. HTTP 429 and 5xx, and a request that gets no
@@ -223,7 +225,9 @@ export function koiosChainReader(options: KoiosOptions): ChainReader {
       _withdrawals: false,
       _certs: false,
       _scripts: true,
-      _bytecode: false,
+      // Without `_bytecode` Koios leaves an inline datum's bytes out (`"bytes": null`) and sends only
+      // its JSON form. The datum is decoded from its CBOR, so the bytes are asked for.
+      _bytecode: true,
     });
     const [found, ...more] = read("tx_info", TxInfo, answer);
     // Koios answers an unknown transaction with an empty list.

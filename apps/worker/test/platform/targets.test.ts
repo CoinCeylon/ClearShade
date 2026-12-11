@@ -8,10 +8,10 @@ import { afterAll, describe, expect, it } from "vitest";
 import { loadTargets } from "../../src/indexer/targets.js";
 
 /*
- * The deployment file in its two states. The real file (deployments/preprod.json) is only read.
- * The second state is a copy made here, in a temporary folder, with a `title` entry worked out
- * from plutus.json: it stands for the file after the title validator is deployed. It is a test
- * fixture and records no real deployment.
+ * The deployment file in its states. The real file (deployments/preprod.json) is only read. The
+ * other states are copies made here, in a temporary folder: one with no `title` entry (the file
+ * before the title validator was deployed), and ones with a `title` entry worked out from
+ * plutus.json or made wrong on purpose. They are test fixtures and record no real deployment.
  */
 const folder = mkdtempSync(join(tmpdir(), "cs-worker-deployment-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -31,9 +31,24 @@ function fixture(name: string, title: unknown): string {
 
 // Applying parameters with Mesh takes a few seconds the first time.
 describe("what the indexer looks for, from the deployment file", { timeout: 60_000 }, () => {
-  it("today's file has no title validator: the registry only", () => {
-    expect(real.title).toBeNull();
+  it("the committed file: the registry, and the title validator exactly as it is recorded", () => {
     const targets = loadTargets("preprod");
+    expect(targets.registry).toEqual({
+      policyId: real.registry.policyId,
+      assetName: "7265676973747279",
+      address: real.registry.address,
+    });
+    if (real.title === null) {
+      expect(targets.title).toBeNull();
+      return;
+    }
+    const recorded = real.title as { policyId: string; address: string };
+    expect(targets.title?.policyId).toBe(recorded.policyId);
+    expect(targets.title?.address).toBe(recorded.address);
+  });
+
+  it("a file with no title validator: the registry only", () => {
+    const targets = loadTargets("preprod", { deployment: fixture("no-title.json", null) });
     expect(targets).toEqual({
       network: "preprod",
       registry: {
@@ -60,7 +75,7 @@ describe("what the indexer looks for, from the deployment file", { timeout: 60_0
     expect(targets.title?.address).toMatch(/^addr_test1w[02-9ac-hj-np-z]{50,60}$/);
     expect(targets.registry?.policyId).toBe(real.registry.policyId);
     // The real file was not touched.
-    expect((JSON.parse(readFileSync(deploymentPath("preprod"), "utf8")) as DeploymentFile).title).toBeNull();
+    expect(JSON.parse(readFileSync(deploymentPath("preprod"), "utf8"))).toEqual(real);
   });
 
   it("refuses a file whose title entry does not match plutus.json: the worker does not start on it", () => {

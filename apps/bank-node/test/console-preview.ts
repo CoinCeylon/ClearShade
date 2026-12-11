@@ -17,7 +17,10 @@
  * contract in its simulator, and a platform that builds the transactions the node then checks
  * and signs. Nothing leaves this machine and nothing here is, or looks like, a real deployment.
  * A transaction "lands" a few seconds after the node signs it. Time runs five times as fast as
- * the wall clock, from 15 January 2027, so a saga's waits are short.
+ * the wall clock, from 15 January 2027, so a saga's waits are short. To see what only time
+ * brings (a pledge that can be enforced, a claim that is renewed), type `jump 100` and Enter in
+ * this terminal: both chains' clocks and the node's move 100 days on. No setting of the node is
+ * involved: its rule for Enforce is the chain's own time, here as anywhere.
  *
  * It makes two throwaway databases on the server DATABASE_URL names (that user must be allowed
  * to create databases and roles) and drops them when it is stopped with Ctrl+C.
@@ -278,8 +281,23 @@ say();
 say("  Seeded at Bank A: one financing request in the inbox, and one loan of its own loan system.");
 say(`  The bill of the request: carrier ${CARRIER_CODE}, number ${BL_NUMBER} (for the Check page).`);
 say();
+say("Type `jump 100` and Enter to move both chains 100 days on (for Enforce, and for a renewal).");
 say("Stop with Ctrl+C: the two throwaway databases are dropped.");
 say();
+
+// `jump <days>` on the terminal moves the stand-in chains' time, and the node's clock with it.
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (text: string) => {
+  for (const line of text.split("\n")) {
+    const match = /^\s*jump\s+(\d{1,3})\s*$/.exec(line);
+    if (match === null) continue;
+    const days = Math.min(Number(match[1]), 365);
+    a.clock.advance(days * DAY_MS);
+    say(
+      `[preview] ${days} days later: it is ${new Date(a.clock.now()).toISOString().slice(0, 10)} on both chains.`,
+    );
+  }
+});
 
 let stopping = false;
 async function stop(): Promise<void> {

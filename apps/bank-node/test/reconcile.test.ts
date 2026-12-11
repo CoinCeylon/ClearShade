@@ -54,7 +54,6 @@ type Alerts = {
     loanId: string | null;
     acknowledgedAt: string | null;
   }[];
-  notices: { id: string; type: string; severity: string; loanId: string | null }[];
   lastRunAt: string | null;
 };
 type Summary = Extract<Extract<RunResult, { ran: true }>["summary"], { ok: true }>;
@@ -171,7 +170,7 @@ describeWithDatabase("the reconciliation job", () => {
       failed: [],
     });
     expect(summary.alerts).toEqual({ raised: 0, resolved: 0, open: 0 });
-    expect(await alerts()).toMatchObject({ items: [], notices: [] });
+    expect(await alerts()).toMatchObject({ items: [] });
     expect((await alerts()).lastRunAt).not.toBeNull();
     expect((await claimRow()).status).toBe("registered");
     expect(await rows("select status from loans")).toEqual([{ status: "active" }]);
@@ -227,7 +226,7 @@ describeWithDatabase("the reconciliation job", () => {
       { status: "confirmed" },
     ]);
     expect(await run()).toMatchObject({ loans: 0, repaid: 0, released: 0, burnt: 0, failed: [] });
-    expect(await alerts()).toMatchObject({ items: [], notices: [] });
+    expect(await alerts()).toMatchObject({ items: [] });
   });
 
   it("burn_tx_checked_by_signing_policy", async () => {
@@ -291,8 +290,7 @@ describeWithDatabase("the reconciliation job", () => {
       `select actor, detail from audit_log where action = 'claim.renewed' and subject = '${claimId}' order by id`,
     );
   /** The live alerts about a renewal that did not happen. Past the enforcement date there is another notice. */
-  const renewalAlerts = async () =>
-    (await alerts()).notices.filter((notice) => notice.type === "renewal_failed");
+  const renewalAlerts = async () => (await alerts()).items.filter((alert) => alert.type === "renewal_failed");
 
   it("renews a claim that expires within 14 days under a live pledge, and the console shows the new expiry", async () => {
     await bookedLoan(world);

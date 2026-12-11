@@ -162,6 +162,10 @@ export const ALERT_KINDS = [
   "pledge_without_claim",
   "claim_without_loan",
   "claim_near_cap",
+  /** A renewal that fell due did not go through: the claim runs out under a loan that needs it. */
+  "renewal_failed",
+  /** A loan has passed the date agreed for its pledge and is not repaid. */
+  "enforce_available",
 ] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 

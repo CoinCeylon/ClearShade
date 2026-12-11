@@ -546,6 +546,9 @@ describeWithDatabase("the bank console's calls against the real node", () => {
     a.chain.tip = slotAt(a.clock.ms);
     const chainTime = (await fetchLoan(loanId)).chainTime;
     expect(Date.parse(chainTime ?? "")).toBeGreaterThanOrEqual(pledgeRequest.enforceableAfter);
+    // Reconciliation tells the officer that the pledge can now be enforced, as an alert of its own kind.
+    await runReconciliation({ console: a.console, ...a.console.reconcile }, "timer");
+    expect((await fetchAlerts()).items.map((item) => item.kind)).toContain("enforce_available");
     const enforcement = await enforceLoan(loanId, key());
     expect(enforcement.cancelTx).toBeNull();
     expect(enforcement.enforceTx?.status).toMatch(/^(signed|submitted)$/);

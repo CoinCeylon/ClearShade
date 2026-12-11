@@ -83,6 +83,16 @@ export const ALERT_WORDS: Record<AlertKind, { title: string; meaning: string }> 
     title: "A claim is near its one-year limit",
     meaning: "The claim reaches its lifetime limit within 30 days and cannot be renewed past it.",
   },
+  renewal_failed: {
+    title: "A claim could not be renewed",
+    meaning:
+      "The claim is close to its expiry and its renewal did not go through. Your node tries again every ten minutes; if this stays, renew the claim by hand on the Claims page.",
+  },
+  enforce_available: {
+    title: "A pledge can be enforced",
+    meaning:
+      "The loan has passed the date agreed for its pledge and is not repaid. If it is in default, the title can be taken on the loan’s page.",
+  },
 };
 
 export const LISTING_MODE_WORDS: Record<ListingMode, string> = {

@@ -10,7 +10,9 @@
         "../worker/test/checks/**",
         "../worker/scripts/fixtures/**",
         "../worker/fixtures/**",
-        "../worker/data/sanctions/fictional/**"
+        "../worker/data/sanctions/fictional/**",
+        "../../packages/cardano/test/chain-fixture.ts",
+        "../../packages/cardano/test/fixtures.ts"
       ],
       "env": ["DATABASE_URL"]
     }

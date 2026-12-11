@@ -5,10 +5,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   explorerUrl,
+  isPrivateHost,
   midnightConfig,
   midnightConfigFromEnv,
   MidnightNetworkConfigSchema,
   parseMidnightNetwork,
+  parseProofServerHosts,
 } from "../src/index.js";
 
 describe("Midnight network configuration", () => {
@@ -68,6 +70,115 @@ describe("Midnight network configuration", () => {
       "http://proof-server:6300",
     ])
       expect(() => midnightConfig("preview", { proofServer })).toThrow(/must be on this machine/);
+  });
+
+  describe("a proof server beside a bank node in a container", () => {
+    it("is accepted only on a host the deployment allows by name", () => {
+      const allowed = { proofServerHosts: ["proof-server", "10.0.0.5"] };
+      expect(
+        midnightConfig("preview", { proofServer: "http://proof-server:6300" }, allowed).proofServer,
+      ).toBe("http://proof-server:6300");
+      expect(midnightConfig("preview", { proofServer: "http://10.0.0.5:6300" }, allowed).proofServer).toBe(
+        "http://10.0.0.5:6300",
+      );
+      // Loopback needs no entry.
+      expect(midnightConfig("preview", { proofServer: "http://127.0.0.1:6300" }, allowed)).toBeDefined();
+      // A host that is not on the list is refused, private or not.
+      for (const proofServer of [
+        "http://other-server:6300",
+        "http://10.0.0.6:6300",
+        "http://192.168.1.4:6300",
+      ])
+        expect(() => midnightConfig("preview", { proofServer }, allowed)).toThrow(
+          /PROOF_SERVER_ALLOWED_HOSTS/,
+        );
+    });
+
+    it("refuses a public address in every case, listed or not", () => {
+      for (const host of [
+        "8.8.8.8",
+        "proofs.example.org",
+        "172.32.0.1",
+        "[2001:db8::1]",
+        "proof-server.example.org",
+      ]) {
+        expect(
+          () =>
+            midnightConfig("preview", { proofServer: `http://${host}:6300` }, { proofServerHosts: [host] }),
+          host,
+        ).toThrow(/PROOF_SERVER_ALLOWED_HOSTS/);
+      }
+    });
+
+    it("reads the list from PROOF_SERVER_ALLOWED_HOSTS, empty by default", () => {
+      expect(parseProofServerHosts(undefined)).toEqual([]);
+      expect(parseProofServerHosts("")).toEqual([]);
+      expect(parseProofServerHosts(" proof-server , Proof-Server,10.1.2.3 ,")).toEqual([
+        "proof-server",
+        "10.1.2.3",
+      ]);
+      const env = {
+        PROOF_SERVER_URL: "http://proof-server:6300",
+        PROOF_SERVER_ALLOWED_HOSTS: "proof-server",
+      };
+      expect(midnightConfigFromEnv("preview", env).proofServer).toBe("http://proof-server:6300");
+      expect(() =>
+        midnightConfigFromEnv("preview", { PROOF_SERVER_URL: "http://proof-server:6300" }),
+      ).toThrow(/PROOF_SERVER_ALLOWED_HOSTS/);
+    });
+
+    it("refuses a list that names a public address or a dotted name, and says nothing of its content", () => {
+      for (const list of [
+        "8.8.8.8",
+        "proof-server,proofs.example.org",
+        "1.2.3",
+        "256.1.1.1",
+        "[2001:db8::1]",
+        "a b",
+      ]) {
+        let message = "";
+        try {
+          parseProofServerHosts(list);
+        } catch (error) {
+          message = (error as Error).message;
+        }
+        expect(message, list).toMatch(/may list only container host names/);
+        expect(message).not.toContain(list);
+      }
+    });
+
+    it("tells private hosts from public ones", () => {
+      for (const host of [
+        "127.0.0.1",
+        "localhost",
+        "[::1]",
+        "10.0.0.1",
+        "172.16.0.1",
+        "172.31.255.254",
+        "192.168.0.9",
+        "proof-server",
+        "ps1",
+        "[fd00::1]",
+        "[fc12:3456::9]",
+      ])
+        expect(isPrivateHost(host), host).toBe(true);
+      for (const host of [
+        "8.8.8.8",
+        "172.15.0.1",
+        "172.32.0.1",
+        "192.169.0.1",
+        "11.0.0.1",
+        "example.org",
+        "a.b",
+        "[2001:db8::1]",
+        "[fe80::1]",
+        "",
+        "-bad",
+        "1234",
+        "999.1.1.1",
+      ])
+        expect(isPrivateHost(host), host).toBe(false);
+    });
   });
 
   it("refuses URLs of the wrong kind", () => {

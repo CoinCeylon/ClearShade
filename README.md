@@ -189,6 +189,7 @@ This is a hackathon build. The production design would change these points:
 | A bank lending without a title relies on its own check that the bill of lading is genuine; a forged bill number gives a different key | The same, plus carrier verification through carrier or aggregator APIs |
 | One claim per shipment, so a second legitimate financing (pre- and post-shipment, syndicated loans) is refused | Claims per financing stage, or the first lender's consent |
 | The local demo is served over `http://localhost`, without TLS | HTTPS everywhere |
+| A bank node keeps its claim secrets and nonces in its own database, and its wallet seed, member secret and one-time key root in owner-only files | A KMS or hardware security module holds them, and the node asks it to sign |
 
 Everything runs on test networks. The deposit token (tUSD-D) is a test token with no value.
 

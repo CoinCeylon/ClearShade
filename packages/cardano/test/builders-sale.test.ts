@@ -24,7 +24,6 @@ import {
 import {
   blueprint,
   contracts,
-  fixedEvaluator,
   payerWallet,
   scene,
   SET_UP_LIMIT_MS,
@@ -58,10 +57,10 @@ import {
 } from "./fixtures.js";
 
 /*
- * List and Buy. The title validator halts on both redeemers until their rules are merged (#22),
- * so these tests cannot evaluate the real script: an evaluator that answers with fixed units
- * stands in, and the tests assert on the transaction that was built. What they show is that each
- * transaction is the one DESIGN §5.4 describes; that the validator accepts it is not shown here.
+ * List and Buy, each built and then evaluated by the real title validator on this machine. One
+ * test per builder reads the transaction back and asserts on its structure (DESIGN §5.4); the
+ * rest are the builder's own refusals. What the validator itself refuses is in
+ * validator-refusals.test.ts.
  */
 
 const refOf = (utxo: UTxO): OutputReference => ({
@@ -86,8 +85,7 @@ const EXPIRY_SLOT = TIP + 216_000;
 
 describe("List", () => {
   it("offers an Active title for an atomic swap, with no pledge and no lender", async () => {
-    const evaluator = fixedEvaluator();
-    const { ctx, sponsorUtxos, sponsorCollateral } = scene({ title: titleUtxo(titleActive), evaluator });
+    const { ctx, sponsorUtxos, sponsorCollateral } = scene({ title: titleUtxo(titleActive) });
     const built = await buildList(ctx, { titleId: TITLE_ID, terms: atomicSwapTermsUnpledged });
     const view = readTransaction(built.unsignedTx);
     const next: TitleDatum = {
@@ -114,7 +112,6 @@ describe("List", () => {
     expect(view.redeemers[0]).toMatchObject({
       tag: "spend",
       data: toCbor(encodeTitleAction({ kind: "List", terms: atomicSwapTermsUnpledged })),
-      exUnits: { mem: 400_000, steps: 150_000_000 },
     });
     expect(view.requiredSigners).toEqual([exporter]);
     expect(built.requiredSigners).toEqual([
@@ -131,11 +128,14 @@ describe("List", () => {
     expect(built.validity.fromSlot).toBe(TIP);
     expect(built.validity.toSlot).toBe(TIP + 1800);
     expect(view.witnessCount).toBe(0);
-    expect(evaluator.seen.length).toBeGreaterThan(0);
+    // The validator's own units, not a default budget.
+    expect(built.exUnits).toEqual(view.redeemers[0]?.exUnits);
+    expect(built.exUnits.mem).toBeGreaterThan(100_000);
+    expect(built.exUnits.mem).toBeLessThan(1_500_000);
   });
 
   it("carries a pledge over unchanged and asks the lender to sign", async () => {
-    const { ctx } = scene({ title: titleUtxo(titlePledged), evaluator: fixedEvaluator() });
+    const { ctx } = scene({ title: titleUtxo(titlePledged) });
     const built = await buildList(ctx, { titleId: TITLE_ID, terms: atomicSwapTerms });
     const view = readTransaction(built.unsignedTx);
     expect(built.expectedTitleDatum).toEqual(titleListedSwapPledged);
@@ -155,7 +155,7 @@ describe("List", () => {
   });
 
   it("reads the registry for a bank-confirmed listing, whose buyer's bank must be a registry bank", async () => {
-    const { ctx } = scene({ title: titleUtxo(titlePledged), evaluator: fixedEvaluator() });
+    const { ctx } = scene({ title: titleUtxo(titlePledged) });
     const built = await buildList(ctx, { titleId: TITLE_ID, terms: bankConfirmedTerms });
     const view = readTransaction(built.unsignedTx);
     expect(built.expectedTitleDatum).toEqual(titleListedBankConfirmed);
@@ -176,7 +176,7 @@ describe("List", () => {
   });
 
   it("ends one whole slot before the listing expires when that is sooner than the window", async () => {
-    const { ctx } = scene({ title: titleUtxo(titleActive), evaluator: fixedEvaluator() });
+    const { ctx } = scene({ title: titleUtxo(titleActive) });
     // Expires 10 minutes after the tip: slot TIP + 600 begins exactly then.
     const expiresAt = 1_796_904_000_000n + 600_000n;
     const built = await buildList(ctx, {
@@ -191,7 +191,7 @@ describe("List", () => {
   });
 
   it("refuses a listing that expires before a transaction could be signed and submitted", async () => {
-    const { ctx } = scene({ title: titleUtxo(titleActive), evaluator: fixedEvaluator() });
+    const { ctx } = scene({ title: titleUtxo(titleActive) });
     const soon = { ...atomicSwapTermsUnpledged, expiresAt: 1_796_904_000_000n + 30_000n };
     await expect(buildList(ctx, { titleId: TITLE_ID, terms: soon })).rejects.toThrow(ValidityWindowError);
     const past = { ...atomicSwapTermsUnpledged, expiresAt: 1_796_904_000_000n - 86_400_000n };
@@ -300,17 +300,17 @@ describe("List", () => {
       /AtomicSwap or BankConfirmed/,
     ],
   ])("refuses %s", async (_, datum, terms, code, message) => {
-    const evaluator = fixedEvaluator();
-    const { ctx } = scene({ title: titleUtxo(datum), evaluator });
+    const { ctx, chain } = scene({ title: titleUtxo(datum) });
     const error = await refusal(() => buildList(ctx, { titleId: TITLE_ID, terms }));
     expect(error.code).toBe(code);
     expect(error.purpose).toBe("list");
     expect(error.message).toMatch(message);
-    expect(evaluator.seen).toEqual([]);
+    // Refused before anything was built: the protocol parameters were never read.
+    expect(chain.calls).not.toContain("fetchProtocolParameters");
   });
 
   it("accepts a lender's amount equal to the price", async () => {
-    const { ctx } = scene({ title: titleUtxo(titlePledged), evaluator: fixedEvaluator() });
+    const { ctx } = scene({ title: titleUtxo(titlePledged) });
     const terms: SaleTerms = {
       ...atomicSwapTerms,
       settlement: { kind: "AtomicSwap", price, lenderAmount: price },
@@ -327,8 +327,7 @@ describe("List", () => {
 
     it("is refused unless the caller says the lender waives the proceeds", async () => {
       for (const lenderWaivesProceeds of [undefined, false, "yes" as unknown as boolean]) {
-        const evaluator = fixedEvaluator();
-        const { ctx } = scene({ title: titleUtxo(titlePledged), evaluator });
+        const { ctx, chain } = scene({ title: titleUtxo(titlePledged) });
         const error = await refusal(() =>
           buildList(ctx, {
             titleId: TITLE_ID,
@@ -341,12 +340,13 @@ describe("List", () => {
           /the title is pledged and the lender's amount is 0: this sale would pay the lender nothing/,
         );
         expect(error.message).toMatch(/lenderWaivesProceeds/);
-        expect(evaluator.seen).toEqual([]);
+        // Refused before anything was built: the protocol parameters were never read.
+        expect(chain.calls).not.toContain("fetchProtocolParameters");
       }
     });
 
     it("is built when the caller says so, and the lender still has to sign", async () => {
-      const { ctx } = scene({ title: titleUtxo(titlePledged), evaluator: fixedEvaluator() });
+      const { ctx } = scene({ title: titleUtxo(titlePledged) });
       const built = await buildList(ctx, { titleId: TITLE_ID, terms, lenderWaivesProceeds: true });
       expect(built.expectedTitleDatum?.status).toEqual({ kind: "Listed", pledge, terms });
       expect(built.requiredSigners).toEqual([
@@ -358,7 +358,7 @@ describe("List", () => {
 
     it("the option is refused where it does not apply", async () => {
       // A pledged title with a lender's amount above 0, and a title that is not pledged.
-      const pledged = scene({ title: titleUtxo(titlePledged), evaluator: fixedEvaluator() });
+      const pledged = scene({ title: titleUtxo(titlePledged) });
       const withAmount = await refusal(() =>
         buildList(pledged.ctx, { titleId: TITLE_ID, terms: atomicSwapTerms, lenderWaivesProceeds: true }),
       );
@@ -366,7 +366,7 @@ describe("List", () => {
       expect(withAmount.message).toMatch(
         /lenderWaivesProceeds is only for a pledged title with a lender's amount of 0/,
       );
-      const free = scene({ title: titleUtxo(titleActive), evaluator: fixedEvaluator() });
+      const free = scene({ title: titleUtxo(titleActive) });
       const unpledged = await refusal(() =>
         buildList(free.ctx, {
           titleId: TITLE_ID,
@@ -388,7 +388,6 @@ describe("Buy", () => {
     const payer = payerWallet(importer, price + 5_000n);
     const { ctx, sponsorUtxos, sponsorCollateral } = scene({
       title: titleUtxo(titleListedSwapPledged),
-      evaluator: fixedEvaluator(),
       extra: [...payer.utxos, payer.collateral],
     });
     const built = await buildBuy(ctx, { titleId: TITLE_ID, payer });
@@ -460,7 +459,7 @@ describe("Buy", () => {
 
   it("pays the seller alone when the title is not pledged", async () => {
     const payer = payerWallet(importer, price);
-    const { ctx } = scene({ title: titleUtxo(titleListedSwapUnpledged), evaluator: fixedEvaluator() });
+    const { ctx } = scene({ title: titleUtxo(titleListedSwapUnpledged) });
     const built = await buildBuy(ctx, { titleId: TITLE_ID, payer });
     const view = readTransaction(built.unsignedTx);
     expect(view.outputs.map((output) => output.address)).toEqual([
@@ -479,7 +478,7 @@ describe("Buy", () => {
     };
     const datum: TitleDatum = { ...titleListedSwapPledged, status: { kind: "Listed", pledge, terms } };
     const payer = payerWallet(importer, price);
-    const { ctx } = scene({ title: titleUtxo(datum), evaluator: fixedEvaluator() });
+    const { ctx } = scene({ title: titleUtxo(datum) });
     const built = await buildBuy(ctx, { titleId: TITLE_ID, payer });
     const view = readTransaction(built.unsignedTx);
     expect(view.outputs.map((output) => output.address)).toEqual([
@@ -497,7 +496,7 @@ describe("Buy", () => {
     };
     const datum: TitleDatum = { ...titleListedSwapPledged, status: { kind: "Listed", pledge, terms } };
     const payer = payerWallet(importer, price);
-    const { ctx } = scene({ title: titleUtxo(datum), evaluator: fixedEvaluator() });
+    const { ctx } = scene({ title: titleUtxo(datum) });
     const view = readTransaction((await buildBuy(ctx, { titleId: TITLE_ID, payer })).unsignedTx);
     expect(view.outputs.map((output) => output.address)).toEqual([
       contracts.title.address,
@@ -512,7 +511,7 @@ describe("Buy", () => {
       ...titleListedSwapUnpledged,
       status: { kind: "Listed", pledge: null, terms: { ...atomicSwapTermsUnpledged, expiresAt } },
     };
-    const { ctx } = scene({ title: titleUtxo(datum), evaluator: fixedEvaluator() });
+    const { ctx } = scene({ title: titleUtxo(datum) });
     const built = await buildBuy(ctx, { titleId: TITLE_ID, payer: payerWallet(importer, price) });
     expect(built.validity.toSlot).toBe(TIP + 899);
     expect(built.validity.toMs).toBeLessThan(expiresAt);
@@ -524,7 +523,7 @@ describe("Buy", () => {
         ...titleListedSwapUnpledged,
         status: { kind: "Listed", pledge: null, terms: { ...atomicSwapTermsUnpledged, expiresAt } },
       };
-      const { ctx } = scene({ title: titleUtxo(datum), evaluator: fixedEvaluator() });
+      const { ctx } = scene({ title: titleUtxo(datum) });
       await expect(buildBuy(ctx, { titleId: TITLE_ID, payer: payerWallet(importer, price) })).rejects.toThrow(
         ValidityWindowError,
       );
@@ -582,19 +581,19 @@ describe("Buy", () => {
       /break the listing rules/,
     ],
   ])("refuses %s", async (_, datum, payerKey, code, message) => {
-    const evaluator = fixedEvaluator();
-    const { ctx } = scene({ title: titleUtxo(datum), evaluator });
+    const { ctx, chain } = scene({ title: titleUtxo(datum) });
     const error = await refusal(() =>
       buildBuy(ctx, { titleId: TITLE_ID, payer: payerWallet(payerKey, price) }),
     );
     expect(error.code).toBe(code);
     expect(error.purpose).toBe("buy");
     expect(error.message).toMatch(message);
-    expect(evaluator.seen).toEqual([]);
+    // Refused before anything was built: the protocol parameters were never read.
+    expect(chain.calls).not.toContain("fetchProtocolParameters");
   });
 
   it("refuses a payer whose address is a script's, or is not an address", async () => {
-    const { ctx } = scene({ title: titleUtxo(titleListedSwapPledged), evaluator: fixedEvaluator() });
+    const { ctx } = scene({ title: titleUtxo(titleListedSwapPledged) });
     const wallet = payerWallet(importer, price);
     const scriptAddress = enterpriseScriptAddress(applyParams(blueprint, "always_fail").code, 0);
     for (const address of [scriptAddress, "not an address", ""]) {
@@ -605,7 +604,7 @@ describe("Buy", () => {
   });
 
   it("refuses a payer whose address is a mainnet address, of the same made-up key", async () => {
-    const { ctx } = scene({ title: titleUtxo(titleListedSwapPledged), evaluator: fixedEvaluator() });
+    const { ctx } = scene({ title: titleUtxo(titleListedSwapPledged) });
     const wallet = payerWallet(importer, price);
     // Network 1, worked out here from the made-up key hash: nobody's address.
     const mainnet = serializeAddressObj(pubKeyAddress(importer), 1);
@@ -617,7 +616,7 @@ describe("Buy", () => {
   });
 
   it("builds nothing for a wallet with too little ADA, though the fee sponsor has plenty", async () => {
-    const { ctx } = scene({ title: titleUtxo(titleListedSwapPledged), evaluator: fixedEvaluator() });
+    const { ctx } = scene({ title: titleUtxo(titleListedSwapPledged) });
     const wallet = payerWallet(importer, price);
     const [, tokens] = wallet.utxos;
     if (!tokens) throw new Error("the wallet has no token output");
@@ -632,7 +631,7 @@ describe("Buy", () => {
   });
 
   it("refuses a collateral that holds a token", async () => {
-    const { ctx } = scene({ title: titleUtxo(titleListedSwapPledged), evaluator: fixedEvaluator() });
+    const { ctx } = scene({ title: titleUtxo(titleListedSwapPledged) });
     const wallet = payerWallet(importer, price);
     const [, withTokens] = wallet.utxos;
     if (!withTokens) throw new Error("the wallet has no token output");
@@ -644,7 +643,7 @@ describe("Buy", () => {
   });
 
   it("builds nothing for a wallet that holds too little tUSD-D", async () => {
-    const { ctx } = scene({ title: titleUtxo(titleListedSwapPledged), evaluator: fixedEvaluator() });
+    const { ctx } = scene({ title: titleUtxo(titleListedSwapPledged) });
     await expect(
       buildBuy(ctx, { titleId: TITLE_ID, payer: payerWallet(importer, price - 1n) }),
     ).rejects.toThrow();

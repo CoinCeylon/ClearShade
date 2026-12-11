@@ -295,6 +295,25 @@ describe("Transfer", () => {
     expect(readTransaction(built.unsignedTx).outputs[0]?.lovelace).toBe(7_500_000n);
   });
 
+  it("points the redeemer at the title input's place among the inputs in the ledger's order", async () => {
+    // The ledger sorts inputs by transaction hash, then index, and a redeemer names its input by
+    // that place. A signer that works the place out for itself (custody) must find the same one.
+    for (const [txHash, place] of [
+      ["00".repeat(32), 0],
+      ["ff".repeat(32), 1],
+    ] as const) {
+      const ref = { txHash, outputIndex: 0 };
+      const { ctx } = scene({ title: titleUtxo(titleActive, { ref }) });
+      const built = await buildTransfer(ctx, { titleId: TITLE_ID, newHolder: importer });
+      const view = readTransaction(built.unsignedTx);
+      expect(view.inputs).toHaveLength(2);
+      expect(view.inputs[place]).toEqual(ref);
+      expect(view.redeemers.map(({ tag, index }) => ({ tag, index }))).toEqual([
+        { tag: "spend", index: place },
+      ]);
+    }
+  });
+
   it("uses the validity window the context gives", async () => {
     const { ctx } = scene({ title: titleUtxo(titleActive) });
     ctx.validityWindows = { transfer: 5 * 60_000 };

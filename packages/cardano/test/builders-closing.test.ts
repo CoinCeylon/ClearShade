@@ -19,7 +19,6 @@ import {
 } from "../src/index.js";
 import {
   contracts,
-  fixedEvaluator,
   scene,
   SET_UP_LIMIT_MS,
   sponsorKey,
@@ -50,10 +49,10 @@ import {
 } from "./fixtures.js";
 
 /*
- * CancelListing, ConfirmRelease and Surrender. The title validator in this tree halts on all
- * three until its second half is merged, so these tests cannot evaluate the real script: an
- * evaluator that answers with fixed units stands in, and the tests assert on the transaction
- * that was built. That the validator accepts these transactions is NOT shown here.
+ * CancelListing, ConfirmRelease and Surrender, each built and then evaluated by the real title
+ * validator on this machine. One test per builder reads the transaction back and asserts on its
+ * structure; the rest are the builder's own refusals. What the validator itself refuses is in
+ * validator-refusals.test.ts.
  */
 
 beforeAll(warmUpBuilders, SET_UP_LIMIT_MS);
@@ -83,7 +82,7 @@ async function refusal(run: () => Promise<unknown>): Promise<InvalidStateError> 
 }
 
 const listed = (datum: TitleDatum, tip = TIP) => {
-  const made = scene({ title: titleUtxo(datum), evaluator: fixedEvaluator() });
+  const made = scene({ title: titleUtxo(datum) });
   made.chain.tip = tip;
   return made;
 };
@@ -355,7 +354,6 @@ describe("ConfirmRelease", () => {
   it("refuses when the buyer's bank is no longer a bank in the registry", async () => {
     const made = scene({
       title: titleUtxo(titleListedBankConfirmed),
-      evaluator: fixedEvaluator(),
       registry: { ...registryDatum, banks: [lender] },
     });
     const error = await refusal(() => buildConfirmRelease(made.ctx, request));
@@ -450,7 +448,9 @@ describe("Surrender", () => {
       toCbor(encodeTitleMint({ kind: "Retire" })),
     );
     // The units of both redeemers, added up.
-    expect(built.exUnits).toEqual({ mem: 500_000, steps: 180_000_000 });
+    expect(built.exUnits.mem).toBe(view.redeemers.reduce((sum, redeemer) => sum + redeemer.exUnits.mem, 0));
+    expect(built.exUnits.mem).toBeGreaterThan(100_000);
+    expect(built.exUnits.mem).toBeLessThan(1_500_000);
     expect(built.validity.fromSlot).toBe(TIP);
     expect(built.validity.toSlot).toBe(TIP + 1800);
     expect(view.witnessCount).toBe(0);

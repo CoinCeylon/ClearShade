@@ -24,6 +24,7 @@ import {
   loadBlueprint,
   outputReference,
   PREPROD_SLOT_CONFIG,
+  readTransaction,
   REGISTRY_ASSET_NAME,
   TITLE_LOVELACE,
   titleAssetName,
@@ -294,6 +295,50 @@ export function scene(
 }
 
 /**
+ * Applies a built transaction to the chain in memory, as if it had been signed and had landed:
+ * the outputs it spends are gone, and its own outputs are there, under its transaction ID. The
+ * next transaction of a life cycle is then built from what this one left.
+ */
+export function settle(chain: FakeChain, unsignedTx: string): void {
+  const view = readTransaction(unsignedTx);
+  const spent = (utxo: UTxO) =>
+    view.inputs.some(
+      (input) => input.txHash === utxo.input.txHash && input.outputIndex === utxo.input.outputIndex,
+    );
+  const made: UTxO[] = view.outputs.map((output, outputIndex) => ({
+    input: { txHash: view.txHash, outputIndex },
+    output: {
+      address: output.address,
+      amount: [
+        { unit: "lovelace", quantity: output.lovelace.toString() },
+        ...Object.entries(output.assets).map(([unit, quantity]) => ({ unit, quantity: quantity.toString() })),
+      ],
+      ...(output.inlineDatum === null ? {} : { plutusData: output.inlineDatum }),
+    },
+  }));
+  chain.utxos = [...chain.utxos.filter((utxo) => !spent(utxo)), ...made];
+}
+
+/** The outputs at `address` now, apart from the one kept as collateral. */
+export function reserved(chain: FakeChain, address: string, collateral: UTxO): UTxO[] {
+  return chain.utxos.filter(
+    (utxo) =>
+      utxo.output.address === address &&
+      !(
+        utxo.input.txHash === collateral.input.txHash &&
+        utxo.input.outputIndex === collateral.input.outputIndex
+      ),
+  );
+}
+
+/**
+ * How long a test that walks a whole life cycle may take. Each builds and evaluates four to
+ * seven transactions, 0.15 to 0.5 s on this machine when it is idle; the limit leaves room for a
+ * slow CI runner.
+ */
+export const LIFE_CYCLE_LIMIT_MS = 60_000;
+
+/**
  * How long a test file's one-time set-up may take. The first transaction built in a process
  * costs several times what later ones do: Mesh sets up its builder (about 0.2 s alone) and, on
  * the first local evaluation, its script evaluator with the cost models (about 0.2 s more).
@@ -325,27 +370,6 @@ export async function warmUpBuilders(): Promise<void> {
     blCommitment: "b1".repeat(32),
     docCommitment: "d0".repeat(32),
   });
-}
-
-/**
- * An evaluator that runs no script and answers with fixed units. It stands in where the title
- * validator cannot be run yet: `List` and `Buy` halt in the validator until its rules land.
- */
-export function fixedEvaluator(
-  budget = { mem: 400_000, steps: 150_000_000 },
-): IEvaluator & { seen: string[] } {
-  const seen: string[] = [];
-  return {
-    seen,
-    evaluateTx: (tx: string) => {
-      seen.push(tx);
-      // One answer for the spend, and one for a mint in case the transaction has one (Surrender).
-      return Promise.resolve([
-        { index: 0, tag: "SPEND" as const, budget },
-        { index: 0, tag: "MINT" as const, budget: { mem: 100_000, steps: 30_000_000 } },
-      ]);
-    },
-  };
 }
 
 /** An importer's wallet: ADA, tUSD-D and a collateral output at one key address. */

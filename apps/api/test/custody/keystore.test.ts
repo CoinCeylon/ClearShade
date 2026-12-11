@@ -179,6 +179,8 @@ describe.skipIf(!found.ok)("the key store", () => {
       "SEED_CUSTODY_KEYS",
       // Reads a bech32 address into bytes: no key is involved (the chain reader of #33 uses it).
       "addressToHex",
+      // Public key hashes of the carriers' member keys, and which organisation each belongs to.
+      "carrierMemberKeys",
       "createCustody",
       "keyHashOf",
       // Whose key a key hash is: an organisation ID comes back (the event feed of #33 uses it).

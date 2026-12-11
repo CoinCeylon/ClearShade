@@ -2,12 +2,15 @@ import { readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { CompletedCheck, hex, sha256, utf8, verifyCheckReport } from "@clearshade/shared";
+import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import { createDb } from "../../src/db/client.js";
+import { appendEvent, EventRefused } from "../../src/events/append.js";
 import { completeCheck } from "../../../worker/src/checks/complete-check.js";
 import type { ExtractionCacheKey } from "../../../worker/src/checks/extraction-cache.js";
 import { checkedPage, type PageCacheKey } from "../../../worker/src/checks/page-cache.js";
-import { PgCheckStore, type AppendCheckEvent } from "../../../worker/src/checks/pg/check-store.js";
+import { PgCheckStore } from "../../../worker/src/checks/pg/check-store.js";
 import { StoredDocumentError, StoredDocumentSource } from "../../../worker/src/checks/pg/document-source.js";
 import {
   PgExtractionCache,
@@ -15,6 +18,7 @@ import {
   type SealingKey,
 } from "../../../worker/src/checks/pg/sealed-cache.js";
 import { sealedFilesIn } from "../../../worker/src/checks/pg/storage-config.js";
+import { drizzleTransactions } from "../../../worker/src/checks/pg/transactions.js";
 import {
   CheckAlreadyCompleted,
   CheckNotFound,
@@ -29,12 +33,13 @@ import {
   checkApp,
   checkWorld,
   exporter,
+  BL_SALT,
   OTHER_DOCUMENT_KEY,
   TITLE_ID,
   upload,
   type World,
 } from "./harness.js";
-import { countingBytes, WORKER_DOCUMENT_KEY } from "./worker.js";
+import { appendToRealFeed, countingBytes, WORKER_DOCUMENT_KEY, type CheckEventAppender } from "./worker.js";
 
 /*
  * The check worker's stores, against a real PostgreSQL and as the worker's own role
@@ -69,12 +74,6 @@ describe.skipIf(!found.ok)("the check worker's stores in PostgreSQL", () => {
     } finally {
       await api.app.close();
     }
-    // A stand-in for the event feed of #33: a table the worker may add to, and nothing more.
-    await world.database.admin.query(
-      `create table test_event_feed (audience_org_id uuid not null, type text not null, title_id text not null,
-         subject_id uuid not null, data jsonb not null);
-       grant insert on test_event_feed to clearshade_worker`,
-    );
   });
   afterAll(async () => {
     await world?.cleanUp();
@@ -92,17 +91,22 @@ describe.skipIf(!found.ok)("the check worker's stores in PostgreSQL", () => {
   const worker = as("worker");
   const app = as("app");
 
-  /** Appends through the transaction's own client, as `appendEvent` of #33 must. */
-  const appendToFeed: AppendCheckEvent = async (tx, event) => {
-    await tx.query(
-      "insert into test_event_feed (audience_org_id, type, title_id, subject_id, data) values ($1, $2, $3, $4, $5::jsonb)",
-      [event.audienceOrgId, event.type, event.titleId, event.subjectId, JSON.stringify(event.data)],
-    );
+  /** The platform's own `appendEvent`, as the worker binds it, on the real `events` table. */
+  const appendToFeed: CheckEventAppender = async (tx, event) => {
+    await appendToRealFeed(tx, event);
     fed.push(event);
   };
-  const storeWith = (append: AppendCheckEvent = appendToFeed) =>
-    new PgCheckStore(world.database.worker, append);
-  const feed = async () => (await admin.query("select * from test_event_feed")).rows;
+  /** The store as `start.ts` builds it: on the worker's pool, with Drizzle's transactions over the same pool. */
+  const storeWith = (append: CheckEventAppender = appendToFeed) =>
+    new PgCheckStore(
+      world.database.worker,
+      drizzleTransactions(createDb(world.database.worker), sql),
+      append,
+    );
+  const feed = async () =>
+    (await admin.query("select audience_org_id, type, title_id, subject_id, data from events order by id"))
+      .rows;
+  const emptyFeed = () => admin.query("delete from events");
 
   /** A check made as the API makes one: its own role, the four columns it may set, and the documents. */
   const newCheck = async (): Promise<string> => {
@@ -127,7 +131,7 @@ describe.skipIf(!found.ok)("the check worker's stores in PostgreSQL", () => {
     await store.saveExtraction(id, consistent(), "extracted");
     return id;
   };
-  const finish = (store: PgCheckStore, checkId: string, now: Date = NOW) =>
+  const finish = (store: ReturnType<typeof storeWith>, checkId: string, now: Date = NOW) =>
     completeCheck({ store, key: TEST_KEY, now: () => now, sanctions: SANCTIONS }, { checkId, title: TITLE });
 
   describe("PgCheckStore", () => {
@@ -249,8 +253,9 @@ describe.skipIf(!found.ok)("the check worker's stores in PostgreSQL", () => {
         type: "check.completed",
         titleId: TITLE_ID,
         subjectId: id,
-        data: { checkId: id, outcome: completed.outcome },
+        data: { checkId: id, titleId: TITLE_ID, outcome: completed.outcome },
       };
+      expect(Object.keys(event.data)).toEqual(["checkId", "titleId", "outcome"]);
       expect(fed).toEqual([event]);
       expect(await feed()).toEqual([
         {
@@ -261,7 +266,7 @@ describe.skipIf(!found.ok)("the check worker's stores in PostgreSQL", () => {
           data: event.data,
         },
       ]);
-      await admin.query("delete from test_event_feed");
+      await emptyFeed();
     });
 
     it("stores neither when the event cannot be appended: the check stays as it was", async () => {
@@ -287,7 +292,48 @@ describe.skipIf(!found.ok)("the check worker's stores in PostgreSQL", () => {
       await finish(store, id);
       expect((await rowOf(id)).status).toBe("completed");
       expect(await feed()).toHaveLength(1);
-      await admin.query("delete from test_event_feed");
+      await emptyFeed();
+    });
+
+    it("stores no report when the feed refuses the event: more than the three fields, a salt, another type's form", async () => {
+      const id = await extracted();
+      // Each of these hands the platform's `appendEvent` something `check.completed` must not carry.
+      const attempts: [string, CheckEventAppender][] = [
+        [
+          "an amount beside the three fields",
+          (tx, event) =>
+            appendEvent(tx, { ...event, data: { ...event.data, total: "USD 48,500.00" } }).then(
+              () => undefined,
+            ),
+        ],
+        [
+          "the title's salt in place of its ID",
+          (tx, event) =>
+            appendEvent(tx, { ...event, data: { ...event.data, titleId: BL_SALT } }).then(() => undefined),
+        ],
+        [
+          "an outcome that is a sentence",
+          (tx, event) =>
+            appendEvent(tx, {
+              ...event,
+              data: { ...event.data, outcome: "pass: Demo Importer GmbH, CS-DOL-000123" },
+            }).then(() => undefined),
+        ],
+      ];
+      for (const [name, append] of attempts) {
+        const refused = await finish(storeWith(append), id).then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+        expect(refused, name).toBeInstanceOf(EventRefused);
+        expect((await rowOf(id)).status, name).toBe("extracted");
+        expect(await feed(), name).toEqual([]);
+      }
+      // As the worker binds it, the same check completes and the feed takes the event.
+      await finish(storeWith(), id);
+      expect((await rowOf(id)).status).toBe("completed");
+      expect(await feed()).toHaveLength(1);
+      await emptyFeed();
     });
 
     it("completes a check once: a second report is refused and nothing of the first changes", async () => {
@@ -307,7 +353,7 @@ describe.skipIf(!found.ok)("the check worker's stores in PostgreSQL", () => {
           type: "check.completed",
           titleId: first.titleId,
           subjectId: id,
-          data: { checkId: id, outcome: first.outcome },
+          data: { checkId: id, titleId: first.titleId, outcome: first.outcome },
         }),
       ).rejects.toBeInstanceOf(CheckAlreadyCompleted);
       expect(await rowOf(id)).toEqual(before);
@@ -326,7 +372,7 @@ describe.skipIf(!found.ok)("the check worker's stores in PostgreSQL", () => {
       ])
         await expect(step()).rejects.toBeInstanceOf(CheckStatusConflict);
       expect(await rowOf(id)).toEqual(before);
-      await admin.query("delete from test_event_feed");
+      await emptyFeed();
     });
 
     it("two runs that finish at the same moment store one report and one event", async () => {
@@ -338,20 +384,20 @@ describe.skipIf(!found.ok)("the check worker's stores in PostgreSQL", () => {
       expect(a).toEqual(b);
       expect((await rowOf(id)).status).toBe("completed");
       expect(await feed()).toHaveLength(1);
-      await admin.query("delete from test_event_feed");
+      await emptyFeed();
     });
 
     it("refuses to complete a check that is not ready, that does not exist, or with what is not a completed check", async () => {
       const store = storeWith();
       const done = await finish(store, await extracted(store));
-      await admin.query("delete from test_event_feed");
+      await emptyFeed();
       fed.length = 0;
       const event = (id: string): CheckCompletedEvent => ({
         audienceOrgId: done.requestedByOrganisationId,
         type: "check.completed",
         titleId: done.titleId,
         subjectId: id,
-        data: { checkId: id, outcome: done.outcome },
+        data: { checkId: id, titleId: done.titleId, outcome: done.outcome },
       });
 
       const queued = await newCheck();

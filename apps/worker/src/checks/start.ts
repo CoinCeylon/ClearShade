@@ -1,61 +1,70 @@
 /**
- * Puts the check worker together (issues #41, #42, #60): the stores in PostgreSQL, the stored
- * documents, the settings from the environment, and the `ai-check` job on the queue.
+ * Puts the AI check together for the worker (issues #41, #42, #60): the stores in PostgreSQL, the
+ * stored documents, the title's facts, the event feed and the settings from the environment. The
+ * result goes into the worker's list of jobs (`src/runtime/jobs.ts`, through `main.ts`).
  *
- * Three things come from the platform's #33, which is not merged yet. They are the first three members
- * of `AiCheckWorkerPorts`, each marked PLUG IN HERE; everything else is built here. The worker's entry
- * point makes its pool (as the role `clearshade_worker`, from `WORKER_DATABASE_URL`), the model client
- * (`createAnthropicModelClient`, which is where the model's API key is read) and those three, and
- * calls `startAiCheckWorker`.
+ * The check has a database role of its own, `clearshade_worker` (`WORKER_DATABASE_URL`). It may read
+ * checks, documents and what R11 and the event feed need of a title, write extractions, signed
+ * reports and the two caches, and append an event: apps/api/drizzle/0005 and 0006 say exactly what.
+ * The rest of the worker (the indexer, the queue) uses the platform's runtime role and has no
+ * checker key.
  */
 import { randomBytes } from "node:crypto";
 
-import { aiCheckSettingsFromEnv } from "./ai-check.config.js";
+import { sql, type Db } from "@clearshade/api/db";
+import { appendEvent } from "@clearshade/api/events";
+
+import { AiCheckConfigError, aiCheckSettingsFromEnv } from "./ai-check.config.js";
 import type { AiCheckDeps, AiCheckLogEntry } from "./ai-check.job.js";
+import { createAnthropicModelClient } from "./anthropic-client.js";
+import { CheckerKeyConfigError } from "./checker-key.js";
 import type { ModelClient } from "./extract.js";
-import { PgCheckStore, type AppendCheckEvent } from "./pg/check-store.js";
+import { checkCompletedAppender } from "./pg/check-event.js";
+import { PgCheckStore } from "./pg/check-store.js";
 import { StoredDocumentSource, type SealedFiles } from "./pg/document-source.js";
 import { PgExtractionCache, PgPageVisibilityCache, type RandomBytes } from "./pg/sealed-cache.js";
-import type { SqlPool } from "./pg/sql.js";
-import { documentKeyFromEnv, documentStoreFolderFromEnv, sealedFilesIn } from "./pg/storage-config.js";
-import { registerAiCheckJob, type AiCheckJobLog, type JobQueue } from "./register.js";
-import type { TitleFacts } from "./rules/index.js";
+import type { SqlClient } from "./pg/sql.js";
+import {
+  documentKeyFromEnv,
+  DocumentStorageConfigError,
+  documentStoreFolderFromEnv,
+  sealedFilesIn,
+} from "./pg/storage-config.js";
+import { titleFactsFromDatabase } from "./pg/title-facts.js";
+import { drizzleTransactions } from "./pg/transactions.js";
+import type { AiCheckJobLog } from "./register.js";
+import { SanctionsSnapshotError } from "./sanctions/snapshot.js";
+
+export const MODEL_API_KEY_ENV = "ANTHROPIC_API_KEY";
 
 export type AiCheckWorkerPorts = {
-  /**
-   * PLUG IN HERE (#33): the job queue. For pg-boss, an object whose `work(name, options, handler)`
-   * creates the queue `name` with `retryLimit`, `retryDelay` (seconds) and `retryBackoff` from
-   * `options`, and calls `handler({ id, data, retryCount })` for each job, letting a throw fail the
-   * job so that pg-boss retries it. The option and field names are pg-boss's as I remember them: they
-   * were not checked against an installed pg-boss, which this branch does not have.
-   */
-  queue: JobQueue;
-  /**
-   * PLUG IN HERE (#33): `appendEvent`. It is given the client of the transaction that stores the
-   * report, and the event: `{ audienceOrgId, type: "check.completed", titleId, subjectId, data: {
-   * checkId, outcome } }`. It must write through that client, so that the event and the report are
-   * stored together or not at all. The worker's role needs INSERT on the events table for it.
-   */
-  appendEvent: AppendCheckEvent;
-  /**
-   * PLUG IN HERE (#33): the carrier's issue data of a title and the document commitment in its
-   * indexed datum, for rule R11. The worker's role has no right on `titles` yet: grant it SELECT on
-   * the columns this reads, with the code that reads them.
-   */
-  titleFacts: (titleId: string) => Promise<TitleFacts>;
-
   /** A pool connected as the role `clearshade_worker`. */
-  pool: SqlPool;
-  /** The model. No model is called until a job runs. */
-  model: ModelClient;
+  pool: SqlClient;
+  /** The typed client over that same pool: the report and its event are stored in one of its transactions. */
+  db: Db;
   /** The environment (`process.env`). */
   env: Readonly<Record<string, string | undefined>>;
+  /**
+   * The model. Left out, the real client, with the API key from `ANTHROPIC_API_KEY`. Nothing is
+   * sent until a job runs. Every test gives a fake.
+   */
+  model?: ModelClient;
   /** The sealed files. Left out, the folder `DOCUMENT_STORE_DIR`. */
   files?: SealedFiles;
   now?: () => Date;
   random?: RandomBytes;
   log?: (entry: AiCheckLogEntry | AiCheckJobLog) => void;
 };
+
+/** True for an error that says a setting of the check is missing or wrong. Its message names the setting, never a value. */
+export function isAiCheckConfigError(error: unknown): error is Error {
+  return (
+    error instanceof AiCheckConfigError ||
+    error instanceof CheckerKeyConfigError ||
+    error instanceof DocumentStorageConfigError ||
+    error instanceof SanctionsSnapshotError
+  );
+}
 
 /** Everything the job needs, from the ports and the environment. Throws if a setting cannot be used. */
 export function aiCheckDeps(ports: AiCheckWorkerPorts): AiCheckDeps {
@@ -64,10 +73,26 @@ export function aiCheckDeps(ports: AiCheckWorkerPorts): AiCheckDeps {
   const settings = aiCheckSettingsFromEnv(ports.env, now());
   const key = documentKeyFromEnv(ports.env);
   const files = ports.files ?? sealedFilesIn(documentStoreFolderFromEnv(ports.env));
+  let model = ports.model;
+  if (model === undefined) {
+    const apiKey = ports.env[MODEL_API_KEY_ENV]?.trim() ?? "";
+    if (apiKey === "") throw new AiCheckConfigError(`${MODEL_API_KEY_ENV} is not set`);
+    model = createAnthropicModelClient({
+      apiKey,
+      model: settings.modelId,
+      serverSideFallback: settings.serverSideFallback,
+    });
+  }
   return {
-    store: new PgCheckStore(ports.pool, ports.appendEvent),
+    // The report and `check.completed` go into one transaction, the event through the platform's own
+    // `appendEvent`, which checks an event's data before it writes.
+    store: new PgCheckStore(
+      ports.pool,
+      drizzleTransactions(ports.db, sql),
+      checkCompletedAppender(appendEvent),
+    ),
     documents: new StoredDocumentSource(ports.pool, files, key),
-    model: ports.model,
+    model,
     modelId: settings.modelId,
     allowOtherModels: settings.serverSideFallback,
     cache: new PgExtractionCache(ports.pool, key, random),
@@ -75,12 +100,7 @@ export function aiCheckDeps(ports: AiCheckWorkerPorts): AiCheckDeps {
     key: settings.key,
     sanctions: settings.sanctions,
     now,
-    titleFacts: ports.titleFacts,
+    titleFacts: titleFactsFromDatabase(ports.pool),
     ...(ports.log === undefined ? {} : { log: ports.log }),
   };
-}
-
-/** Registers the `ai-check` job. Returns once the queue has taken the handler. */
-export async function startAiCheckWorker(ports: AiCheckWorkerPorts): Promise<void> {
-  await registerAiCheckJob(ports.queue, aiCheckDeps(ports), ports.log);
 }

@@ -11,12 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import type { App } from "../../src/app.js";
 import { WHITE_LINE } from "../../../worker/scripts/fixtures/documents.js";
 import { RULESET_VERSION } from "../../../worker/src/checks/rules/index.js";
-import {
-  CONSISTENT,
-  consistentModel,
-  pdf,
-  titleFor,
-} from "../../../worker/test/checks/extraction-fixtures.js";
+import { CONSISTENT, consistentModel, pdf } from "../../../worker/test/checks/extraction-fixtures.js";
 import { SLOW_MACHINE_MS } from "../../../worker/test/checks/slow-machine.js";
 import { auditRows, bearer, call, EMAIL, signIn, type SignedIn } from "../auth/harness.js";
 import { dumpEverything, findTestDatabase } from "../db/harness.js";
@@ -437,11 +432,9 @@ describe.skipIf(!found.ok)("the check endpoints", () => {
         api.advance(1000);
       }
       const { checkId } = (await startCheck(app, who, TITLE_ID)).json<{ checkId: string }>();
-      const worker = await testWorker(
-        world,
-        model,
-        titleFor(files.find(([type]) => type === "bill_of_lading")?.[1] ?? ""),
-      );
+      // The worker as it is started: the title's facts come from the indexed title, and
+      // `check.completed` goes through the platform's `appendEvent`.
+      const worker = await testWorker(world, model);
       await worker.drain(api.queue.queued.splice(0));
       return { who, checkId, worker };
     };
@@ -523,7 +516,7 @@ describe.skipIf(!found.ok)("the check endpoints", () => {
           type: "check.completed",
           titleId: TITLE_ID,
           subjectId: checkId,
-          data: { checkId, outcome: "pass" },
+          data: { checkId, titleId: TITLE_ID, outcome: "pass" },
         },
       ]);
     });

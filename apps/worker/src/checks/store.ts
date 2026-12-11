@@ -25,7 +25,8 @@ export type CheckCompletedEvent = {
   titleId: string;
   /** The check's ID. */
   subjectId: string;
-  data: { checkId: string; outcome: RuleResult };
+  /** The feed's fixed form for this event (`CheckCompletedData` of the platform): these three and nothing else. */
+  data: { checkId: string; titleId: string; outcome: RuleResult };
 };
 
 export class CheckNotFound extends Error {

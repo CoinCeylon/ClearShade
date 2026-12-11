@@ -136,7 +136,7 @@ describe("registerAiCheckJob", () => {
         type: "check.completed",
         titleId: TITLE_ID,
         subjectId: CHECK_ID,
-        data: { checkId: CHECK_ID, outcome: "pass" },
+        data: { checkId: CHECK_ID, titleId: TITLE_ID, outcome: "pass" },
       },
     ]);
     // Never a bill number, an amount, a party or a salt: nothing the documents say.
@@ -150,7 +150,7 @@ describe("registerAiCheckJob", () => {
       "titleId",
       "type",
     ]);
-    expect(Object.keys(events[0]?.data ?? {}).sort()).toEqual(["checkId", "outcome"]);
+    expect(Object.keys(events[0]?.data ?? {}).sort()).toEqual(["checkId", "outcome", "titleId"]);
 
     // The same job delivered again (a queue delivers at least once) signs nothing and tells nobody.
     await deliver({ checkId: CHECK_ID }, 0, "job-2");

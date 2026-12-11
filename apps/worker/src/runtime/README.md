@@ -8,7 +8,7 @@ The Cardano indexer, the confirmation tracker and the job queue. The AI check li
 | `src/runtime/`       | Configuration, logger, health server, the queue, the list of jobs, start and stop  |
 | `src/indexer/`       | The registry and the titles, from the chain into the database, with rollbacks      |
 | `src/confirmations/` | `submitted` to `confirmed` or `expired`; `built` and `signed` to `expired`         |
-| `test/platform/`     | Tests: a real PostgreSQL, a chain in memory (`FakeChain`), pg-boss in one of them  |
+| `test/platform/`     | Tests: a real PostgreSQL, a chain in memory (`FakeChain`), pg-boss in two of them  |
 
 ## Run it
 
@@ -20,6 +20,15 @@ pnpm --filter @clearshade/worker start     # or: dev
 It reads `DATABASE_URL`, `CARDANO_NETWORK` (`preprod` only), `KOIOS_URL`, `KOIOS_API_TOKEN`,
 `CONFIRMATION_DEPTH` (3), `POLL_SECONDS` (20), `ROLLBACK_WINDOW_BLOCKS` (20), `WORKER_HEALTH_PORT`
 (4100), `WORKER_HEALTH_HOST` and `LOG_LEVEL`. A wrong value stops it with the variable's name.
+
+**The AI check** runs when `WORKER_DATABASE_URL` is set: a second connection, as the role
+`clearshade_worker`, which is the only role that may store a signed report. The check then also
+needs `CHECKER_ED25519_SECRET`, `DOCUMENT_ENCRYPTION_KEY` (the API's own, with `DOCUMENT_STORE_DIR`)
+and `ANTHROPIC_API_KEY`, and reads `ANTHROPIC_MODEL`, `AI_SERVER_SIDE_FALLBACK` and
+`SANCTIONS_MANIFEST_FILE`; one that is missing or wrong stops the worker with its name. Without
+`WORKER_DATABASE_URL` the worker says once that it runs no checks (`ai-check-not-configured`), and
+a check started through the API then waits in the queue. The indexer and the queue keep to
+`DATABASE_URL`: they have no checker key and cannot write a report.
 
 `GET /healthz` answers 200 while the process is up. `GET /readyz` answers 200 when the database
 answers and the queue is started, and says what the indexer covers.

@@ -278,8 +278,8 @@ document, never calls a model, never decides an outcome and never signs: `apps/w
   characters; 404 when it is not set). The secret half is read by the worker and by nothing here.
   A verifier pins the public key in its own configuration and does not take it from this route.
 
-**Who may write what** (`drizzle/0005_ai_check_storage.sql`, tested in
-`test/db/ai-check-storage.test.ts`):
+**Who may write what** (`drizzle/0005_ai_check_storage.sql` and
+`drizzle/0006_check_worker_title_facts_and_events.sql`, tested in `test/db/ai-check-storage.test.ts`):
 
 | Table | `clearshade_app` (the API) | `clearshade_worker` (the check worker) |
 | --- | --- | --- |
@@ -287,6 +287,9 @@ document, never calls a model, never decides an outcome and never signs: `apps/w
 | `ai_check_documents` | reads; adds the list once | reads |
 | `documents` | reads and writes | reads |
 | `ai_extraction_cache`, `ai_page_cache` | nothing | reads, adds and replaces entries |
+| `titles` | as before | reads eight columns: `title_id`, `status`, `datum`, `bl_details`, `doc_salt` for R11, and `bl_salt`, `bl_number`, `bl_number_normalised`, which `appendEvent` reads to refuse an event that holds one |
+| `organisations` | as before | reads `name` and `kind`, which `appendEvent` reads to refuse an event that holds a bank's name |
+| `events` | reads and adds | adds a row; reads nothing of the feed |
 | everything else | as before | nothing |
 
 A completed check is a whole signed report: a CHECK constraint refuses one with a part missing, and
@@ -302,21 +305,27 @@ not, a check is refused with 503 and marked `failed` (`not-queued`), never left 
 is stored first and queued second: if the API stops between the two, the check stays `queued` and
 nothing runs it. Nothing sweeps for such a check yet.
 
-**Not connected yet.** Two things come with the platform's #33 and are interfaces with fakes
-until then, each marked `PLUG IN HERE (#33)`:
+**The event.** When a report is stored, the exporter that ran the check gets `check.completed` in
+`GET /v1/events`: the check's ID, the title's ID and the outcome, and nothing else. The worker
+appends it through `appendEvent` (`src/events/append.ts`) in the transaction that stores the
+report, so there is no report without its event and no event without its report. `appendEvent`
+refuses any other field in that event, and any event that holds a title's salt, its bill number or
+a bank's name.
 
-| What | Where it plugs in | Until then |
-| --- | --- | --- |
-| `appendEvent`, for `check.completed` | `appendEvent` in `apps/worker/src/checks/start.ts` | the worker does not run checks |
-| The title's facts for rule R11 | `titleFacts` in `apps/worker/src/checks/start.ts` | the worker does not run checks |
+**The title's facts.** Rule R11 compares the uploaded bill of lading with the carrier's vessel and
+voyage (`titles.bl_details`) and with the document commitment of the title's datum as the indexer
+read it from the chain (`titles.datum`). A title the indexer has not read yet has no commitment:
+the job is tried again, and after its last run the check is `failed`, never decided on a guess.
 
-`check.completed` carries the check's ID, the title's ID and the outcome, and is written in the
-transaction that stores the report. The bank rule reads `financing_requests` through
-`FinancingRequestLookup` (`src/checks/ports.ts`); the routes that create those rows come with #43.
+The bank rule reads `financing_requests` through `FinancingRequestLookup` (`src/checks/ports.ts`);
+the routes that create those rows come with #43.
 
 The tests in `test/checks` run the worker's own code (`apps/worker/src`) against the test database
 as `clearshade_worker`, with the worker's fixture PDFs and a model that answers from hand-written
-files. No model is called.
+files. No model is called. The whole path, from the route through pg-boss and the worker's runtime
+to the report and the event, is in the worker's package
+(`apps/worker/test/platform/ai-check.test.ts`): the runtime imports the API as a built package,
+which the API's own tests cannot do.
 
 ## Logs
 

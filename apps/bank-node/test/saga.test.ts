@@ -3,7 +3,7 @@ import { hex, normaliseBlNumber } from "@clearshade/shared";
 import { beforeAll, beforeEach, expect, it } from "vitest";
 
 import { decodeTx } from "../src/chain/tx-decode.js";
-import { PlatformProblem, PlatformUnavailable } from "../src/platform/client.js";
+import { PlatformProblem, PlatformUnavailable, SeveralTitlesForBill } from "../src/platform/client.js";
 import { openCase } from "../src/saga/steps/01-intake.js";
 import { ALREADY_FINANCED } from "../src/saga/steps/03-already-financed.js";
 import { ApprovalRefused, approveLoan, loanDates, type LoanApproval } from "../src/saga/steps/04-approval.js";
@@ -807,6 +807,21 @@ describeWithDatabase("the financing saga", () => {
     expect((await events(row.id)).find((event) => event.detail.verified === "no_title")?.detail.lookup).toBe(
       "unavailable",
     );
+  });
+
+  it("a bill the platform knows two titles for is refused: the bank lends against neither", async () => {
+    world = await sagaWorld(database.db, { cardano: null });
+    await database.db.transaction((tx) =>
+      openCase(tx, world.deps, {
+        source: "loan_system",
+        case: { reference: "LN-2", carrierCode: "DEMO", blNumber: BL_NUMBER },
+      }),
+    );
+    world.platform.failNext.blLookup = new SeveralTitlesForBill(2);
+    await world.runner.runDue();
+    const row = await saga("loan-system:LN-2");
+    expect(row.data.refusal?.code).toBe("several_titles_for_bill");
+    expect(row.step).not.toBe(4);
   });
 
   it("two runners never run the same saga at the same moment", async () => {

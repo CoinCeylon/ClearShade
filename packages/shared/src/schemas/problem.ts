@@ -16,6 +16,7 @@ const slugs = [
   "dependency-unavailable",
   "internal-error",
   "documents-missing",
+  "bl-not-found",
 ] as const;
 
 export type ProblemSlug = (typeof slugs)[number];

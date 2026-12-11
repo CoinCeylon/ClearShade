@@ -65,6 +65,8 @@ const BY_TYPE: Record<ProblemSlug, Entry> = {
     message: "Some of the four documents are missing. Upload them, then start the check again.",
     retry: "never",
   },
+  // Answered to bank nodes only (GET /v1/bl-lookup). The table covers every shared type.
+  "bl-not-found": { message: "No title is recorded for that bill of lading.", retry: "never" },
 };
 
 /**

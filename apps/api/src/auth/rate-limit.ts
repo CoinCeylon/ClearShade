@@ -26,6 +26,8 @@ export const LIMITS = {
   signInPerEmail: 5,
   refusedKeysPerAddress: 20,
   uploadsPerCaller: 20,
+  /** GET /v1/bl-lookup, for each API key: the lookup is an oracle (#43). */
+  blLookupsPerKey: 30,
 } as const;
 
 /** The bucket a request is counted in for the global limit. */

@@ -7,12 +7,15 @@
  * that is not listed cannot be sent (DESIGN §9: "A bank node never sends loan amounts, client
  * data or terms to the platform").
  *
- * The paths are the ones in DESIGN §8.2. The endpoints behind them are built by #32 and #33 and
- * are not in the tree yet, so the response shapes read here are the least this node needs, and
- * loose about the rest.
+ * The paths are the ones in DESIGN §8.2. The transaction endpoints behind them are built by #32
+ * and are not in the tree yet, so the response shapes read there are the least this node needs,
+ * and loose about the rest. The event feed (#33), the B/L lookup and the decline (#43) are read
+ * and written as the platform serves them: the decline's codes and the lookup's problem type
+ * come from @clearshade/shared, which the platform uses too.
  */
 import { randomUUID } from "node:crypto";
 
+import { FinancingRequestDecline, PROBLEM_TYPES } from "@clearshade/shared";
 import { z } from "zod";
 
 /** Field names a request to the platform may never carry, at any depth. */
@@ -49,10 +52,11 @@ export const REQUEST_BODIES = {
     /** A vkey witness set, CBOR as hex. */
     witness: z.string().regex(/^(?:[0-9a-f]{2})+$/),
   }),
-  decline: z.strictObject({
-    /** A code only: the platform is never told why in words. */
-    reasonCode: z.enum(["already_financed", "declined", "unverified"]),
-  }),
+  /**
+   * A code only: the platform is never told why in words, and not whether the reason was credit.
+   * `already_financed`, `verification_failed` or `declined`: the platform's own schema (#43).
+   */
+  decline: FinancingRequestDecline,
 } as const;
 
 export type PledgeTransactionRequest = z.infer<typeof REQUEST_BODIES.pledgeTransaction>;
@@ -87,7 +91,23 @@ export const PendingTransaction = z.looseObject({
 });
 export type PendingTransaction = z.infer<typeof PendingTransaction>;
 
-const BlLookup = z.looseObject({ titleId: z.string().min(1).nullable() });
+/** `GET /v1/bl-lookup` as the platform answers it (#43): the titles issued for the bill, by ID only. */
+const BlLookup = z.looseObject({
+  matches: z.array(z.looseObject({ titleId: z.string().min(1) })).min(1),
+});
+
+/**
+ * The platform knows more than one title for one bill. A bill has one title; two is the fraud the
+ * consortium exists to stop (DESIGN §12.1, T8), so the node does not pick one.
+ */
+export class SeveralTitlesForBill extends Error {
+  readonly count: number;
+  constructor(count: number) {
+    super(`the platform knows ${count} titles for one bill`);
+    this.name = "SeveralTitlesForBill";
+    this.count = count;
+  }
+}
 
 /** A problem document the platform answered with (RFC 9457). */
 export class PlatformProblem extends Error {
@@ -277,17 +297,35 @@ export function createPlatformClient(options: PlatformClientOptions) {
       return { events, nextCursor: page.nextCursor ?? null };
     },
 
-    /** Does a title exist for this carrier code and bill number? Its ID, or null. */
+    /**
+     * Does a title exist for this carrier code and bill number? Its ID, or null when the platform
+     * answers that there is none (404 `bl-not-found`). Throws `SeveralTitlesForBill` if there are
+     * more than one, and `PlatformProblem` for any other refusal.
+     */
     async blLookup(input: { carrierCode: string; blNumber: string }, call_: CallOptions = {}) {
-      const answer = BlLookup.parse(
-        await call({
-          method: "GET",
-          path: "/v1/bl-lookup",
-          query: { carrierCode: input.carrierCode, blNumber: input.blNumber },
-          ...call_,
-        }),
-      );
-      return answer.titleId;
+      let answer;
+      try {
+        answer = BlLookup.parse(
+          await call({
+            method: "GET",
+            path: "/v1/bl-lookup",
+            query: { carrierCode: input.carrierCode, blNumber: input.blNumber },
+            ...call_,
+          }),
+        );
+      } catch (error) {
+        // The lookup's own "no": the same answer for an unknown carrier and an unknown bill.
+        if (
+          error instanceof PlatformProblem &&
+          error.status === 404 &&
+          error.type === PROBLEM_TYPES["bl-not-found"]
+        )
+          return null;
+        throw error;
+      }
+      const [only, ...others] = answer.matches;
+      if (only === undefined || others.length > 0) throw new SeveralTitlesForBill(answer.matches.length);
+      return only.titleId;
     },
 
     /** Asks the platform to build the Pledge transaction for the node to check and sign. */

@@ -36,6 +36,7 @@ describe("explainProblem", () => {
     ["dependency-unavailable", 503, /not responding/i, "safe"],
     ["internal-error", 500, /went wrong on our side/i, "safe"],
     ["documents-missing", 422, /documents are missing/i, "never"],
+    ["bl-not-found", 404, /no title is recorded/i, "never"],
   ] as const;
 
   it("covers every problem type in @clearshade/shared", () => {

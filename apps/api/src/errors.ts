@@ -25,6 +25,7 @@ export const PROBLEMS: Record<ProblemSlug, { status: number; title: string }> = 
   "dependency-unavailable": { status: 503, title: "A service the API depends on is not available" },
   "internal-error": { status: 500, title: "Internal error" },
   "documents-missing": { status: 422, title: "Documents are missing" },
+  "bl-not-found": { status: 404, title: "No title for this bill" },
 };
 
 export type FieldError = { path: string; message: string };

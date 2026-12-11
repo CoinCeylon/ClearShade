@@ -54,10 +54,11 @@ A problem may also carry `requestId`, to quote when reporting it, and `errors`, 
 
 <!-- BEGIN GENERATED: problem-types -->
 
-From `PROBLEM_TYPES` in `packages/shared`: 15 types. A released type is never renamed.
+From `PROBLEM_TYPES` in `packages/shared`: 16 types. A released type is never renamed.
 
 | Type |
 | --- |
+| `urn:clearshade:problem:bl-not-found` |
 | `urn:clearshade:problem:conflict` |
 | `urn:clearshade:problem:csrf-failed` |
 | `urn:clearshade:problem:dependency-unavailable` |

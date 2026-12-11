@@ -21,6 +21,10 @@ export const PERMISSIONS = {
   // The exporter that ran it, and a bank that exporter asked for finance (checked on the check itself).
   "check:read": ["exporter", "bank_node"],
   "financing:request": ["exporter"],
+  // The exporter that asked, and the bank that was asked (checked on the request itself).
+  "financing:read": ["exporter", "bank_node"],
+  // The bank that was asked, with a reason code.
+  "financing:decline": ["bank_node"],
   "title:transfer": ["exporter", "importer"],
   "title:request-surrender": ["exporter", "importer"],
   "listing:create": ["exporter", "importer"],
@@ -94,6 +98,8 @@ export const KEY_SCOPES = {
     "events:read",
     "bl:lookup",
     "check:read",
+    "financing:read",
+    "financing:decline",
     "tx:build-pledge",
     "tx:build-release",
     "tx:build-enforce",

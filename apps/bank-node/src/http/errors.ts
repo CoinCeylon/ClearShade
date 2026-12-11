@@ -21,6 +21,8 @@ export const PROBLEMS: Record<ProblemSlug, { status: number; title: string }> = 
   "idempotency-key-reused": { status: 422, title: "The Idempotency-Key was used for another request" },
   // A platform problem type (#42). The bank node never raises it; the table covers every shared type.
   "documents-missing": { status: 422, title: "Documents are missing" },
+  // A platform problem type (#43): what its B/L lookup answers. The bank node never raises it.
+  "bl-not-found": { status: 404, title: "No title for this bill" },
   "idempotency-request-in-progress": { status: 409, title: "The first request with this key is running" },
   "rate-limited": { status: 429, title: "Too many requests" },
   "dependency-unavailable": { status: 503, title: "A service the bank node depends on is not available" },

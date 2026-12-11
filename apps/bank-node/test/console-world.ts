@@ -170,6 +170,21 @@ export class ConsolePlatform extends FakePlatform {
     });
   };
 
+  requestReleasePledgeTransaction = (
+    titleId: string,
+    idempotencyKey: string,
+  ): Promise<PendingTransaction> => {
+    this.received.push({ call: "requestReleasePledgeTransaction", id: titleId, body: null, idempotencyKey });
+    return this.titleTx("requestReleasePledgeTransaction", titleId, (datum) => {
+      const pledge = pledgeOn(datum.status);
+      return {
+        after: { ...datum, status: { kind: "Active" } },
+        action: { kind: "ReleasePledge" },
+        signers: pledge ? [pledge.lender] : [],
+      };
+    });
+  };
+
   requestReleaseTransaction = async (
     listingId: string,
     request: { paymentRef: string },

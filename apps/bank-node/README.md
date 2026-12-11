@@ -236,8 +236,17 @@ not:
   year of registration. The node rounds the date up to a whole week, so that the expiry does not
   show the tenor, and answers with the expiry it set. A claim whose loan is closed is not renewed:
   it is released.
-- **Not built yet.** `POST /api/loans/{id}/release-pledge` answers `501`: the platform does not
-  build a `ReleasePledge` transaction yet.
+- **Releasing a pledge on early repayment.** `POST /api/loans/{id}/release-pledge`, for an
+  approver, asks the platform for the `ReleasePledge` of the loan's title, checks it with the
+  signing policy (the title returns to Active with the same holder, the loan's one-time key is the
+  only required signer, ten minutes at most) and signs it with that key. When the transaction is
+  confirmed the loan is marked repaid and its claim is released through the release guard, which
+  reads for itself that the key no longer holds the pledge. A listed title is refused: its listing
+  is cancelled first. Demo mode changes nothing here.
+- **TODO: the repayment notice to core banking.** The core-banking client (`src/core-banking.ts`)
+  has one call, `disburse`. It has no call that tells the bank's own system a loan was repaid, so
+  none is made when a pledge is released. Add one to the client and call it where the loan is
+  marked repaid (`onConfirmed` in `src/console/flow.ts`).
 
 ## Reconciliation
 

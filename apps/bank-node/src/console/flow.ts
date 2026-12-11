@@ -23,7 +23,7 @@ import { decodeTx, TxDecodeError, type OutRef } from "../chain/tx-decode.js";
 import { chainTxs, claims, listings, loans, oneTimeKeys, sagas } from "../db/schema.js";
 import { ReleaseRefused } from "../policy/release-guard.js";
 import type { PolicyVerdict, SpendFacts, TitleFacts } from "../policy/signing-policy.js";
-import { checkCancelListingTx, checkEnforceTx } from "../policy/title-actions.js";
+import { checkCancelListingTx, checkEnforceTx, checkReleasePledgeTx } from "../policy/title-actions.js";
 import { COMPENSATION_MARGIN_SLOTS } from "../saga/compensation.js";
 import type { PendingTransaction } from "../platform/client.js";
 import type { RenewClaim } from "../reconcile/snapshot.js";
@@ -36,6 +36,7 @@ export type TxKind =
   | "cancel_listing"
   | "cancel_for_enforce"
   | "enforce"
+  | "release_pledge"
   | "confirm_release"
   | "tusd_mint"
   | "tusd_burn";
@@ -312,6 +313,35 @@ export async function startEnforce(
   });
 }
 
+/**
+ * Starts the ReleasePledge of a loan repaid early: the title goes back to Active with the same
+ * holder. The platform builds it for the bank whose node asked for the pledge; this node checks it
+ * with `checkReleasePledgeTx` and signs with the loan's one-time key, and with nothing else.
+ */
+export async function startReleasePledge(
+  deps: ConsoleDeps,
+  loanId: string,
+  titleId: string,
+  by: string,
+): Promise<TxRow> {
+  const { key } = await pledgeOf(deps, loanId);
+  if (key === null) throw new ActionConflict("the_loan_has_no_pledge_key");
+  const title = await liveTitle(deps, titleId);
+  return checkAndSign(deps, {
+    kind: "release_pledge",
+    loanId,
+    build: () =>
+      deps.platform.requestReleasePledgeTransaction(
+        titleId,
+        `release-pledge:${loanId}:${title.ref.txHash.slice(0, 16)}`,
+      ),
+    check: (cbor, facts) =>
+      checkReleasePledgeTx(cbor, { ...withTitle(deps, facts, title, titleId), lender: key.keyHash }),
+    sign: (cbor) => deps.keys.signWithOneTimeKey(key.accountIndex, cbor, { actor: by }),
+    witnessKey: `release-pledge:${loanId}:witness:${title.ref.txHash.slice(0, 16)}`,
+  });
+}
+
 /** Starts the CancelListing of a listing whose pledge is this loan's. */
 export async function startCancel(
   deps: ConsoleDeps,
@@ -428,6 +458,14 @@ async function onConfirmed(deps: ConsoleDeps, row: TxRow): Promise<void> {
     case "enforce":
       // The claim stays: the officer releases it after the goods are realised.
       return setLoan(deps, row.loanId, "enforced");
+    case "release_pledge": {
+      if (row.loanId === null) return;
+      // The pledge is off the title on the chain: the loan is repaid, and its claim is given up,
+      // through the guard, which reads for itself that the one-time key no longer holds the pledge.
+      await setLoan(deps, row.loanId, "repaid");
+      await releaseLoanClaim(deps, row.loanId);
+      return;
+    }
     case "confirm_release": {
       await setListing(deps, row.listingId, "released");
       if (row.loanId === null) return;

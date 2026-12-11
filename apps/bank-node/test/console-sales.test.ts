@@ -454,6 +454,84 @@ describeWithDatabase("the lender's listings, enforcement and claims", () => {
     expect(await loanState(booked.loanId)).toMatchObject({ state: "enforced", titleState: "active" });
   });
 
+  it("releases the pledge on early repayment: checked, signed with the loan's key, then the loan is repaid and the claim given up", async () => {
+    const booked = await bookedLoan(world);
+    const release = () => act(world, `/api/loans/${booked.loanId}/release-pledge`);
+    const before = world.platform.received.length;
+
+    const started = await release();
+    expect(started.statusCode, started.body).toBe(200);
+    expect(started.json<{ releaseTx: { status: string } }>()).toMatchObject({
+      releaseTx: { status: "submitted" },
+    });
+    expect(calls(world, before)).toEqual(["requestReleasePledgeTransaction", "postWitness"]);
+    // Nothing about the loan goes to the platform: the title's ID and an idempotency key.
+    expect(world.platform.received[before]).toMatchObject({ id: TITLE_ID, body: null });
+    expect(await rows("select kind, status from chain_txs")).toEqual([
+      { kind: "release_pledge", status: "submitted" },
+    ]);
+    // Asked again while it is on its way: the same answer, and nothing new is signed.
+    expect((await release()).json<{ releaseTx: { status: string } }>().releaseTx.status).toBe("submitted");
+    expect(calls(world, before)).toHaveLength(2);
+    // Not landed yet: the loan is still active, the claim still stands.
+    expect(await loanState(booked.loanId)).toMatchObject({ state: "active", claimState: "live" });
+    expect(world.midnight.calls.releaseClaim).toBe(0);
+
+    await landed(world);
+    // The title is Active again with the same holder; the loan is repaid; the claim was released
+    // through the guard, once.
+    expect((await world.chain.titleByToken(TITLE_ID))?.datum).toMatchObject({
+      holder: TITLE_DATUM.holder,
+      status: { kind: "Active" },
+    });
+    expect(await loanState(booked.loanId)).toMatchObject({
+      state: "repaid",
+      titleState: "active",
+      claimState: "released",
+    });
+    expect(world.midnight.calls.releaseClaim).toBe(1);
+    const detail = await read<{ timeline: { kind: string }[] }>(world, `/api/loans/${booked.loanId}`);
+    expect(detail.timeline.map((entry) => entry.kind)).toEqual(
+      expect.arrayContaining(["pledge_released", "repaid", "claim_released"]),
+    );
+    // Asked once more after it landed: the transaction that did it, and nothing new.
+    expect((await release()).json<{ releaseTx: { status: string } }>().releaseTx.status).toBe("confirmed");
+    expect(calls(world, before)).toHaveLength(2);
+  });
+
+  it("does not sign a ReleasePledge that does anything else, and does not release a listed title", async () => {
+    const booked = await bookedLoan(world);
+    const release = () => act(world, `/api/loans/${booked.loanId}/release-pledge`);
+    const witnesses = world.platform.witnesses.length;
+
+    // The platform answers with a transaction that moves the title to another holder.
+    world.platform.tamper = (model) => {
+      const [title] = model.outputs;
+      if (title)
+        title.datum = toCbor(
+          encodeTitleDatum({ ...TITLE_DATUM, holder: "0d".repeat(28), status: { kind: "Active" } }),
+        );
+    };
+    const elsewhere = expectProblem(await release(), 409, "conflict");
+    expect(elsewhere.detail).toContain("datum_bytes_differ");
+    // One that stays valid for an hour: the two-hour limit is a Mode A release's only.
+    world.platform.tamper = (model) => void (model.ttl = (model.ttl ?? 0) + 3600);
+    const long = expectProblem(await release(), 409, "conflict");
+    expect(long.detail).toContain("validity_too_long");
+    world.platform.tamper = undefined;
+    expect(world.platform.witnesses).toHaveLength(witnesses);
+    expect(await rows("select 1 from chain_txs")).toEqual([]);
+
+    // Listed: the listing is cancelled first. Nothing is asked of the platform.
+    await listed(world);
+    const before = world.platform.received.length;
+    const listedProblem = expectProblem(await release(), 409, "conflict");
+    expect(listedProblem.detail).toMatch(/cancel the listing first/);
+    expect(world.platform.received).toHaveLength(before);
+    expect(await loanState(booked.loanId)).toMatchObject({ state: "listed", claimState: "live" });
+    expect(world.midnight.calls.releaseClaim).toBe(0);
+  });
+
   it("claim_release_refused_while_pledged", async () => {
     const booked = await bookedLoan(world);
     const id = await claimId();

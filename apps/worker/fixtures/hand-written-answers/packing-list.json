@@ -1,0 +1,54 @@
+{
+  "handWritten": true,
+  "note": "What a careful reader returns for the packing list of the consistent set.",
+  "docType": "packing_list",
+  "pdf": "packing-list.pdf",
+  "output": {
+    "number": {
+      "value": "PL-2026-0042",
+      "quote": "Packing List No. PL-2026-0042",
+      "page": 1
+    },
+    "date": {
+      "value": "2026-12-02",
+      "quote": "Date: 2 December 2026",
+      "page": 1
+    },
+    "goodsDescription": {
+      "value": "Ceylon black tea, grade BOP",
+      "quote": "Goods: Ceylon black tea, grade BOP",
+      "page": 1
+    },
+    "quantity": {
+      "value": "1200",
+      "quote": "Total: 1,200 cartons",
+      "page": 1
+    },
+    "quantityUnit": {
+      "value": "cartons",
+      "quote": "Total: 1,200 cartons",
+      "page": 1
+    },
+    "packages": {
+      "value": "1200",
+      "quote": "Packages: 1,200",
+      "page": 1
+    },
+    "grossWeightKg": {
+      "value": "18600",
+      "quote": "Gross weight: 18,600 kg",
+      "page": 1
+    },
+    "netWeightKg": {
+      "value": "18000",
+      "quote": "Net weight: 18,000 kg",
+      "page": 1
+    },
+    "blNumber": {
+      "value": "CS-DOL-000123",
+      "quote": "B/L: CS-DOL-000123",
+      "page": 1
+    },
+    "suspectedInstructions": []
+  }
+}

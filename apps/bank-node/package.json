@@ -6,6 +6,10 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
     "./console-host": {
       "types": "./dist/console-host.d.ts",
       "import": "./dist/console-host.js"
@@ -15,15 +19,38 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dev:a": "tsx watch --env-file=.env.bank-a src/server.ts",
+    "dev:b": "tsx watch --env-file=.env.bank-b src/server.ts",
+    "dev:c": "tsx watch --env-file=.env.bank-c src/server.ts",
+    "start": "node dist/server.js",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx src/cli/migrate.ts",
+    "keys:init": "tsx src/cli/keys-init.ts",
+    "seed": "tsx src/cli/seed.ts",
+    "saga:approve": "tsx src/cli/saga-approve.ts"
   },
   "dependencies": {
+    "@clearshade/cardano": "workspace:*",
+    "@clearshade/financing-registry": "workspace:*",
+    "@clearshade/midnight": "workspace:*",
+    "@clearshade/shared": "workspace:*",
+    "@fastify/cookie": "11.1.5",
     "@fastify/helmet": "13.2.1",
     "@fastify/static": "11.0.0",
+    "@meshsdk/core": "1.9.2",
+    "argon2": "0.45.2",
+    "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
+    "fastify-plugin": "6.0.1",
+    "fastify-type-provider-zod": "7.0.0",
+    "pg": "8.23.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "22.20.7"
+    "@types/node": "22.20.7",
+    "@types/pg": "8.23.1",
+    "drizzle-kit": "0.31.11",
+    "tsx": "4.23.15"
   }
 }

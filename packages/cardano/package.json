@@ -13,6 +13,10 @@
     "./codecs": {
       "types": "./dist/codecs/index.d.ts",
       "import": "./dist/codecs/index.js"
+    },
+    "./refused-transfer-demo": {
+      "types": "./dist/builders/refused-transfer-demo.d.ts",
+      "import": "./dist/builders/refused-transfer-demo.js"
     }
   },
   "scripts": {
@@ -20,7 +24,9 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "verify-deployment": "tsc -p tsconfig.build.json && node dist/bin/verify-deployment.js"
+    "verify-deployment": "tsc -p tsconfig.build.json && node dist/bin/verify-deployment.js",
+    "test:devnet": "CLEARSHADE_FLOW_NETWORK=devnet vitest run --config vitest.integration.config.ts",
+    "test:preprod": "CLEARSHADE_FLOW_NETWORK=preprod vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
     "@meshsdk/core": "1.9.2",

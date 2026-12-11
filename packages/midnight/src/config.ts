@@ -13,28 +13,82 @@ export type MidnightNetwork = (typeof MIDNIGHT_NETWORKS)[number];
 const httpUrl = z.url({ protocol: /^https?$/ });
 const wsUrl = z.url({ protocol: /^wss?$/ });
 
-export const MidnightNetworkConfigSchema = z.strictObject({
-  /** The network ID string Midnight.js and the wallet are given. */
-  networkId: z.enum(MIDNIGHT_NETWORKS),
-  node: httpUrl,
-  nodeWS: wsUrl,
-  /** The indexer's GraphQL endpoint, API v4. */
-  indexer: httpUrl,
-  indexerWS: wsUrl,
-  /**
-   * The proof server. It receives the witnesses' output (member secret, claim secret), so it
-   * must run on this machine: only a loopback address is accepted.
-   */
-  proofServer: httpUrl.refine((url) => ["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname), {
-    message: "the proof server sees private inputs and must be on this machine (127.0.0.1)",
-  }),
-  /** The compiled contract: keys, ZKIR and the manifest. */
-  zkConfigPath: z.string().min(1),
-  /** The faucet for test tokens, or "" when the network has none. */
-  faucet: z.union([z.literal(""), httpUrl]),
-  /** An explorer link for a transaction, with `{hash}` for its hash; "" when there is no explorer. */
-  explorerTxUrl: z.union([z.literal(""), httpUrl.refine((url) => url.includes("{hash}"), "needs {hash}")]),
-});
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+const PROOF_SERVER_RULE =
+  "the proof server sees private inputs and must be on this machine (127.0.0.1), or on a host named in PROOF_SERVER_ALLOWED_HOSTS";
+
+/**
+ * Whether a host can only be reached inside a network its operator controls: a private IPv4 or
+ * IPv6 address, or a name with no dot (a container or service name, which no public resolver
+ * answers). A public address and a dotted DNS name are never private, whatever a list says.
+ */
+export function isPrivateHost(host: string): boolean {
+  if (LOOPBACK_HOSTS.has(host)) return true;
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4) {
+    const [a, b] = ipv4.slice(1).map(Number) as [number, number];
+    if (ipv4.slice(1).some((part) => Number(part) > 255)) return false;
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  }
+  // Unique local addresses, fc00::/7, in the bracketed form a URL uses.
+  if (host.startsWith("[")) return /^\[f[cd][0-9a-f]{2}:[0-9a-f:]+\]$/i.test(host);
+  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(host) && !/^\d+$/.test(host);
+}
+
+/**
+ * The extra proof-server hosts a deployment allows, from PROOF_SERVER_ALLOWED_HOSTS: host names
+ * separated by commas, empty by default. For a bank node in a container, whose proof server is
+ * another container beside it. An entry that is not private is refused, never ignored.
+ */
+export function parseProofServerHosts(value: string | undefined): string[] {
+  const hosts = (value ?? "")
+    .split(",")
+    .map((host) => host.trim().toLowerCase())
+    .filter((host) => host !== "");
+  for (const host of hosts)
+    if (!isPrivateHost(host))
+      throw new Error(
+        "PROOF_SERVER_ALLOWED_HOSTS may list only container host names (no dot) and private addresses: the proof server sees private inputs",
+      );
+  return [...new Set(hosts)];
+}
+
+/** The proof-server rule: this machine, or a private host the deployment named. Never a public address. */
+const proofServerUrl = (allowedHosts: readonly string[]) =>
+  httpUrl.refine(
+    (url) => {
+      const host = new URL(url).hostname.toLowerCase();
+      return LOOPBACK_HOSTS.has(host) || (allowedHosts.includes(host) && isPrivateHost(host));
+    },
+    { message: PROOF_SERVER_RULE },
+  );
+
+/** The configuration schema for a deployment that allows `proofServerHosts` beside loopback. */
+export const midnightNetworkConfigSchema = (proofServerHosts: readonly string[] = []) =>
+  z.strictObject({
+    /** The network ID string Midnight.js and the wallet are given. */
+    networkId: z.enum(MIDNIGHT_NETWORKS),
+    node: httpUrl,
+    nodeWS: wsUrl,
+    /** The indexer's GraphQL endpoint, API v4. */
+    indexer: httpUrl,
+    indexerWS: wsUrl,
+    /**
+     * The proof server. It receives the witnesses' output (member secret, claim secret), so it
+     * must run beside its caller on a network the bank controls: this machine by default, or a
+     * private host the deployment allows by name.
+     */
+    proofServer: proofServerUrl(proofServerHosts),
+    /** The compiled contract: keys, ZKIR and the manifest. */
+    zkConfigPath: z.string().min(1),
+    /** The faucet for test tokens, or "" when the network has none. */
+    faucet: z.union([z.literal(""), httpUrl]),
+    /** An explorer link for a transaction, with `{hash}` for its hash; "" when there is no explorer. */
+    explorerTxUrl: z.union([z.literal(""), httpUrl.refine((url) => url.includes("{hash}"), "needs {hash}")]),
+  });
+
+/** The schema with no extra proof-server host: loopback only. */
+export const MidnightNetworkConfigSchema = midnightNetworkConfigSchema();
 export type MidnightNetworkConfig = z.infer<typeof MidnightNetworkConfigSchema>;
 
 const LOCAL_PROOF_SERVER = "http://127.0.0.1:6300";
@@ -78,13 +132,21 @@ export function parseMidnightNetwork(
   return network as MidnightNetwork;
 }
 
-/** The preset of `network`, with `overrides` laid over it, validated. */
+/**
+ * The preset of `network`, with `overrides` laid over it, validated. `proofServerHosts` are the
+ * private hosts, beside this machine, that the proof server may be on (see `parseProofServerHosts`).
+ */
 export function midnightConfig(
   network: MidnightNetwork,
   overrides: Partial<Omit<MidnightNetworkConfig, "networkId">> = {},
+  options: { proofServerHosts?: readonly string[] } = {},
 ): MidnightNetworkConfig {
   const defined = Object.fromEntries(Object.entries(overrides).filter(([, value]) => value !== undefined));
-  return MidnightNetworkConfigSchema.parse({ ...PRESETS[network], zkConfigPath: MANAGED_DIR, ...defined });
+  return midnightNetworkConfigSchema(options.proofServerHosts ?? []).parse({
+    ...PRESETS[network],
+    zkConfigPath: MANAGED_DIR,
+    ...defined,
+  });
 }
 
 const toWebSocket = (url: string) => url.replace(/^http/, "ws");
@@ -97,7 +159,8 @@ export type MidnightEnv = Readonly<
       | "MIDNIGHT_NODE_URL"
       | "MIDNIGHT_INDEXER_URL"
       | "MIDNIGHT_INDEXER_WS_URL"
-      | "PROOF_SERVER_URL",
+      | "PROOF_SERVER_URL"
+      | "PROOF_SERVER_ALLOWED_HOSTS",
       string
     >
   >
@@ -111,12 +174,16 @@ export type MidnightEnv = Readonly<
 export function midnightConfigFromEnv(network: MidnightNetwork, env: MidnightEnv): MidnightNetworkConfig {
   const own = env.MIDNIGHT_NETWORK_ID === network;
   const node = (own && env.MIDNIGHT_NODE_URL) || undefined;
-  return midnightConfig(network, {
-    ...(node ? { node, nodeWS: toWebSocket(node) } : {}),
-    ...(own && env.MIDNIGHT_INDEXER_URL ? { indexer: env.MIDNIGHT_INDEXER_URL } : {}),
-    ...(own && env.MIDNIGHT_INDEXER_WS_URL ? { indexerWS: env.MIDNIGHT_INDEXER_WS_URL } : {}),
-    ...(env.PROOF_SERVER_URL ? { proofServer: env.PROOF_SERVER_URL } : {}),
-  });
+  return midnightConfig(
+    network,
+    {
+      ...(node ? { node, nodeWS: toWebSocket(node) } : {}),
+      ...(own && env.MIDNIGHT_INDEXER_URL ? { indexer: env.MIDNIGHT_INDEXER_URL } : {}),
+      ...(own && env.MIDNIGHT_INDEXER_WS_URL ? { indexerWS: env.MIDNIGHT_INDEXER_WS_URL } : {}),
+      ...(env.PROOF_SERVER_URL ? { proofServer: env.PROOF_SERVER_URL } : {}),
+    },
+    { proofServerHosts: parseProofServerHosts(env.PROOF_SERVER_ALLOWED_HOSTS) },
+  );
 }
 
 /** The explorer link of a transaction, or "" when the network has no explorer. */

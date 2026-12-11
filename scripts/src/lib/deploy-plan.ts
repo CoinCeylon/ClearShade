@@ -1,5 +1,6 @@
 import {
   AIKEN_VERSION,
+  applyParams,
   applyScript,
   bytes,
   outputReference,
@@ -22,6 +23,7 @@ export const TITLES = {
   alwaysFail: "always_fail.always_fail.spend",
   registry: "registry.registry.mint",
   deposit: "deposit.deposit.mint",
+  title: "title.title.spend",
 } as const;
 
 export const FREEZE_MESSAGE = "validator changed since deployment; see the freeze rule in #26";
@@ -42,21 +44,27 @@ export const registryScript = (blueprint: Blueprint, seed: OutRef): AppliedScrip
 export const depositScript = (blueprint: Blueprint, registryPolicy: string): AppliedScript =>
   applyScript(blueprint, TITLES.deposit, [bytes(registryPolicy)]);
 
-/** The components `--only` can limit a run to. */
-export type Component = "registry" | "deposit";
-
-/** Why `--only title` is refused: the validator is built, but its deployment is the work of #26. */
-export const TITLE_NOT_DEPLOYED_HERE =
-  "the title validator is in plutus.json, but this script does not deploy it yet: #26 adds that step";
-
 /**
- * The value of `--only`: one component, or undefined for every component. A name the script does
- * not know is refused, and so is `title`.
+ * The title script for a registry policy ID and a tUSD-D policy ID. The two are given by the
+ * names the validator declares, so they cannot be applied in the wrong order.
  */
+export const titleScript = (
+  blueprint: Blueprint,
+  registryPolicy: string,
+  depositPolicy: string,
+): AppliedScript =>
+  applyParams(blueprint, TITLES.title, {
+    registry_policy: bytes(registryPolicy),
+    deposit_policy: bytes(depositPolicy),
+  });
+
+/** The components `--only` can limit a run to. */
+export type Component = "registry" | "deposit" | "title";
+
+/** The value of `--only`: one component, or undefined. A name the script does not know is refused. */
 export function parseOnly(only: string | undefined): Component | undefined {
   if (only === undefined) return undefined;
-  if (only === "registry" || only === "deposit") return only;
-  if (only === "title") throw new Error(TITLE_NOT_DEPLOYED_HERE);
+  if (only === "registry" || only === "deposit" || only === "title") return only;
   throw new Error("--only must be registry, deposit or title");
 }
 

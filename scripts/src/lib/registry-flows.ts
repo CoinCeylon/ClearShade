@@ -17,6 +17,15 @@ import {
   type RegistryDeps,
 } from "@clearshade/midnight/registry";
 
+import {
+  AUDIT_TAGS_FILE,
+  membersFile,
+  recordMembers,
+  recordProblems,
+  type RecordsNetwork,
+  type RecordsPlace,
+} from "./consortium-records.js";
+
 /*
  * What `pnpm deploy:midnight`, `pnpm midnight:smoke` and `pnpm midnight:warm` do (#12 steps 8
  * and 9, #29), written on the registry client and the claims reader of @clearshade/midnight.
@@ -92,6 +101,8 @@ export type DeployResult = {
   memberCount: number;
   /** The leaves this run added, with their place in the member tree. */
   added: { party: string; txId: string; index: bigint }[];
+  /** Where every member asked for sits in the tree, added by this run or there before it. */
+  members: { party: string; index: number }[];
 };
 
 /**
@@ -155,18 +166,75 @@ export async function deployRegistry(
 
   const reader = createClaimsReader(deps.source, at.contractAddress);
   const added: DeployResult["added"] = [];
+  const members: DeployResult["members"] = [];
   for (const { party, leaf } of leaves) {
-    if ((await reader.memberIndex(leaf)) !== null) {
+    // `findPathForLeaf` on the current ledger, behind the reader: a leaf that is there is not added again.
+    const already = await reader.memberIndex(leaf);
+    if (already !== null) {
+      members.push({ party, index: Number(already) });
       log(`member     ${party}: already in the tree, skipped`);
       continue;
     }
     const tx = await admin.addMember(leaf);
     added.push({ party, txId: tx.txId, index: tx.index });
+    members.push({ party, index: Number(tx.index) });
     log(`member     ${party}: added  ${txLine(tx)}`);
   }
 
   const { maxClaimLife, memberCount } = await reader.readRegistry();
-  return { ...at, deployed: kept === undefined, maxClaimLife, memberCount: Number(memberCount), added };
+  return {
+    ...at,
+    deployed: kept === undefined,
+    maxClaimLife,
+    memberCount: Number(memberCount),
+    added,
+    members,
+  };
+}
+
+/**
+ * `deployRegistry`, with the consortium's records kept beside it (#27, items 3 and 4): each
+ * member's audit tag, and its leaf and index in this deployment's member tree, in files git
+ * ignores (lib/consortium-records.ts). The records are checked against the member secrets
+ * before anything is sent, and written after the ledger shows where each leaf sits. Run again,
+ * nothing is sent and no file changes. The lines name parties and files, never a tag or a leaf.
+ */
+export async function deployAndRecord(
+  deps: RegistryDeps,
+  input: DeployInput & { place: RecordsPlace; network: RecordsNetwork },
+  log: Log,
+): Promise<DeployResult> {
+  const facts = input.members.map(({ party, memberSecret }) => {
+    const auditTag = pureCircuits.auditTag(memberSecret);
+    return { party, auditTag, leaf: pureCircuits.memberLeaf(auditTag) };
+  });
+  const problems = recordProblems(input.place.root, input.network, facts);
+  if (problems.length > 0)
+    throw new Error(
+      [
+        "the consortium's records do not match the member secrets, so nothing was sent:",
+        ...problems.map((problem) => `  ${problem}`),
+        "A member secret that was replaced is another member: look at the files yourself.",
+      ].join("\n"),
+    );
+
+  const result = await deployRegistry(deps, input, log);
+  const changed = recordMembers(
+    input.place,
+    input.network,
+    facts.map((fact) => {
+      const member = result.members.find(({ party }) => party === fact.party);
+      if (member === undefined) throw new Error(`the deployment did not say where ${fact.party} sits`);
+      return { ...fact, index: member.index };
+    }),
+  );
+  log(
+    changed.tags.length + changed.indexes.length === 0
+      ? `records    unchanged  ${AUDIT_TAGS_FILE}, ${membersFile(input.network)}`
+      : `records    ${changed.tags.length} audit tag(s) in ${AUDIT_TAGS_FILE}, ` +
+          `${changed.indexes.length} member index(es) in ${membersFile(input.network)}`,
+  );
+  return result;
 }
 
 /* ------------------------------------------------------------------------------------------ */

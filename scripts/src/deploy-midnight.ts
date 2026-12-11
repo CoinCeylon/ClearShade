@@ -1,6 +1,6 @@
 import { MANAGED_DIR, MAX_CLAIM_LIFE } from "@clearshade/financing-registry";
 
-import { cliOptions, loadEnv, run } from "./lib/env.js";
+import { cliOptions, loadEnv, ROOT, run } from "./lib/env.js";
 import { gitIgnores } from "./lib/keys.js";
 import { readSecret } from "./lib/midnight-member.js";
 import {
@@ -10,7 +10,7 @@ import {
   readDeployment,
   writeDeployment,
 } from "./lib/registry-files.js";
-import { deployRegistry, parseRegistryNetwork } from "./lib/registry-flows.js";
+import { deployAndRecord, parseRegistryNetwork } from "./lib/registry-flows.js";
 
 /*
  * pnpm deploy:midnight --network undeployed (#12, step 8)
@@ -19,6 +19,11 @@ import { deployRegistry, parseRegistryNetwork } from "./lib/registry-flows.js";
  * of bank-a and bank-b, and writes the address to deployments/midnight-undeployed.json (ignored
  * by git: the local chain starts again on every reset). Run again, it keeps a contract the
  * indexer still has and adds only the leaves that are missing.
+ *
+ * It also keeps the consortium's records of its members, in files git ignores: each bank's
+ * audit tag in .keys/consortium/audit-tags.json, and its leaf and index in the member tree in
+ * .keys/consortium/members-undeployed.json (lib/consortium-records.ts). `pnpm audit:claim`
+ * reads them.
  *
  * Needs, first:
  *   pnpm infra:up                                               the local node, indexer and proof server
@@ -73,12 +78,14 @@ run(async () => {
   const previous = readDeployment(network);
   const opened = await session.openLocalRegistry(config);
   try {
-    const result = await deployRegistry(
+    const result = await deployAndRecord(
       opened.deps,
       {
         adminSecret,
         members,
         life: MAX_CLAIM_LIFE,
+        place: { root: ROOT, isIgnored: gitIgnores },
+        network,
         ...(previous
           ? {
               existing: {

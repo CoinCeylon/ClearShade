@@ -26,7 +26,8 @@
     "midnight:warm": "tsx src/midnight-warm.ts",
     "sanctions:snapshot": "tsx src/sanctions-snapshot.ts",
     "check:validator-freeze": "tsx src/check-validator-freeze.ts",
-    "onboard:bank": "tsx src/onboard-bank.ts"
+    "onboard:bank": "tsx src/onboard-bank.ts",
+    "audit:claim": "tsx src/audit-claim.ts"
   },
   "devDependencies": {
     "@types/node": "22.20.7",

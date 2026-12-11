@@ -114,6 +114,13 @@ export async function checkWorld(url: string): Promise<World> {
   };
 }
 
+/** The world's database as the runtime role, the way pg-boss is given a connection. */
+export function runtimeConnection(world: World, url: string): { connectionString: string; options: string } {
+  const address = new URL(url);
+  address.pathname = `/${world.database.name}`;
+  return { connectionString: address.href, options: "-c role=clearshade_app" };
+}
+
 /** A queue that keeps the check IDs it was given, or fails when told to. */
 export function rememberingQueue() {
   const queued: string[] = [];

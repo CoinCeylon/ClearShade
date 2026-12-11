@@ -3,6 +3,10 @@
  * test database (as the role `clearshade_worker`), the sealed files of the test folder, the fictional
  * sanctions list, the test checker key (32 bytes of 0x01) and a model that answers from the
  * hand-written stand-ins. No model is called anywhere.
+ *
+ * `testWorker` hands jobs to the job's handler directly. The worker's own runtime on real pg-boss is
+ * tested in the worker's package (apps/worker/test/platform/ai-check.test.ts): the runtime imports
+ * the API as a built package, which the API's own tests cannot do.
  */
 import type { AiCheckDeps, AiCheckLogEntry } from "../../../worker/src/checks/ai-check.job.js";
 import type { ModelClient } from "../../../worker/src/checks/extract.js";
@@ -39,21 +43,22 @@ export function countingBytes(): (size: number) => Uint8Array {
   };
 }
 
-export type TestWorker = {
+export type WorkerOptions = { appendEvent?: AppendCheckEvent; key?: SealingKey };
+
+export type TestWorkerParts = {
   deps: AiCheckDeps;
   store: PgCheckStore;
   events: CheckCompletedEvent[];
   log: (AiCheckLogEntry | AiCheckJobLog)[];
-  /** Runs the queued jobs through the registered handler, as a queue would, with its retries. */
-  drain(checkIds: readonly string[]): Promise<void>;
 };
 
-export async function testWorker(
+/** Everything the job needs, on the world's database as the worker's role. */
+export function workerParts(
   world: World,
   model: ModelClient,
   title: TitleFacts,
-  options: { appendEvent?: AppendCheckEvent; key?: SealingKey } = {},
-): Promise<TestWorker> {
+  options: WorkerOptions = {},
+): TestWorkerParts {
   const pool = world.database.worker;
   const key = options.key ?? WORKER_DOCUMENT_KEY;
   const events: CheckCompletedEvent[] = [];
@@ -81,6 +86,21 @@ export async function testWorker(
     titleFacts: () => Promise.resolve(title),
     log: (entry) => log.push(entry),
   };
+  return { deps, store, events, log };
+}
+
+export type TestWorker = TestWorkerParts & {
+  /** Runs the queued jobs through the registered handler, as a queue would, with its retries. */
+  drain(checkIds: readonly string[]): Promise<void>;
+};
+
+export async function testWorker(
+  world: World,
+  model: ModelClient,
+  title: TitleFacts,
+  options: WorkerOptions = {},
+): Promise<TestWorker> {
+  const parts = workerParts(world, model, title, options);
 
   // A queue of the smallest kind: it keeps the handler, and `drain` calls it as pg-boss would.
   let handler: ((job: QueuedJob) => Promise<void>) | undefined;
@@ -92,13 +112,10 @@ export async function testWorker(
       return Promise.resolve();
     },
   };
-  await registerAiCheckJob(queue, deps, (entry) => log.push(entry));
+  await registerAiCheckJob(queue, parts.deps, (entry) => parts.log.push(entry));
 
   return {
-    deps,
-    store,
-    events,
-    log,
+    ...parts,
     drain: async (checkIds) => {
       if (handler === undefined) throw new Error("no handler was registered");
       for (const [index, checkId] of checkIds.entries())

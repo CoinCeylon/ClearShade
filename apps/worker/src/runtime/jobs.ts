@@ -14,22 +14,37 @@
  * first run is sent at start-up. A periodic run that throws is logged and not retried: the next
  * run is the retry.
  */
+import { AI_CHECK_JOB, AI_CHECK_RETRY } from "@clearshade/shared";
+
+import type { AiCheckDeps } from "../checks/ai-check.job.js";
+import { aiCheckJobHandler, type AiCheckJobLog } from "../checks/register.js";
 import { runConfirmations } from "../confirmations/confirm.js";
 import { runIndexer, type IndexerDeps } from "../indexer/run.js";
 import type { Log } from "./logger.js";
-import type { JobQueue } from "./queue.js";
+import type { JobAttempt, JobQueue, QueueRetry } from "./queue.js";
 
 export type JobDefinition = {
   /** The queue's name: `cardano-indexer`. */
   name: string;
   /** Run again this many seconds after each run ends. Left out: the job runs when it is sent. */
   everySeconds?: number;
-  run(data: unknown): Promise<void>;
+  /** For a job that runs when it is sent: how the queue runs it again after a run that threw. */
+  retry?: QueueRetry;
+  run(data: unknown, attempt: JobAttempt): Promise<void>;
+};
+
+/** The AI check, when this worker is configured to run it (`checks/start.ts`). */
+export type AiCheckJobDeps = {
+  deps: AiCheckDeps;
+  /** What the job says about each delivery. Codes and IDs only. */
+  log?: (entry: AiCheckJobLog) => void;
 };
 
 export type JobDeps = IndexerDeps & {
   confirmationDepth: number;
   pollSeconds: number;
+  /** Left out: this worker does not run AI checks, and `ai-check` is not registered. */
+  aiCheck?: AiCheckJobDeps;
 };
 
 /** Every job of the worker. See the note at the top of this file. */
@@ -50,8 +65,19 @@ export function jobDefinitions(deps: JobDeps): JobDefinition[] {
       },
     },
     // `tx-submit` (on demand) comes with the transaction service of #32, which has `submitTransaction(id)`.
-    // The AI check's job (`ai-check`, on demand) goes here.
+    // The AI document check (#41, #42): sent by the API when an exporter starts a check. The handler
+    // throws only for an error worth another attempt, and what it throws carries a code, not a text.
+    ...(deps.aiCheck === undefined ? [] : [aiCheckJob(deps.aiCheck)]),
   ];
+}
+
+function aiCheckJob(aiCheck: AiCheckJobDeps): JobDefinition {
+  const handler = aiCheckJobHandler(aiCheck.deps, aiCheck.log);
+  return {
+    name: AI_CHECK_JOB,
+    retry: { ...AI_CHECK_RETRY },
+    run: (data, attempt) => handler({ id: attempt.id, data, retryCount: attempt.retryCount }),
+  };
 }
 
 /** Creates each job's queue, attaches its handler, and sends the first run of the periodic ones. */
@@ -61,11 +87,11 @@ export async function registerJobs(queue: JobQueue, definitions: JobDefinition[]
     if (names.has(job.name)) throw new Error(`two jobs are named ${job.name}`);
     names.add(job.name);
     const periodic = job.everySeconds !== undefined;
-    await queue.createQueue(job.name, periodic ? "stately" : "standard");
-    await queue.work(job.name, async (data) => {
+    await queue.createQueue(job.name, periodic ? "stately" : "standard", job.retry);
+    await queue.work(job.name, async (data, attempt) => {
       const started = Date.now();
       try {
-        await job.run(data);
+        await job.run(data, attempt);
         log.info({ job: job.name, ms: Date.now() - started }, "job done");
       } catch (error) {
         log.error({ job: job.name, err: error, ms: Date.now() - started }, "job failed");

@@ -36,16 +36,32 @@ after 30 seconds).
   against a chain in memory only.
 - **`tx-submit` is not registered.** It calls `submitTransaction(id)` of the transaction service
   (#32), which does not exist yet.
-- **pg-boss makes its own schema (`pgboss`) when it first starts**, which the runtime database role
-  is not allowed to do. Until someone decides who installs it, the first start has to be made with
-  a role that may create a schema, or the schema installed beforehand from
-  `getConstructionPlans()` of pg-boss.
+- **A transient failure of an on-demand job is retried by pg-boss, and that was not watched on a
+  real queue.** `ai-check` waits 30 seconds, then about a minute, between its three runs, which is
+  too long for a test. The retry settings are read back from the queue's row, and the three runs
+  are tested with a queue in memory.
+
+## The queue's schema
+
+pg-boss keeps its tables in a schema of its own, `pgboss`. The runtime role may not create a
+schema, so the worker never installs it: `pnpm --filter @clearshade/api db:migrate` does, as the
+owner role, after the migrations (`installJobQueue` in `apps/api/src/db/job-queue.ts`, which runs
+pg-boss's own installer and then grants the runtime role the use of the schema, its tables and its
+sequences). The worker and the API start pg-boss with `migrate: false`: it checks that the schema
+is there and at this release's version, and refuses to start otherwise. After a pg-boss upgrade,
+run `db:migrate` before starting the worker.
+
+Rebuilding the queue's indexes needs their owner, so it is turned off here (`reindex: false`).
+If the job table ever needs it, the owner runs the statements `getReindexCommands()` of pg-boss
+gives. Nobody has needed to yet.
 
 ## Add a job
 
 Add one entry to the list in `src/runtime/jobs.ts` (`jobDefinitions`). `registerJobs` creates its
 queue and attaches its handler; nothing else changes. Give it `everySeconds` to run it
-periodically; leave that out and send it with `queue.send(name, data)`.
+periodically; leave that out and send it with `queue.send(name, data)`. An on-demand job may give
+`retry` (how many more runs after one that threw, and the wait between them), and its handler is
+told the job's ID and how many runs came before: `ai-check` is the example.
 
 ## Tests
 

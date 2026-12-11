@@ -51,7 +51,7 @@ function memoryQueue() {
     if (stopped || target?.handler === undefined || job === undefined) return false;
     running += 1;
     try {
-      await target.handler(job.data);
+      await target.handler(job.data, { id: `${name}-job`, retryCount: 0 });
     } finally {
       running -= 1;
     }

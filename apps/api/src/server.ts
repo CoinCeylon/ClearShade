@@ -22,6 +22,7 @@ async function main(): Promise<void> {
     { startMaintenance },
     { createReadinessChecks },
     { directoryDocumentFiles, documentStoreFolder },
+    { pgBossCheckQueue },
   ] = await Promise.all([
     import("./app.js"),
     import("./db/client.js"),
@@ -29,6 +30,7 @@ async function main(): Promise<void> {
     import("./maintenance.js"),
     import("./readiness.js"),
     import("./documents/files.js"),
+    import("./checks/queue.js"),
   ]);
 
   const pool = createPool({
@@ -41,9 +43,12 @@ async function main(): Promise<void> {
     db,
     readiness: createReadinessChecks(config, pool),
     documentFiles: directoryDocumentFiles(documentStoreFolder(config.DOCUMENT_STORE_DIR)),
-    // PLUG IN HERE (#33): `checkQueue`, the pg-boss queue the check worker reads. It is an object
-    // with `enqueue(checkId)` that sends the job `AI_CHECK_JOB` with `AI_CHECK_RETRY` (both from
-    // @clearshade/shared). Until it is given, POST /v1/titles/{id}/checks answers 503.
+    // The worker's queue (pg-boss, in the same database). It connects at the first check, and is
+    // closed with the app.
+    checkQueue: pgBossCheckQueue({
+      connectionString: config.DATABASE_URL,
+      onError: (reason) => app.log.warn({ reason }, "the check queue reported an error"),
+    }),
   });
 
   let closing = false;

@@ -68,7 +68,7 @@ PostgreSQL, through Drizzle. `src/db/schema.ts` is the schema (DESIGN §8.6); th
 
 | Command | What it does | Connects as |
 | --- | --- | --- |
-| `pnpm --filter @clearshade/api db:migrate` | Applies the migrations that are not yet applied | `DATABASE_MIGRATION_URL` (`clearshade_owner`) |
+| `pnpm --filter @clearshade/api db:migrate` | Applies the migrations that are not yet applied, then installs or updates the job queue's schema (`pgboss`) | `DATABASE_MIGRATION_URL` (`clearshade_owner`) |
 | `pnpm --filter @clearshade/api db:seed` | The demo's organisations, one user per role, API keys for the bank nodes and the carrier simulator | `DATABASE_URL` (`clearshade_app`) |
 | `pnpm --filter @clearshade/api db:generate` | Writes a new migration after `schema.ts` changed. Needs no database | nothing |
 | `pnpm --filter @clearshade/api db:studio` | drizzle-kit's table browser | `DATABASE_MIGRATION_URL` |
@@ -294,14 +294,21 @@ a trigger refuses any UPDATE of it for every role, the owner included. Both cach
 trade documents, so every entry is sealed under the document key and bound to its cache key; an
 entry that does not open is treated as absent, never believed.
 
-**Not connected yet.** Three things come with the platform's #33 and are interfaces with fakes
+**The queue.** A new check is one job, `ai-check`, on pg-boss in the same database
+(`src/checks/queue.ts`): the job carries the check's ID and nothing else, and the queue runs it
+again twice after a transient failure. The API only sends; the worker's runtime takes the job
+(`apps/worker/src/runtime/jobs.ts`). pg-boss's schema is installed by `db:migrate`; where it is
+not, a check is refused with 503 and marked `failed` (`not-queued`), never left waiting. The check
+is stored first and queued second: if the API stops between the two, the check stays `queued` and
+nothing runs it. Nothing sweeps for such a check yet.
+
+**Not connected yet.** Two things come with the platform's #33 and are interfaces with fakes
 until then, each marked `PLUG IN HERE (#33)`:
 
 | What | Where it plugs in | Until then |
 | --- | --- | --- |
-| The job queue (pg-boss) | `checkQueue` in `src/server.ts`; `queue` in `apps/worker/src/checks/start.ts` | `POST /v1/titles/{id}/checks` answers 503 |
-| `appendEvent`, for `check.completed` | `appendEvent` in `apps/worker/src/checks/start.ts` | the worker is not started |
-| The title's facts for rule R11 | `titleFacts` in `apps/worker/src/checks/start.ts` | the worker is not started |
+| `appendEvent`, for `check.completed` | `appendEvent` in `apps/worker/src/checks/start.ts` | the worker does not run checks |
+| The title's facts for rule R11 | `titleFacts` in `apps/worker/src/checks/start.ts` | the worker does not run checks |
 
 `check.completed` carries the check's ID, the title's ID and the outcome, and is written in the
 transaction that stores the report. The bank rule reads `financing_requests` through

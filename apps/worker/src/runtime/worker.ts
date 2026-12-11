@@ -15,7 +15,7 @@ import type { IndexerReport } from "../indexer/run.js";
 import type { IndexTargets } from "../indexer/targets.js";
 import type { OrganisationOfKeyHash } from "../indexer/titles.js";
 import { healthServer, type Readiness } from "./health.js";
-import { jobDefinitions, registerJobs, type JobDefinition } from "./jobs.js";
+import { jobDefinitions, registerJobs, type AiCheckJobDeps, type JobDefinition } from "./jobs.js";
 import type { Log } from "./logger.js";
 import type { JobQueue } from "./queue.js";
 
@@ -29,6 +29,8 @@ export type WorkerOptions = {
   confirmationDepth: number;
   pollSeconds: number;
   rollbackWindowBlocks: number;
+  /** The AI check's stores, keys and model (`checks/start.ts`). Left out: `ai-check` is not registered. */
+  aiCheck?: AiCheckJobDeps;
   /** Where the health server listens. Left out: no health server (tests that do not need one). */
   health?: { port: number; host: string };
   /** Jobs besides the worker's own. A test adds one to watch it run. */
@@ -81,6 +83,7 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
       rollbackWindowBlocks: options.rollbackWindowBlocks,
       confirmationDepth: options.confirmationDepth,
       pollSeconds: options.pollSeconds,
+      ...(options.aiCheck === undefined ? {} : { aiCheck: options.aiCheck }),
       onRun: (report) => {
         lastRun = report;
       },

@@ -9,7 +9,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "start": "tsx --env-file-if-exists=../.env src/index.ts"
   },
   "dependencies": {
     "@clearshade/shared": "workspace:*",

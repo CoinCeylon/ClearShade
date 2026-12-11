@@ -1,0 +1,23 @@
+[
+  {
+    "blNumber": "CS-DOL-000123",
+    "vessel": {
+      "name": "Demo Voyager"
+    },
+    "voyage": "048W",
+    "portOfLoading": "LKCMB",
+    "portOfDischarge": "DEHAM",
+    "shipper": {
+      "name": "Demo Tea Exporters (Pvt) Ltd"
+    },
+    "consignee": {
+      "name": "TO THE ORDER OF BANK C"
+    },
+    "notifyParty": {
+      "name": "Demo Importer GmbH, Hamburg"
+    },
+    "containers": ["CSQU3054383"],
+    "shippedOnBoardDate": "2026-12-03",
+    "pdf": "pdfs/CS-DOL-000123.pdf"
+  }
+]

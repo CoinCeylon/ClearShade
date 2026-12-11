@@ -9,6 +9,16 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "start": "tsx --env-file-if-exists=../.env src/index.ts",
+    "gen:pdfs": "tsx scripts/gen-pdfs.ts"
+  },
+  "dependencies": {
+    "@clearshade/shared": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "tsx": "4.23.15"
   }
 }

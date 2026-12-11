@@ -147,7 +147,7 @@ export async function deliverDueWebhooks(
       let secret: Buffer;
       let previous: Buffer | undefined;
       try {
-        secret = openWebhookSecret(masterKey, {
+        secret = await openWebhookSecret(masterKey, {
           ciphertext: row.secretCiphertext,
           wrappedKey: row.secretWrappedKey,
         });
@@ -156,7 +156,7 @@ export async function deliverDueWebhooks(
           row.previousWrappedKey !== null &&
           row.previousUntil !== null &&
           row.previousUntil.getTime() > now().getTime()
-            ? openWebhookSecret(masterKey, {
+            ? await openWebhookSecret(masterKey, {
                 ciphertext: row.previousCiphertext,
                 wrappedKey: row.previousWrappedKey,
               })

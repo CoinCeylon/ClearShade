@@ -106,7 +106,7 @@ export const webhookRoutes: FastifyPluginCallbackZod = (app, _options, done) => 
       const target = await webhookTarget(request.body.url, app.config.DEMO_MODE, resolveHost);
       if (!target.ok) throw validationError([{ path: "url", message: target.reason }]);
       const secret = randomBytes(32);
-      const sealed = sealWebhookSecret(key, secret);
+      const sealed = await sealWebhookSecret(key, secret);
       const [row] = await db
         .insert(webhookEndpoints)
         .values({
@@ -177,7 +177,7 @@ export const webhookRoutes: FastifyPluginCallbackZod = (app, _options, done) => 
         );
       if (current === undefined) throw notFound("No webhook endpoint has this ID.");
       const secret = randomBytes(32);
-      const sealed = sealWebhookSecret(key, secret);
+      const sealed = await sealWebhookSecret(key, secret);
       await db
         .update(webhookEndpoints)
         .set({

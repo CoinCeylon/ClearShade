@@ -352,14 +352,41 @@ describe("the bank's title-action policies on transactions built by the real bui
     ]);
     expect(verdicts(short.unsignedTx)).toEqual({ buyerBank: [], lender: [] });
 
-    // The builders' own window for a ConfirmRelease is two hours (three parties sign in turn). This
-    // node's policy lets no title transaction stay valid for more than ten minutes, so it refuses
-    // that one: the platform has to build it for ten minutes, or this rule has to change.
+    // The builders' own window for a ConfirmRelease is two hours (three parties sign in turn), and
+    // the platform builds it for no longer. This node signs it: a release is the one action whose
+    // transaction may stay valid for more than ten minutes.
     const long = await buildConfirmRelease(built.ctx, { titleId: TITLE_ID, paymentRef });
-    expect(long.validity.toSlot - built.chain.tip).toBe(7200);
-    expect(verdicts(long.unsignedTx)).toEqual({
+    expect(long.validity.toSlot - built.chain.tip).toBe(120 * 60);
+    expect(verdicts(long.unsignedTx)).toEqual({ buyerBank: [], lender: [] });
+    // One minute more is refused, by both banks.
+    const tooLong = await buildConfirmRelease(
+      { ...built.ctx, validityWindows: { confirmRelease: 121 * 60_000 } },
+      { titleId: TITLE_ID, paymentRef },
+    );
+    expect(tooLong.validity.toSlot - built.chain.tip).toBe(121 * 60);
+    expect(verdicts(tooLong.unsignedTx)).toEqual({
       buyerBank: ["validity_too_long"],
       lender: ["validity_too_long"],
     });
+  });
+
+  it("holds every other action to ten minutes: a ReleasePledge built for eleven is refused", async () => {
+    // (The Pledge builder never builds for more than ten minutes; the policy's own test refuses a
+    // Pledge of eleven on a transaction put together by hand.)
+    const ELEVEN_MINUTES = 11 * 60_000;
+    const forRelease = scene({ title: titleUtxo(pledged), registry });
+    const releasing = await buildReleasePledge(
+      { ...forRelease.ctx, validityWindows: { releasePledge: ELEVEN_MINUTES } },
+      { titleId: TITLE_ID },
+    );
+    expect(releasing.validity.toSlot - forRelease.chain.tip).toBe(11 * 60);
+    expect(
+      codes(
+        checkReleasePledgeTx(releasing.unsignedTx, {
+          ...facts(forRelease, releasing.unsignedTx),
+          lender: LENDER,
+        }),
+      ),
+    ).toEqual(["validity_too_long"]);
   });
 });

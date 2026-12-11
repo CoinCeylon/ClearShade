@@ -311,7 +311,7 @@ describe.skipIf(!found.ok)("releasing a bank-confirmed sale: the seller confirms
 
   beforeAll(async () => {
     if (!found.ok) return;
-    // A platform set to a ten-minute release: what a bank's node signs today (its own limit).
+    // A platform set to a ten-minute release: RELEASE_WINDOW_MINUTES may be shorter than two hours.
     scene = await pledgedScene(found.url, { banks: [BUYER_BANK_KEY.keyHash], releaseWindowMs: 10 * MINUTE });
     listingId = await listedForBanks(scene);
   }, SET_UP_LIMIT_MS + LIFE_CYCLE_LIMIT_MS);

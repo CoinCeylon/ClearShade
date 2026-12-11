@@ -13,6 +13,7 @@ import {
   CLOCK_MARGIN_MS,
   expectedPledgedDatum,
   MAX_VALIDITY_MS,
+  VALIDITY_LIMIT_MS,
   REFUSALS,
   type PledgeExpectation,
   type RefusalCode,
@@ -98,9 +99,11 @@ describe("policy_accepts_exact_pledge", () => {
     expect(checkPledgeTx(encodeTx(model), expectation).ok).toBe(true);
   });
 
-  it("accepts a window that closes exactly at the limit", () => {
+  it("accepts a window that closes one slot before the limit, and a Pledge built for ten minutes", () => {
     const { model, expectation } = pledgeFixture();
-    model.ttl = slotAt(NOW_MS + MAX_VALIDITY_MS + CLOCK_MARGIN_MS);
+    model.ttl = slotAt(NOW_MS + MAX_VALIDITY_MS + CLOCK_MARGIN_MS - 1000);
+    expect(checkPledgeTx(encodeTx(model), expectation).ok).toBe(true);
+    model.ttl = slotAt(NOW_MS + 10 * 60_000);
     expect(checkPledgeTx(encodeTx(model), expectation).ok).toBe(true);
   });
 
@@ -644,6 +647,10 @@ describe("the network and the window", () => {
       });
     // One slot past ten minutes and the clock margin.
     expectRefused(withTtl(NOW_MS + MAX_VALIDITY_MS + CLOCK_MARGIN_MS + 1000), "validity_too_long");
+    // A Pledge valid for eleven minutes: the two-hour limit is a release's, and no other action's.
+    expectRefused(withTtl(NOW_MS + 11 * 60_000), "validity_too_long");
+    expect(VALIDITY_LIMIT_MS).toEqual({ default: 600_000, confirmRelease: 7_200_000 });
+    expect(Object.isFrozen(VALIDITY_LIMIT_MS)).toBe(true);
     expectRefused(withTtl(NOW_MS + 24 * 3_600_000), "validity_too_long");
     expectRefused(
       refusals((model) => {

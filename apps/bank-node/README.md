@@ -168,7 +168,8 @@ spends exactly the title the bank verified, returns it to the title address with
 `Pledged` datum the bank encodes itself, carries the `Pledge` redeemer with exactly that pledge,
 takes its other inputs and collateral from the fee sponsor and pays change only to it, mints
 nothing, withdraws nothing, carries no certificate, names the holder and the one-time key as
-its only required signers, is for Preprod, and stops being valid within 10 minutes. Any
+its only required signers, is for Preprod, and stops being valid within 10 minutes (a Mode A
+release, which three parties sign in turn, within 120; no other action). Any
 difference is a refusal with its reasons recorded; nothing is ever fixed up, and no setting
 switches a check off. The transaction is decoded by a small strict reader of its own
 (`src/chain/tx-decode.ts`): a field it does not know is a refusal.

@@ -129,6 +129,8 @@ export function checkConfirmReleaseTx(
       title.datum.holder,
       ...(pledge ? [pledge.lender] : []),
     ],
+    // Three parties sign a release in turn: it may stay valid for two hours, and nothing else may.
+    validityLimit: "confirmRelease",
     ...(listed ? { validBeforeMs: listed.terms.expiresAt } : {}),
   });
 }

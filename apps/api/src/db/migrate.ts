@@ -5,6 +5,9 @@
  *
  * Migrations run as the OWNER role (DATABASE_MIGRATION_URL, `clearshade_owner`). The API itself
  * connects as the runtime role, which cannot change the schema, and never runs them.
+ *
+ * The command then installs the job queue's own schema (pg-boss, job-queue.ts), which the runtime
+ * role cannot do either.
  */
 import { fileURLToPath } from "node:url";
 
@@ -13,6 +16,7 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 
 import { databaseErrorCode, isMain, requireDatabaseUrl, ScriptConfigError } from "./cli.js";
+import { installJobQueue } from "./job-queue.js";
 
 /** apps/api/drizzle, from src/db and from dist/db alike. */
 export const MIGRATIONS_FOLDER = fileURLToPath(new URL("../../drizzle", import.meta.url));
@@ -31,6 +35,8 @@ async function main(): Promise<void> {
   try {
     await runMigrations(pool);
     process.stdout.write("Migrations are up to date.\n");
+    await installJobQueue(pool);
+    process.stdout.write("The job queue's schema is installed.\n");
   } finally {
     await pool.end();
   }

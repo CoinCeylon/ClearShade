@@ -1,0 +1,84 @@
+{
+  "handWritten": true,
+  "note": "What a careful reader returns for the letter-of-credit terms of the consistent set.",
+  "docType": "lc_terms",
+  "pdf": "lc-terms.pdf",
+  "output": {
+    "lcNumber": {
+      "value": "LC-BC-2026-0917",
+      "quote": "Documentary credit number: LC-BC-2026-0917",
+      "page": 1
+    },
+    "applicant": {
+      "value": "Demo Importer GmbH",
+      "quote": "Applicant: Demo Importer GmbH",
+      "page": 1
+    },
+    "beneficiary": {
+      "value": "DEMO TEA EXPORTERS PRIVATE LIMITED",
+      "quote": "Beneficiary: DEMO TEA EXPORTERS PRIVATE LIMITED",
+      "page": 1
+    },
+    "currency": {
+      "value": "USD",
+      "quote": "Amount: USD 48,500.00",
+      "page": 1
+    },
+    "amount": {
+      "value": "48500.00",
+      "quote": "Amount: USD 48,500.00",
+      "page": 1
+    },
+    "amountTolerancePercent": {
+      "value": null,
+      "quote": null,
+      "page": null
+    },
+    "aboutWording": {
+      "value": null,
+      "quote": null,
+      "page": null
+    },
+    "latestShipmentDate": {
+      "value": "2026-12-10",
+      "quote": "Latest date of shipment: 10 December 2026",
+      "page": 1
+    },
+    "expiryDate": {
+      "value": "2026-12-31",
+      "quote": "Date of expiry: 31 December 2026",
+      "page": 1
+    },
+    "presentationPeriodDays": {
+      "value": null,
+      "quote": null,
+      "page": null
+    },
+    "portOfLoading": {
+      "value": "COLOMBO",
+      "quote": "Port of loading: COLOMBO",
+      "page": 1
+    },
+    "portOfDischarge": {
+      "value": "HAMBURG, GERMANY",
+      "quote": "Port of discharge: HAMBURG, GERMANY",
+      "page": 1
+    },
+    "goodsDescription": {
+      "value": "CEYLON BLACK TEA, GRADE BOP",
+      "quote": "Goods: CEYLON BLACK TEA, GRADE BOP",
+      "page": 1
+    },
+    "consignee": {
+      "value": "To the order of Bank C",
+      "quote": "Consignee: To the order of Bank C",
+      "page": 1
+    },
+    "notifyParty": {
+      "value": "DEMO IMPORTER GMBH",
+      "quote": "Notify: DEMO IMPORTER GMBH",
+      "page": 1
+    },
+    "suspectedInstructions": []
+  }
+}

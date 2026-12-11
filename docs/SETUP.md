@@ -115,6 +115,8 @@ The passwords are made afresh on every start and printed once in that terminal; 
 | `port is already allocated` or `bind: ... forbidden by its access permissions` on 5432 | A native PostgreSQL (for example the `postgresql-x64-17` Windows service) already uses 5432. Set `POSTGRES_PORT=5433` in `.env` and use port 5433 in the database URLs |
 | Port 6300, 8088 or 9944 in use | Stop the other program using it |
 | Databases or roles missing | The init script runs only on an empty volume. Run `pnpm infra:reset` |
+| `the role clearshade_worker does not exist` from `db:migrate` | The database was made before the check worker had a role of its own. Run `pnpm infra:reset` (with `CLEARSHADE_WORKER_PASSWORD` set in `.env`), or make the role once as the superuser: `CREATE ROLE clearshade_worker LOGIN PASSWORD '…'; GRANT CONNECT ON DATABASE clearshade TO clearshade_worker;` |
+| The worker stops with `pg-boss is not installed` or `pg-boss database requires migrations`, or starting a check answers 503 | The job queue's schema (`pgboss`) is installed by the owner role, not by the worker. Run `pnpm --filter @clearshade/api db:migrate`, which applies the migrations and then installs or updates it |
 | `required variable ... is missing` | A password is empty in `.env` |
 | `bad interpreter` or `\r` errors in shell scripts | CRLF line endings. The repository forces LF (`.gitattributes`); run `git add --renormalize .` and check out again |
 | Docker Desktop: "initializing Inference manager ... The file cannot be accessed by the system" | Quit Docker Desktop, delete `%LOCALAPPDATA%\Docker\run\dockerInference` and `userAnalyticsOtlpHttp.sock` (or restart Windows), then start Docker Desktop again |
@@ -358,7 +360,72 @@ It needs the bank's Midnight wallet seed (section 5), its member secret and a de
 
 The proof server sees the private inputs of every proof, so it runs beside the bank node on a network the bank controls: this machine by default, or a host named in `PROOF_SERVER_ALLOWED_HOSTS` for a node in a container. A public address is refused.
 
-## 11. Three banks on one machine (#40)
+## 11. Deploying the title validator and freezing the validators (#26)
+
+A person does this once, at the go/no-go point ([BUILD-PLAN.md](BUILD-PLAN.md)). The title script's hash is the policy ID of every title and its address is where every title lives, so it is deployed on its own and on purpose: `pnpm deploy:cardano` without `--only` deploys the registry and tUSD-D and only reports on the title. Test networks only; the deployer key stays in `.keys/`.
+
+**Before deploying**, check each of these:
+
+1. Every decision that changes the title script is settled and merged. A change after deployment means a new policy ID.
+2. `main` is green, including the `aiken` job, and `contracts/cardano/COVERAGE.md` is complete (#23). Run the property tests on more samples once: `contracts/cardano/check-properties.sh`.
+3. The tUSD-D policy recorded in `deployments/preprod.json` is final. It becomes a parameter of the title script for good.
+4. The blueprint is the committed one, built as the earlier deployments were (the file records the Aiken version and the trace level):
+   ```powershell
+   cd contracts/cardano; aiken build; git diff --exit-code -- plutus.json; cd ../..
+   corepack pnpm check:validator-freeze --network preprod
+   ```
+   The second command must end with `ok` and list `title` as not deployed yet.
+5. The deployer holds enough: the reference script locks about 30 tADA, plus the fee. `corepack pnpm cardano:balances` shows it.
+6. The working tree is clean and is the commit you mean to deploy from.
+
+**Deploy:**
+
+```powershell
+corepack pnpm deploy:cardano --network preprod --only title
+```
+
+It applies the registry policy ID and then the tUSD-D policy ID from `deployments/preprod.json`, prints the policy ID and the enterprise address (`addr_test1w…`), publishes the reference script at the `always_fail` address in one transaction, waits until it is in a block, and only then writes the `title` section: `params`, `scriptHash`, `policyId`, `address`, `blueprintHash`, `referenceScript`. It refuses to run, before building anything, when the registry or tUSD-D is not recorded, when what is recorded no longer matches `plutus.json` (for example a blueprint built at another trace level), when the deployer cannot pay, and when a title is already recorded. If the wait ends without a block, nothing is written; the transaction hash is in the output, so look it up before running the step again.
+
+Then check and commit:
+
+```powershell
+corepack pnpm --filter @clearshade/cardano verify-deployment --network preprod
+corepack pnpm check:validator-freeze --network preprod
+corepack pnpm docs:gen
+```
+
+Commit `deployments/preprod.json` and the regenerated documents together.
+
+**Smoke run.** Mint one test title with the Issue builder (#25), on the chain:
+
+```powershell
+corepack pnpm cardano:smoke --network preprod
+```
+
+It refuses, before it builds anything, if the title is not deployed, if the `carrier` key is not a carrier of the registry on the chain, or if the fee sponsor is short of tADA; the message gives the `cardano:send` call that fixes a shortfall. The fee sponsor pays: it needs one ADA-only output of at least 5 tADA to put up as collateral and 6 tADA beside it. The script prints the explorer link of the transaction, waits for the block, reads the title back and checks its datum, and ends with a Markdown table and the title's enterprise address. On https://preprod.cardanoscan.io check that the token sits at that address with an inline datum. Post the table in #26 and #37.
+
+The same script walks whole life cycles with `--flow pledge|sale|bank-sale|enforce|surrender`, or all five with `--flow all` (#25, #38), each on a test title of its own. For all five the fee sponsor needs 39 tADA beside its collateral output, and the `deployer` wallet, which stands for the importer and pays for the Buy, needs a collateral output of at least 5 tADA and 7 tADA beside it. `sale` and `bank-sale` need the `bank-c-member` key to be a bank of the registry. `enforce` waits about four minutes for the pledge to become enforceable. No key is generated: the exporter and the lender are accounts 1 and 2 of the deployer's mnemonic. Progress is kept in `.data/smoke/preprod.json` (transaction hashes, title IDs and times only); if a run stops, `--resume` continues it and never sends a step twice. The titles carry made-up values and stay on Preprod.
+
+**Freeze, only after the go/no-go (#37) passes.** Tag the commit that holds `plutus.json` and `deployments/preprod.json`:
+
+```powershell
+git tag -a validators-v1 -m "Frozen validators: registry, deposit, title"
+git push origin validators-v1
+```
+
+Until a `validators-v*` tag exists, `check:validator-freeze` and the CI job `validator-freeze` only report a changed validator. From the tag on they fail: on every push to `main`, and on every pull request that does not carry the label `validators-change`.
+
+**Post in #26**, for the contracts reference and the README: for `always_fail`, `registry`, `deposit` and `title`, the script hash (the policy ID), the address, the reference-script UTxO and the parameters, all from `deployments/preprod.json` (the generated table in [CONTRACTS.md](CONTRACTS.md) §3 shows the title's hash and address after `docs:gen`); the commit the tag is on; and the explorer link of the smoke test.
+
+**A change after the freeze** needs the whole team's agreement. Its pull request carries the label `validators-change`, which skips the CI job; once it is merged `main` stays red until the validator is deployed again and tagged `validators-v2`. Replacing the recorded title takes the flag whose name says what it does, and every title minted under the old policy ID is stranded:
+
+```powershell
+corepack pnpm deploy:cardano --network preprod --only title --redeploy-and-strand-every-title
+```
+
+Never deploy the registry again: a new seed gives a new registry policy ID, which changes the parameters of tUSD-D and of the title.
+
+## 12. Three banks on one machine (#40)
 
 The demo runs Bank A, Bank B and Bank C from one image, each with its own env file (`apps/bank-node/.env.bank-<x>`), database, keys and Midnight private state. The details are in [apps/bank-node/README.md](../apps/bank-node/README.md), under "Three banks on one machine".
 

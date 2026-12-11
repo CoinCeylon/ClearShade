@@ -1,0 +1,45 @@
+[
+  {
+    "tx_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+    "tx_index": 0,
+    "address": "addr_test1wza2luyknsmtumslfqstu77s59aczrn4q6dre4g9pr909lgpaqd6g",
+    "value": "2000000",
+    "stake_address": null,
+    "payment_cred": "baaff0969c36be6e1f4820be7bd0a17b810e75069a3cd50508caf2fd",
+    "epoch_no": 250,
+    "block_height": 4000090,
+    "block_time": 1796899000,
+    "datum_hash": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
+    "inline_datum": {
+      "bytes": "d8799f01a1581c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c4444454d4f9f581cbabababababababababababababababababababababababababababaff9f581cadadadadadadadadadadadadadadadadadadadadadadadadadadadadff01ff",
+      "value": { "note": "the reader ignores this field and decodes the bytes itself" }
+    },
+    "reference_script": null,
+    "asset_list": [
+      {
+        "policy_id": "baaff0969c36be6e1f4820be7bd0a17b810e75069a3cd50508caf2fd",
+        "asset_name": "7265676973747279",
+        "fingerprint": "asset1handwrittenhandwrittenhandwrittenhand3",
+        "decimals": 0,
+        "quantity": "1"
+      }
+    ],
+    "is_spent": false
+  },
+  {
+    "tx_hash": "2222222222222222222222222222222222222222222222222222222222222222",
+    "tx_index": 3,
+    "address": "addr_test1wza2luyknsmtumslfqstu77s59aczrn4q6dre4g9pr909lgpaqd6g",
+    "value": "5000000",
+    "stake_address": null,
+    "payment_cred": "baaff0969c36be6e1f4820be7bd0a17b810e75069a3cd50508caf2fd",
+    "epoch_no": 250,
+    "block_height": 4000095,
+    "block_time": 1796899500,
+    "datum_hash": null,
+    "inline_datum": null,
+    "reference_script": null,
+    "asset_list": null,
+    "is_spent": false
+  }
+]

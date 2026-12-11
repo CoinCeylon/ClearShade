@@ -39,6 +39,7 @@ import { CustodyRefusal } from "./refusal.js";
 import { sign, type SignRequest, type Witness } from "./sign.js";
 import { strictTxDecoder } from "./tx-decoder.js";
 
+export { addressToHex } from "./address.js";
 export { CustodyRefusal, type RefusalCode } from "./refusal.js";
 export { REFUSALS, type PolicyRefusal } from "./policy.js";
 export { seedCustodyKeys, SEED_CUSTODY_KEYS } from "./seed.js";
@@ -95,6 +96,35 @@ export type Custody = {
 };
 
 const isWrapper = (value: CustodyOptions["masterKey"]): value is KeyWrapper => "wrap" in value;
+
+/**
+ * The organisation a custody key belongs to, by the key's hash, or undefined. Reads the key hash
+ * and the organisation and nothing else: the event feed uses it to find whom a holder's events are for.
+ */
+export async function organisationOfKeyHash(db: Db, keyHash: string): Promise<string | undefined> {
+  const [row] = await db
+    .select({ organisationId: custodyKeys.organisationId })
+    .from(custodyKeys)
+    .where(eq(custodyKeys.keyHash, keyHash));
+  return row?.organisationId;
+}
+
+/**
+ * The key hash of an organisation's key, or undefined. A key hash is public (it is what the chain
+ * knows the key by) and reading it needs no master key, so an endpoint that only has to know whether
+ * the caller's organisation holds a title can ask this without a `Custody`.
+ */
+export async function keyHashOf(
+  db: Db,
+  organisationId: string,
+  purpose: KeyPurpose,
+): Promise<string | undefined> {
+  const [row] = await db
+    .select({ keyHash: custodyKeys.keyHash })
+    .from(custodyKeys)
+    .where(and(eq(custodyKeys.organisationId, organisationId), eq(custodyKeys.purpose, purpose)));
+  return row?.keyHash;
+}
 
 export function createCustody(options: CustodyOptions): Custody {
   const { db, chain } = options;
@@ -157,13 +187,7 @@ export function createCustody(options: CustodyOptions): Custody {
       );
       return made;
     },
-    keyHash: async (organisationId, purpose) => {
-      const [row] = await db
-        .select({ keyHash: custodyKeys.keyHash })
-        .from(custodyKeys)
-        .where(and(eq(custodyKeys.organisationId, organisationId), eq(custodyKeys.purpose, purpose)));
-      return row?.keyHash;
-    },
+    keyHash: (organisationId, purpose) => keyHashOf(db, organisationId, purpose),
     createIntent: (request) =>
       audited(null, request.organisationId, () => createIntent(intentContext(), request)),
     createPledgeIntent: (request) =>

@@ -81,8 +81,18 @@ export type PledgeTransactionRequest = z.infer<typeof REQUEST_BODIES.pledgeTrans
 export const PlatformEvent = z.looseObject({ id: z.string().min(1), type: z.string().min(1) });
 export type PlatformEvent = z.infer<typeof PlatformEvent>;
 
+/**
+ * A page of the platform's event feed as `GET /v1/events` answers it (#33): each event has its
+ * own cursor, its type, and the type's members under `data`.
+ */
 const EventsPage = z.looseObject({
-  events: z.array(PlatformEvent),
+  data: z.array(
+    z.looseObject({
+      cursor: z.string().min(1),
+      type: z.string().min(1),
+      data: z.record(z.string(), z.unknown()).optional(),
+    }),
+  ),
   /** The cursor to pass next; null or absent when there is nothing newer. */
   nextCursor: z.string().min(1).nullable().optional(),
 });
@@ -293,7 +303,13 @@ export function createPlatformClient(options: PlatformClientOptions) {
           ...call_,
         }),
       );
-      return { events: page.events, nextCursor: page.nextCursor ?? null };
+      // Inside the node an event is flat: its cursor is its ID, and the type's members sit beside it.
+      const events: PlatformEvent[] = page.data.map((event) => ({
+        ...event.data,
+        id: event.cursor,
+        type: event.type,
+      }));
+      return { events, nextCursor: page.nextCursor ?? null };
     },
 
     /** Does a title exist for this carrier code and bill number? Its ID, or null. */

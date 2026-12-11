@@ -25,6 +25,8 @@ const DESIGN_8_3: [Permission, Role[]][] = [
   // Upload documents, run check, request finance: exporter
   ["document:upload", ["exporter"]],
   ["check:run", ["exporter"]],
+  // Read a check report: the exporter that ran it, a bank it asked for finance (issue #42)
+  ["check:read", ["exporter", "bank_node"]],
   ["financing:request", ["exporter"]],
   // Transfer, list, cancel listing, request surrender: exporter (holder), importer (holder)
   ["title:transfer", ["exporter", "importer"]],
@@ -47,20 +49,22 @@ const DESIGN_8_3: [Permission, Role[]][] = [
   ["api-key:manage", ["admin"]],
   // Verify a title: everyone, the public included
   ["title:verify", ["carrier", "exporter", "importer", "bank_node", "admin", "public"]],
+  // Not a row of §8.3. §8.2 names the callers of GET /v1/events: organisations and bank nodes (issue #33).
+  ["events:read", ["carrier", "exporter", "importer", "bank_node", "admin"]],
 ];
 
 describe("the permission matrix", () => {
   it("rbac_matrix_matches_design_8_3", () => {
     expect(Object.keys(PERMISSIONS).sort()).toEqual(DESIGN_8_3.map(([permission]) => permission).sort());
     expect(ROLES).toEqual(["carrier", "exporter", "importer", "bank_node", "admin", "public"]);
-    // Every permission against every role: 19 times 6 answers, each stated above.
+    // Every permission against every role: 21 times 6 answers, each stated above.
     let checked = 0;
     for (const [permission, allowed] of DESIGN_8_3)
       for (const role of ROLES) {
         expect(roleMay(role, permission), `${role} ${permission}`).toBe(allowed.includes(role));
         checked += 1;
       }
-    expect(checked).toBe(19 * 6);
+    expect(checked).toBe(21 * 6);
   });
 
   it("gives the public nothing but verifying a title", () => {
@@ -135,7 +139,7 @@ describe("the decision for a caller", () => {
   });
 
   it("offers a key only scopes its role can use, or that later endpoints define", () => {
-    const later = ["events:read", "tx:witness"];
+    const later = ["tx:witness"];
     for (const role of ["bank_node", "carrier"] as const)
       for (const scope of KEY_SCOPES[role])
         expect(
@@ -168,11 +172,16 @@ describe("routes", () => {
     expect(declared.sort()).toEqual([
       "GET /v1/api-keys api-key:manage-own",
       "GET /v1/auth/session public",
+      "GET /v1/checker-key public",
+      "GET /v1/checks/:id check:read",
+      "GET /v1/events events:read",
       "GET /v1/ping public",
       "POST /v1/api-keys api-key:manage-own",
       "POST /v1/api-keys/:id/revoke api-key:manage-own",
       "POST /v1/auth/sign-in public",
       "POST /v1/auth/sign-out public",
+      "POST /v1/titles/:id/checks check:run",
+      "POST /v1/titles/:id/documents document:upload",
     ]);
     await app.close();
   });

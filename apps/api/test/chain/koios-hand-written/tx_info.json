@@ -1,0 +1,58 @@
+[
+  {
+    "tx_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+    "block_hash": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
+    "block_height": 4000050,
+    "epoch_no": 250,
+    "epoch_slot": 73,
+    "absolute_slot": 107999073,
+    "tx_timestamp": 1796897000,
+    "tx_block_index": 2,
+    "tx_size": 900,
+    "total_output": "7000000",
+    "fee": "250000",
+    "invalid_before": null,
+    "invalid_after": "107999673",
+    "outputs": [
+      {
+        "payment_addr": {
+          "bech32": "addr_test1wza2luyknsmtumslfqstu77s59aczrn4q6dre4g9pr909lgpaqd6g",
+          "cred": "baaff0969c36be6e1f4820be7bd0a17b810e75069a3cd50508caf2fd"
+        },
+        "stake_addr": null,
+        "tx_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+        "tx_index": 0,
+        "value": "2000000",
+        "datum_hash": null,
+        "inline_datum": {
+          "bytes": "d8799f01581c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c5820b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b15820d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1581c0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0ed87980ff",
+          "value": { "note": "ignored by the reader" }
+        },
+        "reference_script": null,
+        "asset_list": [
+          {
+            "policy_id": "1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e",
+            "asset_name": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "fingerprint": "asset1handwrittenhandwrittenhandwrittenhandw",
+            "decimals": 0,
+            "quantity": "1"
+          }
+        ]
+      },
+      {
+        "payment_addr": {
+          "bech32": "addr_test1wza2luyknsmtumslfqstu77s59aczrn4q6dre4g9pr909lgpaqd6g",
+          "cred": "baaff0969c36be6e1f4820be7bd0a17b810e75069a3cd50508caf2fd"
+        },
+        "stake_addr": null,
+        "tx_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+        "tx_index": 1,
+        "value": "4750000",
+        "datum_hash": null,
+        "inline_datum": null,
+        "reference_script": null,
+        "asset_list": []
+      }
+    ]
+  }
+]

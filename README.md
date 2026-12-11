@@ -78,7 +78,7 @@ Both tables below are written by `pnpm docs:gen`: the contracts from the deploym
 | Contract | Network | Policy ID (also the script hash) | Address |
 | --- | --- | --- | --- |
 | Member registry | Cardano Preprod | `baaff0969c36be6e1f4820be7bd0a17b810e75069a3cd50508caf2fd` | [`addr_test1wza2luyknsmtumslfqstu77s59aczrn4q6dre4g9pr909lgpaqd6g`](https://preprod.cardanoscan.io/address/addr_test1wza2luyknsmtumslfqstu77s59aczrn4q6dre4g9pr909lgpaqd6g) |
-| Title | Cardano Preprod | Not deployed yet | — |
+| Title | Cardano Preprod | `2b15e40fe57ac1e9ac87de38f0f230e58bf91ae8c080a20eae07c47c` | [`addr_test1wq43teq0u4avr6dvsl0r3u8jxrjch7g6arqgpgsw4cruglq9lwskx`](https://preprod.cardanoscan.io/address/addr_test1wq43teq0u4avr6dvsl0r3u8jxrjch7g6arqgpgsw4cruglq9lwskx) |
 | Test deposit token (tUSD-D) | Cardano Preprod | `16820ae274e55ff75ec47c12e49d29c5310ba9a8b459ef59bc14141c` | None: it is a minting policy only |
 | Financing registry | Midnight Preview | — | Not deployed yet |
 

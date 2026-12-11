@@ -15,21 +15,41 @@ async function main(): Promise<void> {
   const config = loadConfig();
 
   // Loaded only now: a server that cannot start says so at once, without loading everything first.
-  const [{ buildApp }, { createDb }, { createPool }, { startMaintenance }, { createReadinessChecks }] =
-    await Promise.all([
-      import("./app.js"),
-      import("./db/client.js"),
-      import("./db/pool.js"),
-      import("./maintenance.js"),
-      import("./readiness.js"),
-    ]);
+  const [
+    { buildApp },
+    { createDb },
+    { createPool },
+    { startMaintenance },
+    { createReadinessChecks },
+    { directoryDocumentFiles, documentStoreFolder },
+    { pgBossCheckQueue },
+  ] = await Promise.all([
+    import("./app.js"),
+    import("./db/client.js"),
+    import("./db/pool.js"),
+    import("./maintenance.js"),
+    import("./readiness.js"),
+    import("./documents/files.js"),
+    import("./checks/queue.js"),
+  ]);
 
   const pool = createPool({
     connectionString: config.DATABASE_URL,
     onIdleError: (code) => app.log.warn({ code }, "idle database connection failed"),
   });
   const db = createDb(pool);
-  const app = await buildApp(config, { pool, db, readiness: createReadinessChecks(config, pool) });
+  const app = await buildApp(config, {
+    pool,
+    db,
+    readiness: createReadinessChecks(config, pool),
+    documentFiles: directoryDocumentFiles(documentStoreFolder(config.DOCUMENT_STORE_DIR)),
+    // The worker's queue (pg-boss, in the same database). It connects at the first check, and is
+    // closed with the app.
+    checkQueue: pgBossCheckQueue({
+      connectionString: config.DATABASE_URL,
+      onError: (reason) => app.log.warn({ reason }, "the check queue reported an error"),
+    }),
+  });
 
   let closing = false;
   const shutdown = (signal: string) => {

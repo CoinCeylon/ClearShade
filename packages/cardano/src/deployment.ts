@@ -45,13 +45,36 @@ export const DeploymentSchema = z.strictObject({
       referenceScript: OutRefSchema,
     })
     .nullable(),
-  /** Filled by #26, which fixes its shape. */
+  /**
+   * Written by the `title` step of the deploy script (#26) in the shape of `TitleDeploymentSchema`.
+   * The file as a whole still accepts any record here; whoever reads the section parses it with
+   * `parseTitleDeployment`.
+   */
   title: z.record(z.string(), z.unknown()).nullable(),
+});
+
+/**
+ * The `title` section of a deployment file (#26). `params` are the two parameters in the
+ * blueprint's order: the registry policy ID, then the tUSD-D policy ID.
+ */
+export const TitleDeploymentSchema = z.strictObject({
+  params: z.tuple([hash28, hash28]),
+  scriptHash: hash28,
+  policyId: hash28,
+  address: testAddress,
+  blueprintHash: hash28,
+  referenceScript: OutRefSchema,
 });
 
 export type Deployment = z.infer<typeof DeploymentSchema>;
 export type OutRef = z.infer<typeof OutRefSchema>;
+export type TitleDeployment = z.infer<typeof TitleDeploymentSchema>;
 
 export function parseDeployment(json: unknown): Deployment {
   return DeploymentSchema.parse(json);
+}
+
+/** Checks the `title` section of a deployment file. Throws on any other shape. */
+export function parseTitleDeployment(section: unknown): TitleDeployment {
+  return TitleDeploymentSchema.parse(section);
 }

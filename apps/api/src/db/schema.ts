@@ -14,9 +14,9 @@
  *   - ciphertext is `bytea`;
  *   - secrets are never stored: an API key and a session token as their SHA-256, a password as argon2id.
  *
- * DESIGN §8.6 also names `events` (#33), `surrender_requests` and `registry_state`. They are not
- * here yet: each comes with the issue that defines its columns, in a migration of its own. A migration that adds a table must repeat the grants of
- * 0001_audit_log_append_only.sql for the runtime role.
+ * DESIGN §8.6 also names `surrender_requests`. It is not here yet: it comes with the issue that
+ * defines its columns (#32), in a migration of its own. A migration that adds a table must state
+ * the grants of the runtime role, as 0001_audit_log_append_only.sql does.
  */
 import { sql, type SQL } from "drizzle-orm";
 import {
@@ -66,7 +66,18 @@ export const organisationKind = pgEnum("organisation_kind", [
 export const membershipRole = pgEnum("membership_role", ["carrier", "exporter", "importer", "admin"]);
 export const apiKeyRole = pgEnum("api_key_role", ["bank_node", "carrier"]);
 export const custodyKeyPurpose = pgEnum("custody_key_purpose", ["carrier_member", "holder"]);
-export const titleStatus = pgEnum("title_status", ["issuing", "active", "pledged", "listed", "surrendered"]);
+/**
+ * `invalid_datum` (#33): the title's token is on chain in an output the indexer cannot read (a datum
+ * that does not decode, or the token outside the title script). Nothing about it is guessed.
+ */
+export const titleStatus = pgEnum("title_status", [
+  "issuing",
+  "active",
+  "pledged",
+  "listed",
+  "surrendered",
+  "invalid_datum",
+]);
 export const titleEventKind = pgEnum("title_event_kind", [
   "issued",
   "transferred",
@@ -286,6 +297,10 @@ export const titles = pgTable(
     /** The block of the latest transaction. If that block is rolled back, the title is read again. */
     blockHash: text("block_hash"),
     slot: bigint("slot", { mode: "bigint" }),
+    /** The height of that block: how far the latest transaction is from the tip (#33). */
+    blockHeight: bigint("block_height", { mode: "bigint" }),
+    /** The title's datum as the indexer last decoded it from the chain. Public: anyone can read it there. */
+    datum: jsonb("datum"),
     blNumber: text("bl_number").notNull(),
     carrierCode: text("carrier_code").notNull(),
     blNumberNormalised: text("bl_number_normalised").notNull(),
@@ -331,6 +346,9 @@ export const titleEvents = pgTable(
     txHash: text("tx_hash").notNull(),
     blockHash: text("block_hash"),
     slot: bigint("slot", { mode: "bigint" }),
+    /** The block's height and the transaction's place in the block: the chain's own order (#33). */
+    blockHeight: bigint("block_height", { mode: "bigint" }),
+    txIndex: integer("tx_index"),
     blockTime: timestamptz("block_time"),
     /** Public fields only: what anyone can read on Cardano. */
     data: jsonb("data")
@@ -375,6 +393,26 @@ export const documents = pgTable(
   ],
 );
 
+/** Where a check is (#41, #42). `completed` means it has a signed report; nothing else does. */
+export const AI_CHECK_STATUSES = [
+  "queued",
+  "extracting",
+  "extracted",
+  "needs_review",
+  "failed",
+  "completed",
+] as const;
+
+/**
+ * One AI document check (DESIGN §10). Two parties write here, and the grants of
+ * 0005_ai_check_storage.sql keep them apart:
+ *   - the API (`clearshade_app`) makes a check: title, who asked, `queued`. It cannot write an
+ *     extraction or any part of a report;
+ *   - the check worker (`clearshade_worker`) reads the documents, stores the extraction and the
+ *     signed report.
+ * A row that is `completed` holds a signed report and is never changed again: a trigger refuses the
+ * UPDATE for every role. A re-run is a new row.
+ */
 export const aiChecks = pgTable(
   "ai_checks",
   {
@@ -385,8 +423,17 @@ export const aiChecks = pgTable(
     requestedBy: uuid("requested_by")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
-    /** Where the check is. Its vocabulary belongs to the check worker (#41, #42); a new check is `queued`. */
+    /** The exporter organisation the check was started for: the title's holder at that moment. */
+    organisationId: uuid("organisation_id")
+      .notNull()
+      .references(() => organisations.id, { onDelete: "restrict" }),
+    /** One of `AI_CHECK_STATUSES`. A new check is `queued`. */
     status: text("status").notNull().default("queued"),
+    /**
+     * What was read from the documents, after grounding (`CheckExtraction` of @clearshade/shared).
+     * It quotes the documents. Not covered by the signature.
+     */
+    extraction: jsonb("extraction"),
     outcome: aiCheckOutcome("outcome"),
     /** The report, to query. */
     reportJson: jsonb("report_json"),
@@ -395,14 +442,17 @@ export const aiChecks = pgTable(
      * `jsonb` does not keep key order or number spelling, so the signed text is kept beside it.
      */
     reportCanonical: text("report_canonical"),
-    /** SHA-256 of `report_canonical`: what the signature covers. */
+    /** blake2b-256 of `report_canonical`: what the signature covers, and the pledge's `report_hash`. */
     reportHash: text("report_hash"),
     /** Ed25519, 64 bytes as hex. */
     signature: text("signature"),
     signerPublicKey: text("signer_public_key"),
     rulesetVersion: text("ruleset_version"),
     modelId: text("model_id"),
+    /** Not written by the check worker: an error's message can quote a document. See `error_type`. */
     error: text("error"),
+    /** Why a check failed: a short code such as `document-hash-mismatch`. Never a message. */
+    errorType: text("error_type"),
     completedAt: timestamptz("completed_at"),
     createdAt: createdAt(),
   },
@@ -412,6 +462,108 @@ export const aiChecks = pgTable(
     check("ai_checks_report_hash_format", isHex(table.reportHash, HASH_BYTES)),
     check("ai_checks_signature_format", isHex(table.signature, 64)),
     check("ai_checks_signer_public_key_format", isHex(table.signerPublicKey, 32)),
+    check(
+      "ai_checks_status_known",
+      sql`${table.status} IN (${sql.raw(AI_CHECK_STATUSES.map((status) => `'${status}'`).join(", "))})`,
+    ),
+    check("ai_checks_error_type_format", sql`${table.errorType} ~ '^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$'`),
+    // A check is completed exactly when it has a report, and a report is whole or absent.
+    check(
+      "ai_checks_completed_has_report",
+      sql`(${table.status} = 'completed') = (${table.reportCanonical} IS NOT NULL)`,
+    ),
+    check(
+      "ai_checks_report_is_whole",
+      sql`(
+        ${table.reportCanonical} IS NULL AND ${table.reportJson} IS NULL AND ${table.reportHash} IS NULL
+        AND ${table.signature} IS NULL AND ${table.signerPublicKey} IS NULL AND ${table.outcome} IS NULL
+        AND ${table.rulesetVersion} IS NULL AND ${table.modelId} IS NULL AND ${table.completedAt} IS NULL
+      ) OR (
+        ${table.reportCanonical} IS NOT NULL AND ${table.reportJson} IS NOT NULL AND ${table.reportHash} IS NOT NULL
+        AND ${table.signature} IS NOT NULL AND ${table.signerPublicKey} IS NOT NULL AND ${table.outcome} IS NOT NULL
+        AND ${table.rulesetVersion} IS NOT NULL AND ${table.modelId} IS NOT NULL AND ${table.completedAt} IS NOT NULL
+        AND ${table.extraction} IS NOT NULL
+      )`,
+    ),
+  ],
+);
+
+/**
+ * The documents a check was started on: the latest of each type at that moment, with the hash the
+ * file had then. Written once by the API when the check is made; nobody may change or remove a row.
+ */
+export const aiCheckDocuments = pgTable(
+  "ai_check_documents",
+  {
+    checkId: uuid("check_id")
+      .notNull()
+      .references(() => aiChecks.id, { onDelete: "cascade" }),
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => documents.id, { onDelete: "restrict" }),
+    type: documentType("type").notNull(),
+    sha256: text("sha256").notNull(),
+  },
+  (table) => [
+    // One document of each type in a check.
+    primaryKey({ name: "ai_check_documents_pkey", columns: [table.checkId, table.type] }),
+    index("ai_check_documents_document_id_idx").on(table.documentId),
+    check("ai_check_documents_sha256_format", isHex(table.sha256, HASH_BYTES)),
+  ],
+);
+
+/**
+ * The model's answers, kept so that a check run again sends only a changed file to the model (#41).
+ * Keyed by the file's hash, the document type, the prompt version and the model that was asked.
+ *
+ * An answer quotes its document, so it is kept as the documents are: `sealed` is the answer under
+ * the document key (IV, tag, ciphertext), bound to its key columns. The API's role has no right on
+ * this table at all.
+ */
+export const aiExtractionCache = pgTable(
+  "ai_extraction_cache",
+  {
+    sha256: text("sha256").notNull(),
+    docType: documentType("doc_type").notNull(),
+    promptVersion: text("prompt_version").notNull(),
+    model: text("model").notNull(),
+    sealed: bytea("sealed").notNull(),
+    keyVersion: integer("key_version").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({
+      name: "ai_extraction_cache_pkey",
+      columns: [table.sha256, table.docType, table.promptVersion, table.model],
+    }),
+    check("ai_extraction_cache_sha256_format", isHex(table.sha256, HASH_BYTES)),
+    check("ai_extraction_cache_key_version_positive", sql`${table.keyVersion} >= 1`),
+  ],
+);
+
+/**
+ * Painted pages (#60): for a file's hash, a page and the version of the analysis, which runs of text
+ * a reader can see. Whoever can write a row here can make hidden text count as visible, so:
+ *   - only the check worker's role may write, and the API's role has no right on the table at all;
+ *   - `sealed` is the page under the document key, bound to its key columns: a row written by
+ *     someone without that key does not open, and the page is painted again.
+ */
+export const aiPageCache = pgTable(
+  "ai_page_cache",
+  {
+    sha256: text("sha256").notNull(),
+    /** 1-based. */
+    page: integer("page").notNull(),
+    version: text("version").notNull(),
+    sealed: bytea("sealed").notNull(),
+    keyVersion: integer("key_version").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({ name: "ai_page_cache_pkey", columns: [table.sha256, table.page, table.version] }),
+    check("ai_page_cache_sha256_format", isHex(table.sha256, HASH_BYTES)),
+    check("ai_page_cache_page_positive", sql`${table.page} >= 1`),
+    check("ai_page_cache_key_version_positive", sql`${table.keyVersion} >= 1`),
   ],
 );
 
@@ -667,6 +819,93 @@ export const custodyIntents = pgTable(
         AND ${table.approvedByUserId} IS NULL
         AND ${table.financingRequestId} IS NOT NULL AND ${table.requestingBankOrgId} IS NOT NULL
       )`,
+    ),
+  ],
+);
+
+/**
+ * The event feed behind `GET /v1/events` (issue #33): one row per organisation an event is for.
+ *
+ * Rows are written only through `appendEvent` (src/events/append.ts), which takes a lock so that
+ * IDs are committed in order: a reader that has seen row N never finds a smaller ID appear later.
+ * The feed is append-only: the runtime role may INSERT and SELECT, nothing else (migration 0004).
+ *
+ * `data` carries IDs and public fields only. It never carries a salt, a bill number, an amount or
+ * the name of a lending bank; `appendEvent` refuses a row that does. The one event that carries a
+ * bill number and its salt, `financing_request.received`, can only be addressed to the bank the
+ * exporter chose.
+ */
+export const events = pgTable(
+  "events",
+  {
+    id: bigserial("id", { mode: "bigint" }).primaryKey(),
+    /** The one organisation that may read this row. */
+    audienceOrgId: uuid("audience_org_id")
+      .notNull()
+      .references(() => organisations.id, { onDelete: "restrict" }),
+    /** `title.pledged`, `transaction.confirmed`, `check.completed` and so on. */
+    type: text("type").notNull(),
+    titleId: text("title_id").references(() => titles.titleId, { onDelete: "restrict" }),
+    /** What the event is about besides the title: a transaction hash, a transaction ID, a request ID. */
+    subjectId: text("subject_id"),
+    data: jsonb("data")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    // The feed query: one organisation's rows after a cursor, in order.
+    index("events_audience_org_id_id_idx").on(table.audienceOrgId, table.id),
+    // "Was this already announced?": the indexer asks before it announces a transaction again.
+    index("events_title_id_subject_id_idx").on(table.titleId, table.subjectId),
+    check("events_type_format", sql`${table.type} ~ '^[a-z][a-z_]*(\\.[a-z][a-z_]*)+$'`),
+    check("events_subject_id_length", sql`char_length(${table.subjectId}) BETWEEN 1 AND 128`),
+    check("events_data_is_object", sql`jsonb_typeof(${table.data}) = 'object'`),
+  ],
+);
+
+/**
+ * The registry as the indexer last read it from Cardano (issue #33): one row per network.
+ *
+ * The registry UTxO is found by its auth NFT, never by its address alone. `datum` is the decoded
+ * `RegistryDatum` (version, carriers with their codes, bank key hashes, admin key hashes,
+ * threshold): all of it is public on chain. The block is kept so that a rollback is noticed.
+ */
+export const registryState = pgTable(
+  "registry_state",
+  {
+    network: text("network").primaryKey(),
+    /** The registry policy: the auth NFT is `<policy_id>.registry`. */
+    policyId: text("policy_id").notNull(),
+    /** The UTxO that holds the auth NFT now. */
+    utxoTxHash: text("utxo_tx_hash").notNull(),
+    utxoIndex: integer("utxo_index").notNull(),
+    /** The decoded datum of that UTxO, or of the last one that decoded (see `undecodable_utxo`). */
+    datum: jsonb("datum").notNull(),
+    /** The datum's own `version`, which every update raises by one. */
+    datumVersion: integer("datum_version").notNull(),
+    /** The block of the transaction that made the UTxO. If that block is rolled back, the registry is read again. */
+    blockHash: text("block_hash").notNull(),
+    blockHeight: bigint("block_height", { mode: "bigint" }).notNull(),
+    slot: bigint("slot", { mode: "bigint" }).notNull(),
+    /**
+     * Set when the UTxO that holds the NFT now has a datum that does not decode: `<tx hash>#<index>`.
+     * The row then still describes the last UTxO that did decode. Nothing is guessed.
+     */
+    undecodableUtxo: text("undecodable_utxo"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    check("registry_state_network", sql`${table.network} IN ('preprod', 'devnet')`),
+    check("registry_state_policy_id_format", isHex(table.policyId, KEY_HASH_BYTES)),
+    check("registry_state_utxo_tx_hash_format", isHex(table.utxoTxHash, HASH_BYTES)),
+    check("registry_state_utxo_index_not_negative", sql`${table.utxoIndex} >= 0`),
+    check("registry_state_block_hash_format", isHex(table.blockHash, HASH_BYTES)),
+    check("registry_state_datum_is_object", sql`jsonb_typeof(${table.datum}) = 'object'`),
+    check(
+      "registry_state_undecodable_utxo_format",
+      sql`${table.undecodableUtxo} ~ '^[0-9a-f]{64}#[0-9]{1,5}$'`,
     ),
   ],
 );

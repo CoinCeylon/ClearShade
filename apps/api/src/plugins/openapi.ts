@@ -24,6 +24,11 @@ export const API_TAGS = [
   { name: "Meta", description: "About the API itself." },
   { name: "Auth", description: "Sign-in, sign-out and the current session." },
   { name: "API keys", description: "Keys for an organisation's own systems." },
+  {
+    name: "Checks",
+    description: "Trade documents and the AI document check: upload, start, read the signed report.",
+  },
+  { name: "Events", description: "The event feed an organisation's systems poll." },
 ];
 
 /** The two ways to prove who is calling. A route names the ones it accepts in `security`. */

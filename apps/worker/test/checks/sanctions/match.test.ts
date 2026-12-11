@@ -1,18 +1,19 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import type { SanctionsEntry, SanctionsSnapshot } from "@clearshade/shared";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { SanctionsEntry, type SanctionsSnapshot } from "@clearshade/shared";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   buildSanctionsList,
   DEFAULT_MATCH_THRESHOLD,
+  type SanctionsList,
   bestScore,
   isPotentialMatch,
   nameScore,
   tokenSetSimilarity,
 } from "../../../src/checks/sanctions/match.js";
-import { normaliseName } from "../../../src/checks/sanctions/normalise.js";
+import { MAX_NAME_LENGTH, normaliseName } from "../../../src/checks/sanctions/normalise.js";
 import { SANCTIONS } from "../fixtures.js";
 
 /* Every listed name here is made up. The list is the fictional snapshot kept with the worker. */
@@ -315,6 +316,44 @@ describe("hostile names", () => {
     expect(list.screen(normaliseName("B".repeat(299)))).toEqual([]);
   });
 
+  it("a listed name longer than any name read from a document is still compared with one", () => {
+    // A name from a document is screened up to MAX_NAME_LENGTH characters; the snapshot allows a listed
+    // name of 500. Here one letter stands more than 255 times in the listed name, so a count of
+    // characters kept in 8 bits would start again from 0 and the name would be passed over unscored.
+    const longest = "A".repeat(MAX_NAME_LENGTH);
+    expect(normaliseName(longest).spaced).toHaveLength(MAX_NAME_LENGTH);
+    for (const length of [256, 257, 300]) {
+      const list = buildSanctionsList(snapshot([entity("T-1", "A".repeat(length))]));
+      const found = list.screen(normaliseName(longest));
+      expect(
+        found.map((match) => match.id),
+        String(length),
+      ).toEqual(["T-1"]);
+      // Jaro for one string inside a longer one of the same letter, then the boost for four shared letters.
+      const jaroOf = (2 + MAX_NAME_LENGTH / length) / 3;
+      expect(found[0]?.score).toBeCloseTo(jaroOf + 0.4 * (1 - jaroOf), 12);
+    }
+    // 334 letters is where the lengths alone put the score under the threshold.
+    const tooLong = buildSanctionsList(snapshot([entity("T-1", "A".repeat(334))]));
+    expect(tooLong.screen(normaliseName(longest))).toEqual([]);
+  });
+
+  it("counts the letters of the longest name a snapshot may hold, however it is written", () => {
+    expect(SanctionsEntry.safeParse(entity("T-1", "A".repeat(500))).success).toBe(true);
+    expect(SanctionsEntry.safeParse(entity("T-1", "A".repeat(501))).success).toBe(false);
+    // At the lowest threshold a name of 200 letters is alike enough to one of 500 of the same letter.
+    const list = buildSanctionsList(snapshot([entity("T-1", "A".repeat(500))]), { threshold: 0.5 });
+    const [match, ...others] = list.screen(normaliseName("A".repeat(MAX_NAME_LENGTH)));
+    expect(match?.score).toBeCloseTo(0.8 + 0.4 * (1 - 0.8), 12);
+    expect(others).toEqual([]);
+    // The character that grows most when it is normalised: 500 of it are far fewer than 65,536 letters.
+    const grown = normaliseName("\uFDFA".repeat(500));
+    expect(grown.joined.length).toBeGreaterThan(5000);
+    expect(grown.joined.length).toBeLessThan(65_536);
+    const wide = buildSanctionsList(snapshot([entity("T-2", "\uFDFA".repeat(500))]), { threshold: 0.5 });
+    expect(wide.screen(grown).map((match) => [match.id, match.score])).toEqual([["T-2", 1]]);
+  });
+
   it("an entry whose names have no letters or digits is never matched", () => {
     const list = buildSanctionsList(snapshot([entity("T-1", "—", "...")]));
     expect(list.screen(normaliseName("—"))).toEqual([]);
@@ -349,7 +388,7 @@ describe("screening is local and fast", () => {
     }
   });
 
-  it("screens 10 names against a list of 40,000 made-up names in seconds at most", () => {
+  describe("against a list as large as a real one", () => {
     // Syllables, not names: the list only has to be as large as a real one.
     const syllables = [
       "ZA",
@@ -371,31 +410,41 @@ describe("screening is local and fast", () => {
     ];
     const word = (n: number) =>
       `${syllables[n % 16]}${syllables[(n >> 4) % 16]}${syllables[(n >> 8) % 16]}${syllables[(n >> 12) % 16]}`;
-    const entries = Array.from({ length: 20_000 }, (_, i) =>
-      entity(`GEN-${i}`, `${word(i)} ${word(i * 7 + 3)} TRADING`, `${word(i * 13 + 5)} ${word(i)}`),
-    );
-    const list = buildSanctionsList(snapshot(entries));
-    expect(list.entries).toBe(20_000);
-    const names = [
-      "Demo Tea Exporters (Pvt) Ltd",
-      "Demo Importer GmbH",
-      "Bank C",
-      "Demo Ocean Line",
-      "Demo Voyager",
-      "Harbour Trading Hamburg",
-      "General Trading Company",
-      `${word(4242)} ${word(4242 * 7 + 3)} Trading`,
-      `${word(77)} Shipping`,
-      "Zaquovexmir Tolbrukep Trading",
-    ].map((name) => normaliseName(name));
-    const started = performance.now();
-    const found = names.map((name) => list.screen(name));
-    const elapsed = performance.now() - started;
-    expect(found[7]?.map((match) => match.id)).toContain("GEN-4242");
-    expect(found[0]).toEqual([]);
-    // Three of the names share the word TRADING with all 20,000 entries, so 60,000 names are scored.
-    // 0.1 to 0.3 seconds on a laptop and 2.3 seconds on the CI runner: the limit only catches a matcher
-    // that has become many times slower.
-    expect(elapsed).toBeLessThan(10_000);
-  }, 60_000);
+    let list: SanctionsList;
+
+    // Indexing 40,000 names happens once, when the worker starts. It is the set-up here, not what is measured.
+    beforeAll(() => {
+      const entries = Array.from({ length: 20_000 }, (_, i) =>
+        entity(`GEN-${i}`, `${word(i)} ${word(i * 7 + 3)} TRADING`, `${word(i * 13 + 5)} ${word(i)}`),
+      );
+      list = buildSanctionsList(snapshot(entries));
+      // The CI runner is several times slower than a laptop, so the set-up gets room of its own.
+    }, 60_000);
+
+    it("screens 10 names against 40,000 made-up names in seconds of processor time at most", () => {
+      expect(list.entries).toBe(20_000);
+      const names = [
+        "Demo Tea Exporters (Pvt) Ltd",
+        "Demo Importer GmbH",
+        "Bank C",
+        "Demo Ocean Line",
+        "Demo Voyager",
+        "Harbour Trading Hamburg",
+        "General Trading Company",
+        `${word(4242)} ${word(4242 * 7 + 3)} Trading`,
+        `${word(77)} Shipping`,
+        "Zaquovexmir Tolbrukep Trading",
+      ].map((name) => normaliseName(name));
+      // Processor time of this test's own process, not the clock: a busy machine does not change it.
+      const before = process.cpuUsage();
+      const found = names.map((name) => list.screen(name));
+      const used = process.cpuUsage(before);
+      expect(found[7]?.map((match) => match.id)).toContain("GEN-4242");
+      expect(found[0]).toEqual([]);
+      // Three of the names share the word TRADING with all 20,000 entries, so 60,000 names are scored.
+      // 0.1 to 0.3 seconds on a laptop and 2.3 seconds on the CI runner, whose processor is slower: the
+      // limit only catches a matcher that has become many times slower.
+      expect((used.user + used.system) / 1000).toBeLessThan(10_000);
+    }, 60_000);
+  });
 });

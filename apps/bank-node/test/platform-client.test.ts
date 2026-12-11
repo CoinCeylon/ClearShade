@@ -219,7 +219,7 @@ describe("platform_client_sends_idempotency_key_and_retries", () => {
   });
 
   it("puts an idempotency key on every POST and on no GET", async () => {
-    fallback = { status: 200, body: { ...PENDING, events: [], titleId: null } };
+    fallback = { status: 200, body: { ...PENDING, data: [], titleId: null } };
     const platform = client();
     await platform.requestPledgeTransaction("title-1", PLEDGE, "saga-1:pledge");
     await platform.postWitness("tx-1", "a100", "saga-1:witness");
@@ -277,21 +277,51 @@ describe("the header construction", () => {
 });
 
 describe("the endpoints of DESIGN §8.2", () => {
-  it("reads the event feed from a cursor", async () => {
+  it("reads the event feed from a cursor, in the shape GET /v1/events answers (#33)", async () => {
     queue = [
       {
         status: 200,
-        body: { events: [{ id: "e1", type: "financing_request.received", extra: 1 }], nextCursor: "c2" },
+        body: {
+          data: [
+            {
+              cursor: "c2",
+              type: "financing_request.received",
+              occurredAt: "2026-12-11T10:00:00.000Z",
+              titleId: null,
+              data: { extra: 1 },
+            },
+          ],
+          nextCursor: "c2",
+        },
       },
-      { status: 200, body: { events: [] } },
+      { status: 200, body: { data: [] } },
     ];
     const platform = client();
+    // Inside the node the event is flat: the cursor is its ID and the members of `data` sit beside it.
     await expect(platform.getEvents(null)).resolves.toEqual({
-      events: [{ id: "e1", type: "financing_request.received", extra: 1 }],
+      events: [{ id: "c2", type: "financing_request.received", extra: 1 }],
       nextCursor: "c2",
     });
     await expect(platform.getEvents("c2")).resolves.toEqual({ events: [], nextCursor: null });
     expect(seen.map((request) => request.url)).toEqual(["/v1/events", "/v1/events?after=c2"]);
+  });
+
+  it("does not let an event's data replace its cursor or its type", async () => {
+    queue = [
+      {
+        status: 200,
+        body: { data: [{ cursor: "c7", type: "title.issued", data: { id: "forged", type: "forged" } }] },
+      },
+    ];
+    await expect(client().getEvents(null)).resolves.toEqual({
+      events: [{ id: "c7", type: "title.issued" }],
+      nextCursor: null,
+    });
+  });
+
+  it("refuses a page in another shape", async () => {
+    queue = [{ status: 200, body: { events: [] } }];
+    await expect(client().getEvents(null)).rejects.toThrow();
   });
 
   it("looks a bill of lading up by carrier code and number", async () => {
@@ -438,7 +468,7 @@ describe("what a bank node never sends to the platform", () => {
   });
 
   it("sent none of those fields in any request of this file", async () => {
-    fallback = { status: 200, body: { ...PENDING, events: [], titleId: null } };
+    fallback = { status: 200, body: { ...PENDING, data: [], titleId: null } };
     const platform = client();
     await platform.requestPledgeTransaction("title-1", PLEDGE, "saga-1:pledge");
     await platform.postWitness("tx-1", "a100", "saga-1:witness");

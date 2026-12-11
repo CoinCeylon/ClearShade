@@ -15,6 +15,7 @@
  * repaid, a claim is released through the guard).
  */
 import { slotToPosixMs } from "@clearshade/cardano/codecs";
+import { claimOwnedBy } from "@clearshade/midnight/registry";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { refKey, type ChainUtxo, type TitleUtxo } from "../chain/reader.js";
@@ -25,6 +26,7 @@ import type { PolicyVerdict, SpendFacts, TitleFacts } from "../policy/signing-po
 import { checkCancelListingTx, checkEnforceTx } from "../policy/title-actions.js";
 import { COMPENSATION_MARGIN_SLOTS } from "../saga/compensation.js";
 import type { PendingTransaction } from "../platform/client.js";
+import type { RenewClaim } from "../reconcile/snapshot.js";
 import { CONFIRMATIONS_NEEDED, type CardanoSettings, type SagaData } from "../saga/types.js";
 import type { ConsoleDeps } from "./context.js";
 import { iso } from "./context.js";
@@ -226,6 +228,48 @@ export async function releaseLoanClaim(
     detail: { loanId, reason, midnightTx: tx.txId },
   });
   return { txId: tx.txId, txHash: tx.txHash };
+}
+
+/**
+ * Moves a claim's expiry in the registry to `newExpiresAt` and records it. The caller has
+ * decided that the claim is still needed and what the new expiry is; the contract checks that
+ * it is later than the present one and within the lifetime cap.
+ *
+ * The outcome of a transaction that was sent can go unseen, and a second try of a renewal that
+ * landed is refused as "not later". So when the call fails, the registry is read: if it shows
+ * this bank's claim with exactly the expiry asked for, the renewal happened and is recorded.
+ */
+export async function renewLoanClaim(
+  deps: ConsoleDeps,
+  renew: RenewClaim | undefined,
+  claim: typeof claims.$inferSelect,
+  newExpiresAt: bigint,
+  by: string,
+): Promise<{ txId: string; txHash: string }> {
+  if (renew === undefined) throw new ActionConflict("renewal_not_available");
+  const { db, audit, scrubber, clock, midnight } = deps.saga;
+  scrubber.addBytes(claim.claimSecret);
+  scrubber.addBytes(claim.key);
+  let tx: { txId: string; txHash: string };
+  try {
+    tx = await renew({ key: claim.key, claimSecret: claim.claimSecret, newExpiresAt });
+  } catch (error) {
+    const onChain = await midnight.reader.readClaim(claim.key).catch(() => null);
+    if (onChain?.expiresAt !== newExpiresAt || !claimOwnedBy(onChain, claim.claimSecret)) throw error;
+    tx = { txId: "", txHash: "" };
+  }
+  await db
+    .update(claims)
+    .set({ expiresAt: newExpiresAt, lastRenewedAt: new Date(clock()) })
+    .where(eq(claims.id, claim.id));
+  await audit({
+    actor: by,
+    action: "claim.renewed",
+    subject: claim.id,
+    // Public facts: the loan's ID and the transaction. The new expiry is on the registry.
+    detail: { loanId: claim.loanId, ...(tx.txId === "" ? { seenOnChain: true } : { midnightTx: tx.txId }) },
+  });
+  return tx;
 }
 
 /** Starts the Enforce of a loan whose title is Pledged to its key. */

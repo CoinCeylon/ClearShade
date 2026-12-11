@@ -33,6 +33,7 @@ run(async () => {
   if (values.peers !== "local" && values.peers !== "compose")
     throw new Error("--peers must be local or compose");
   const peers: PeerStyle = values.peers;
+  const network = values.network === "undeployed" ? "undeployed" : "preview";
 
   // The compiled contract's own pure circuits: the tag and the leaf exactly as the registry computes them.
   const { pureCircuits } = await import("@clearshade/financing-registry");
@@ -45,6 +46,7 @@ run(async () => {
       return { auditTag, leaf: pureCircuits.memberLeaf(auditTag) };
     },
     peers,
+    network,
     // Public: Bank C's member key hash, as pnpm keys:generate recorded it.
     bankCKeyHash: hasKey("preprod", "bank-c-member")
       ? readKey("preprod", "bank-c-member").keyHash

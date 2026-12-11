@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ClaimExists,
+  ClaimExpired,
   ClaimNotFound,
   createClaimsReader,
   ExpiryBeyondCap,
@@ -413,6 +414,258 @@ describe("an outcome that is not known", () => {
   });
 });
 
+describe("renewClaim", () => {
+  const read = (registry: Awaited<ReturnType<typeof deployed>>["registry"], address: string) =>
+    createClaimsReader(registry.source, address).readClaim(KEY);
+
+  it("moves the expiry the reader shows, and nothing else of the claim", async () => {
+    const { registry, bankA, bankB } = await deployed();
+    const now = registry.clock.seconds;
+    await register(bankA, now);
+    const before = await read(registry, bankA.address);
+
+    const tx = await bankA.renewClaim({
+      key: KEY,
+      newExpiresAt: now + 5n * WEEK,
+      claimSecret: CLAIM_SECRET_A,
+    });
+    expect(tx).toMatchObject({ txId: "sim-tx-0005", blockHeight: 105n, explorerUrl: "" });
+    expect(await read(registry, bankA.address)).toEqual({ ...before, expiresAt: now + 5n * WEEK });
+    // The key stays taken for the other bank until the new expiry.
+    registry.clock.seconds = now + 5n * WEEK - 60n;
+    expect(await rejection(register(bankB, registry.clock.seconds, CLAIM_SECRET_B))).toBeInstanceOf(
+      ClaimExists,
+    );
+  });
+
+  it("needs the claim secret only: a client with no member secret can renew, and so can a removed bank", async () => {
+    const { registry, admin, bankA, join } = await deployed();
+    const now = registry.clock.seconds;
+    await register(bankA, now);
+    const holder = await join({});
+    await holder.renewClaim({ key: KEY, newExpiresAt: now + 2n * WEEK, claimSecret: CLAIM_SECRET_A });
+
+    await admin.removeMember({ index: 0n, leaf: memberLeafOf(BANK_A) });
+    await bankA.renewClaim({ key: KEY, newExpiresAt: now + 3n * WEEK, claimSecret: CLAIM_SECRET_A });
+    expect((await read(registry, bankA.address))?.expiresAt).toBe(now + 3n * WEEK);
+  });
+
+  it("raises the error of each refusal, and none of them moves the claim", async () => {
+    const { registry, bankA, bankB } = await deployed();
+    const now = registry.clock.seconds;
+    const renew = (newExpiresAt: bigint, client = bankA, claimSecret = CLAIM_SECRET_A) =>
+      rejection(client.renewClaim({ key: KEY, newExpiresAt, claimSecret }));
+
+    expect(await renew(now + WEEK)).toBeInstanceOf(ClaimNotFound);
+    await register(bankA, now);
+    const before = await read(registry, bankA.address);
+
+    expect(await renew(now + 2n * WEEK, bankB, CLAIM_SECRET_B)).toBeInstanceOf(NotClaimOwner);
+    const notLater = await renew(now + WEEK);
+    expect(notLater).toBeInstanceOf(RegistryRefusal);
+    expect(notLater).toMatchObject({
+      code: "expiry_not_later",
+      message: "renewClaim: the new expiry is not later than the current one",
+    });
+    expect(await renew(now + MAX_CLAIM_LIFE + 1n)).toBeInstanceOf(ExpiryBeyondCap);
+    expect(await read(registry, bankA.address)).toEqual(before);
+
+    // To the cap exactly is accepted.
+    await bankA.renewClaim({ key: KEY, newExpiresAt: now + MAX_CLAIM_LIFE, claimSecret: CLAIM_SECRET_A });
+    expect((await read(registry, bankA.address))?.expiresAt).toBe(now + MAX_CLAIM_LIFE);
+  });
+
+  it("raises ClaimExpired once the expiry has passed, and reaches the contract once", async () => {
+    const { registry, bankA } = await deployed();
+    const now = registry.clock.seconds;
+    await register(bankA, now);
+    registry.clock.seconds = now + WEEK;
+    const before = registry.calls.length;
+
+    const error = await rejection(
+      bankA.renewClaim({ key: KEY, newExpiresAt: now + 3n * WEEK, claimSecret: CLAIM_SECRET_A }),
+    );
+    expect(error).toBeInstanceOf(ClaimExpired);
+    expect(error).toMatchObject({ code: "claim_expired" });
+    // A refusal by the contract is never retried.
+    expect(registry.calls).toHaveLength(before + 1);
+    expect((await read(registry, bankA.address))?.expiresAt).toBe(now + WEEK);
+  });
+
+  it("gives the call the claim secret of its key and the caller's own secret, and nothing else", async () => {
+    const { registry, bankA } = await deployed();
+    const now = registry.clock.seconds;
+    await register(bankA, now);
+    await register(bankA, registry.clock.seconds, CLAIM_SECRET_B, OTHER_KEY);
+    await bankA.renewClaim({ key: KEY, newExpiresAt: now + 2n * WEEK, claimSecret: CLAIM_SECRET_A });
+    const last = registry.calls.at(-1);
+    expect(last?.call).toEqual({ circuit: "renewClaim", key: KEY, newExpiresAt: now + 2n * WEEK });
+    expect(last?.as).toEqual({ memberSecret: BANK_A, claimSecrets: { [toHex(KEY)]: CLAIM_SECRET_A } });
+  });
+
+  it("is retried while the proof server is down, and not at all once its outcome is unknown", async () => {
+    const { registry, bankA, join } = await deployed();
+    const now = registry.clock.seconds;
+    await register(bankA, now);
+
+    const flaky = failingFirst(registry.transport, [proofDown(), proofDown()]);
+    const patient = await join({ memberSecret: BANK_A }, { transport: flaky });
+    await patient.renewClaim({ key: KEY, newExpiresAt: now + 2n * WEEK, claimSecret: CLAIM_SECRET_A });
+    expect(flaky.attempts).toBe(3);
+
+    // The node took the transaction and the connection dropped: it may have landed.
+    const lost = failingFirst(registry.transport, [
+      Object.assign(new Error("socket closed"), { code: "MIDNIGHT_JS_N_SUBMISSION", category: "UNCERTAIN" }),
+    ]);
+    const unlucky = await join({ memberSecret: BANK_A }, { transport: lost });
+    const error = await rejection(
+      unlucky.renewClaim({ key: KEY, newExpiresAt: now + 3n * WEEK, claimSecret: CLAIM_SECRET_A }),
+    );
+    expect(error).toBeInstanceOf(MidnightNetworkError);
+    expect(error).toMatchObject({ submitted: true, code: "outcome_unknown" });
+    expect(lost.attempts).toBe(1);
+    // The caller reads the ledger to see where the expiry stands.
+    expect((await read(registry, bankA.address))?.expiresAt).toBe(now + 2n * WEEK);
+  });
+
+  it("is tried again when the ledger changed between this machine and the chain", async () => {
+    const { registry, bankA, join } = await deployed();
+    const now = registry.clock.seconds;
+    await register(bankA, now);
+    const raced = failingFirst(registry.transport, [txFailed()]);
+    const client = await join({ memberSecret: BANK_A }, { transport: raced });
+    await client.renewClaim({ key: KEY, newExpiresAt: now + 2n * WEEK, claimSecret: CLAIM_SECRET_A });
+    expect(raced.attempts).toBe(2);
+  });
+});
+
+describe("removeMember", () => {
+  it("removes the member at its index: the leaf is gone, its place stays used, and it can register no more", async () => {
+    const { registry, admin, bankA, bankB } = await deployed();
+    const now = registry.clock.seconds;
+    await register(bankA, now);
+
+    const tx = await admin.removeMember({ index: 0n, leaf: memberLeafOf(BANK_A) });
+    expect(tx).toMatchObject({ txId: "sim-tx-0005", explorerUrl: "" });
+    expect(registry.calls.at(-1)?.call).toEqual({ circuit: "removeMember", index: 0n });
+    expect(registry.calls.at(-1)?.as).toEqual({ adminSecret: ADMIN_SECRET, claimSecrets: {} });
+
+    const snapshot = await registry.source.snapshot(admin.address);
+    expect(snapshot?.memberIndex(memberLeafOf(BANK_A))).toBeNull();
+    expect(snapshot?.memberIndex(memberLeafOf(BANK_B))).toBe(1n);
+    expect(snapshot?.memberCount).toBe(2n);
+    // Its claim is still there.
+    expect(snapshot?.claim(KEY)).not.toBeNull();
+
+    expect(
+      await rejection(register(bankA, registry.clock.seconds, CLAIM_SECRET_A, OTHER_KEY)),
+    ).toBeInstanceOf(NotAMember);
+    // The other member builds its proof on the new tree.
+    await register(bankB, registry.clock.seconds, CLAIM_SECRET_B, OTHER_KEY);
+    // The removed bank can still release what it registered.
+    await bankA.releaseClaim({ key: KEY, claimSecret: CLAIM_SECRET_A });
+  });
+
+  it("refuses, before any transaction, an index that does not hold the leaf it was given", async () => {
+    const { registry, admin } = await deployed();
+    const before = registry.calls.length;
+    const refuse = async (input: { index: bigint; leaf: Uint8Array }) => {
+      const error = await rejection(admin.removeMember(input));
+      expect(error).toBeInstanceOf(MidnightError);
+      return error.message;
+    };
+
+    // Bank A's leaf is at 0, not 1: index 1 is bank B.
+    expect(await refuse({ index: 1n, leaf: memberLeafOf(BANK_A) })).toBe(
+      "this leaf is at index 0, not 1: nothing was removed",
+    );
+    // A leaf that was never added, at an index no member was added at.
+    expect(await refuse({ index: 7n, leaf: memberLeafOf(OUTSIDER) })).toBe(
+      "this leaf is not in the member tree: nothing to remove",
+    );
+    // The last place of the tree, which would use up every free place before it.
+    expect(await refuse({ index: 1023n, leaf: memberLeafOf(OUTSIDER) })).toBe(
+      "this leaf is not in the member tree: nothing to remove",
+    );
+    expect(await refuse({ index: 1024n, leaf: memberLeafOf(BANK_A) })).toBe(
+      "a member index is from 0 to 1023",
+    );
+    expect(await refuse({ index: -1n, leaf: memberLeafOf(BANK_A) })).toBe("a member index is from 0 to 1023");
+    expect(await refuse({ index: 0 as unknown as bigint, leaf: memberLeafOf(BANK_A) })).toBe(
+      "a member index is from 0 to 1023",
+    );
+    expect(await refuse({ index: 0n, leaf: new Uint8Array(32) })).toBe(
+      "the zero leaf is no member: it marks a removed one",
+    );
+    expect(await refuse({ index: 0n, leaf: new Uint8Array(31) })).toBe(
+      "the member leaf must be exactly 32 bytes",
+    );
+
+    expect(registry.calls).toHaveLength(before);
+    expect((await registry.source.snapshot(admin.address))?.memberCount).toBe(2n);
+  });
+
+  it("refuses a second removal of the same member before any transaction", async () => {
+    const { registry, admin } = await deployed();
+    await admin.removeMember({ index: 1n, leaf: memberLeafOf(BANK_B) });
+    const before = registry.calls.length;
+    const error = await rejection(admin.removeMember({ index: 1n, leaf: memberLeafOf(BANK_B) }));
+    expect(error.message).toBe("this leaf is not in the member tree: nothing to remove");
+    expect(registry.calls).toHaveLength(before);
+  });
+
+  it("is the admin's alone", async () => {
+    const { registry, bankA, join } = await deployed();
+    const input = { index: 1n, leaf: memberLeafOf(BANK_B) };
+    expect(await rejection(bankA.removeMember(input))).toMatchObject({ code: "admin_secret_missing" });
+    const impostor = await join({ adminSecret: filled(0xee) });
+    const refused = await rejection(impostor.removeMember(input));
+    expect(refused).toBeInstanceOf(RegistryRefusal);
+    expect(refused).toMatchObject({ code: "not_admin" });
+    expect((await registry.source.snapshot(bankA.address))?.memberIndex(input.leaf)).toBe(1n);
+  });
+
+  it("waits for the indexer to show the leaf gone, and says so when it never does", async () => {
+    const { registry, join } = await deployed();
+    const stale = await registry.source.snapshot("sim-contract-1");
+    let reads = 0;
+    const lagging = {
+      ...registry.source,
+      // The first two reads after the call still show the old tree.
+      snapshot: (address: string) =>
+        (reads += 1) <= 3 ? Promise.resolve(stale) : registry.source.snapshot(address),
+    };
+    const admin = await join(
+      { adminSecret: ADMIN_SECRET },
+      { source: lagging, indexerLag: { reads: 5, delayMs: 0 } },
+    );
+    await admin.removeMember({ index: 0n, leaf: memberLeafOf(BANK_A) });
+    expect(reads).toBe(4);
+
+    const never = await join(
+      { adminSecret: ADMIN_SECRET },
+      {
+        source: { ...registry.source, snapshot: () => Promise.resolve(stale) },
+        indexerLag: { reads: 2, delayMs: 0 },
+      },
+    );
+    const error = await rejection(never.removeMember({ index: 1n, leaf: memberLeafOf(BANK_B) }));
+    expect(error).toBeInstanceOf(MidnightNetworkError);
+    expect(error).toMatchObject({ submitted: true });
+    expect(error.message).toMatch(/the leaf was removed \(tx sim-tx-\d+\) but the indexer still shows it/);
+  });
+
+  it("says so when the address holds no registry", async () => {
+    const { registry, join } = await deployed();
+    const admin = await join(
+      { adminSecret: ADMIN_SECRET },
+      { source: { ...registry.source, snapshot: () => Promise.resolve(null) } },
+    );
+    const error = await rejection(admin.removeMember({ index: 0n, leaf: memberLeafOf(BANK_A) }));
+    expect(error.message).toBe("there is no financing registry at sim-contract-1");
+  });
+});
+
 describe("addMember", () => {
   it("refuses a leaf that is already in the tree, before any transaction", async () => {
     const { registry, admin } = await deployed();
@@ -557,6 +810,8 @@ describe("no secret in a log line or an error", () => {
     await attempt(bankB.releaseClaim({ key: KEY, claimSecret: CLAIM_SECRET_B }));
     await attempt(bankA.addMember(memberLeafOf(OUTSIDER)));
     await attempt(admin.addMember(memberLeafOf(BANK_A)));
+    await attempt(bankB.renewClaim({ key: KEY, newExpiresAt: now + 2n * WEEK, claimSecret: CLAIM_SECRET_B }));
+    await attempt(bankA.removeMember({ index: 1n, leaf: memberLeafOf(BANK_B) }));
     // A transport whose failure quotes the private state it was given, as a careless library could.
     const leaky: RegistryTransport = {
       ...registry.transport,
@@ -574,7 +829,7 @@ describe("no secret in a log line or an error", () => {
     await attempt(register(leakyBank, now, CLAIM_SECRET_A, OTHER_KEY));
     await bankA.releaseClaim({ key: KEY, claimSecret: CLAIM_SECRET_A });
 
-    expect(thrown).toHaveLength(5);
+    expect(thrown).toHaveLength(7);
     expect(consoleCalls).toEqual([]);
     const text = thrown
       .map(

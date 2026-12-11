@@ -176,6 +176,14 @@ export class FinancingRegistrySimulator {
     );
   }
 
+  removeMember(index: bigint): Promise<Ledger> {
+    return this.run("removeMember", (circuits, context) => circuits.removeMember(context, index));
+  }
+
+  renewClaim(key: Uint8Array, newExpiresAt: bigint): Promise<Ledger> {
+    return this.run("renewClaim", (circuits, context) => circuits.renewClaim(context, key, newExpiresAt));
+  }
+
   releaseClaim(key: Uint8Array): Promise<Ledger> {
     return this.run("releaseClaim", (circuits, context) => circuits.releaseClaim(context, key));
   }

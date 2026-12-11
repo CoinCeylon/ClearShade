@@ -7,9 +7,9 @@
  */
 import { and, eq, ne, notInArray, sql } from "drizzle-orm";
 
-import { checkAndSign, PolicyRefused, releaseLoanClaim } from "../console/flow.js";
+import { checkAndSign, PolicyRefused, releaseLoanClaim, renewLoanClaim } from "../console/flow.js";
 import type { Db } from "../db/client.js";
-import { alerts, chainTxs, claims, listings, loans } from "../db/schema.js";
+import { alerts, chainTxs, listings, loans } from "../db/schema.js";
 import { ReleaseRefused } from "../policy/release-guard.js";
 import { checkTokenMoveTx } from "../policy/signing-policy.js";
 import { failureReason } from "../saga/runner.js";
@@ -41,26 +41,8 @@ async function renew(
   action: Extract<Action, { do: "renew" }>,
   context: LoanContext,
 ): Promise<void> {
-  const { db, audit, scrubber, clock } = deps.console.saga;
-  const claim = context.claim;
-  if (deps.renewClaim === undefined || claim === null) throw new Error("renewal_not_available");
-  scrubber.addBytes(claim.claimSecret);
-  scrubber.addBytes(claim.key);
-  const tx = await deps.renewClaim({
-    key: claim.key,
-    claimSecret: claim.claimSecret,
-    newExpiresAt: action.newExpiresAt,
-  });
-  await db
-    .update(claims)
-    .set({ expiresAt: action.newExpiresAt, lastRenewedAt: new Date(clock()) })
-    .where(eq(claims.id, claim.id));
-  await audit({
-    actor: "system",
-    action: "claim.renewed",
-    subject: claim.id,
-    detail: { loanId: action.loanId, midnightTx: tx.txId },
-  });
+  if (context.claim === null) throw new Error("renewal_not_available");
+  await renewLoanClaim(deps.console, deps.renewClaim, context.claim, action.newExpiresAt, "system");
 }
 
 /** The sale paid the bank: the loan is repaid. True when this call closed it. */

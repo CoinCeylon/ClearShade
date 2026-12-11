@@ -375,10 +375,10 @@ export type FakeMidnight = {
   bank: FinancingRegistryClient;
   /** Another member bank. */
   rival: FinancingRegistryClient;
-  /** How often the bank's `registerClaim` and `releaseClaim` were called. */
-  calls: { registerClaim: number; releaseClaim: number };
-  /** Thrown by the next `registerClaim` or `releaseClaim`, once each, in order. */
-  failures: { registerClaim: Error[]; releaseClaim: Error[] };
+  /** How often the bank's `registerClaim`, `renewClaim` and `releaseClaim` were called. */
+  calls: { registerClaim: number; renewClaim: number; releaseClaim: number };
+  /** Thrown by the next `registerClaim`, `renewClaim` or `releaseClaim`, once each, in order. */
+  failures: { registerClaim: Error[]; renewClaim: Error[]; releaseClaim: Error[] };
   /** Run just before a claim is sent: what the database holds at that moment. */
   beforeRegister: (() => Promise<void>) | undefined;
 };
@@ -398,12 +398,19 @@ export async function fakeMidnight(memberSecret: Uint8Array): Promise<FakeMidnig
     simulated,
     address: admin.address,
     rival,
-    calls: { registerClaim: 0, releaseClaim: 0 },
-    failures: { registerClaim: [], releaseClaim: [] },
+    calls: { registerClaim: 0, renewClaim: 0, releaseClaim: 0 },
+    failures: { registerClaim: [], renewClaim: [], releaseClaim: [] },
     beforeRegister: undefined,
     bank: {
       address: joined.address,
       addMember: joined.addMember,
+      removeMember: joined.removeMember,
+      async renewClaim(input) {
+        midnight.calls.renewClaim += 1;
+        const failure = midnight.failures.renewClaim.shift();
+        if (failure) throw failure;
+        return joined.renewClaim(input);
+      },
       async registerClaim(input) {
         midnight.calls.registerClaim += 1;
         await midnight.beforeRegister?.();

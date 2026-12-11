@@ -1,11 +1,13 @@
 /*
  * The bank's loans and its claims in the financing registry (#39): the portfolio, one loan, the
- * check of one shipment, enforcement on default, and releasing a claim through the guard.
+ * check of one shipment, enforcement on default, renewing a claim (#27) and releasing one
+ * through the guard.
  *
  * Amounts, clients, tenors and terms are shown to the bank's own officers and go nowhere else.
  * What Cardano and Midnight show of a loan is read from the chains at the moment of the request.
  */
 import { slotToPosixMs, type TitleStatus } from "@clearshade/cardano/codecs";
+import { ClaimExpired, ExpiryBeyondCap, MidnightError } from "@clearshade/midnight";
 import { normaliseBlNumber } from "@clearshade/shared";
 import { asc, eq, inArray } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -21,16 +23,19 @@ import {
   pledgeOf,
   PolicyRefused,
   releaseLoanClaim,
+  renewLoanClaim,
   startCancel,
   startEnforce,
   txView,
 } from "../console/flow.js";
 import { chainTxs, claims, inbox, listings, loans, sagaEvents, sagas } from "../db/schema.js";
-import { conflict, notFound } from "../http/errors.js";
+import { conflict, dependencyUnavailable, notFound } from "../http/errors.js";
 import { plainProblem } from "../http/guard.js";
+import { MidnightNotReady } from "../midnight/client.js";
 import { PlatformProblem } from "../platform/client.js";
 import { ReleaseRefused } from "../policy/release-guard.js";
 import { pledgeOn } from "../policy/title-actions.js";
+import { roundUpToWeekSeconds } from "../reconcile/decide.js";
 import { Id } from "./financing.js";
 
 const IdParams = z.strictObject({ id: Id });
@@ -305,6 +310,8 @@ export function loanRoutes(
       }
       if (loan.status === "repaid")
         timeline.push({ kind: "repaid", at: loan.updatedAt.toISOString(), tx: null });
+      if (claim?.lastRenewedAt)
+        timeline.push({ kind: "claim_renewed", at: claim.lastRenewedAt.toISOString(), tx: null });
       if (claim?.status === "released")
         timeline.push({ kind: "claim_released", at: loan.updatedAt.toISOString(), tx: null });
 
@@ -439,21 +446,80 @@ export function loanRoutes(
     },
   );
 
-  // Renewal needs the contract's renewClaim circuit (#27), which is not there yet.
+  // An approver moves a claim's expiry by hand (#27); the reconciliation job does the same on
+  // its own when a claim comes close to its expiry. What the registry shows and its own block
+  // time decide what is possible, never this database or a clock.
   app.post(
     "/claims/:id/renew",
     {
       config: approver,
-      schema: { tags: ["Claims"], params: IdParams, body: z.strictObject({ expiresAt: Time }) },
+      schema: {
+        tags: ["Claims"],
+        params: IdParams,
+        body: z.strictObject({ expiresAt: Time }),
+        response: { 200: z.strictObject({ txHash: Hash, expiresAt: Time }) },
+      },
     },
-    (request, reply) =>
-      plainProblem(
-        request,
-        reply,
-        501,
-        "Not built yet",
-        "Renewing a claim arrives with the registry contract's renewClaim circuit.",
-      ),
+    async (request, reply) => {
+      const [claim] = await db.select().from(claims).where(eq(claims.id, request.params.id));
+      if (claim === undefined || claim.registeredAt === null) throw notFound("No claim has this ID.");
+      if (claim.status === "released") throw conflict("This claim has been released.");
+      const [loan] = await db.select().from(loans).where(eq(loans.id, claim.loanId));
+      // A claim nothing needs any more blocks the shipment for every other bank: it is given up.
+      if (loan === undefined || !["approved", "active", "enforced"].includes(loan.status))
+        throw conflict("The loan of this claim is closed. Release the claim instead of renewing it.");
+
+      const { reader } = deps.saga.midnight;
+      let onChain, now, life;
+      try {
+        onChain = await reader.readClaim(claim.key);
+        now = await reader.latestBlockTime();
+        life = await deps.saga.midnight.maxClaimLife();
+      } catch (error) {
+        throw dependencyUnavailable("The registry cannot be read at the moment. Nothing was changed.", error);
+      }
+      if (onChain === null || now >= onChain.expiresAt)
+        throw conflict("This claim has expired in the registry. An expired claim cannot be renewed.");
+
+      const cap = onChain.registeredAt + life;
+      const asked = BigInt(Math.ceil(Date.parse(request.body.expiresAt) / 1000));
+      if (asked > cap)
+        throw conflict(`A claim lives one year at most: choose ${isoOfBlockTime(cap)} or earlier.`);
+      // Whole weeks, so that the expiry does not show the tenor; only the cap falls between weeks.
+      const rounded = roundUpToWeekSeconds(asked);
+      const newExpiresAt = rounded > cap ? cap : rounded;
+      if (newExpiresAt <= onChain.expiresAt)
+        throw conflict(`Choose a date after the present expiry, ${isoOfBlockTime(onChain.expiresAt)}.`);
+
+      let tx;
+      try {
+        tx = await renewLoanClaim(
+          deps,
+          deps.reconcile?.renewClaim,
+          claim,
+          newExpiresAt,
+          request.session?.officer.id ?? "system",
+        );
+      } catch (error) {
+        if (error instanceof ClaimExpired)
+          throw conflict("This claim has expired in the registry. An expired claim cannot be renewed.");
+        if (error instanceof ExpiryBeyondCap) throw conflict("A claim lives one year at most.");
+        if (error instanceof MidnightNotReady)
+          throw dependencyUnavailable("The bank's Midnight wallet is still syncing. Try again shortly.");
+        if (error instanceof ActionConflict)
+          throw dependencyUnavailable("This node cannot renew claims as it is set up.");
+        if (error instanceof MidnightError)
+          throw dependencyUnavailable(
+            "The registry did not confirm the renewal. Look at the claim again in a minute before trying once more.",
+            error,
+          );
+        throw error;
+      }
+      request.auditTx = tx.txId;
+      void reply.header("cache-control", "no-store");
+      // The console links a 64-character hash; a network whose IDs differ gets zeros, never a wrong link.
+      return { txHash: hashOrNull(tx.txHash) ?? "0".repeat(64), expiresAt: isoOfBlockTime(newExpiresAt) };
+    },
   );
 
   // Through the release guard, always: it refuses while the title is still pledged to the loan's key.

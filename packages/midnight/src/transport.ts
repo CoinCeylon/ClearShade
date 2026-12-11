@@ -6,10 +6,12 @@ import type { RegistryPrivateState } from "@clearshade/financing-registry";
  * waits. The real one is in `midnight.ts`; tests use the simulator-backed one in `testing.ts`.
  */
 
-/** One circuit call. `renewClaim` and `removeMember` join this union with #27. */
+/** One circuit call. */
 export type RegistryCall =
   | { circuit: "addMember"; leaf: Uint8Array }
+  | { circuit: "removeMember"; index: bigint }
   | { circuit: "registerClaim"; key: Uint8Array; registeredAt: bigint; expiresAt: bigint }
+  | { circuit: "renewClaim"; key: Uint8Array; newExpiresAt: bigint }
   | { circuit: "releaseClaim"; key: Uint8Array };
 
 export type RegistryCircuit = RegistryCall["circuit"];

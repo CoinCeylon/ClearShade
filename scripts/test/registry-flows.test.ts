@@ -1,3 +1,7 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { MAX_CLAIM_LIFE, pureCircuits, toHex } from "@clearshade/financing-registry";
 import { createClaimsReader, MidnightNetworkError, type LedgerSource } from "@clearshade/midnight";
 import {
@@ -7,13 +11,24 @@ import {
   type RegistryTransport,
 } from "@clearshade/midnight/registry";
 import { SIMULATED_START, simulatedRegistry, type SimulatedRegistry } from "@clearshade/midnight/testing";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { runAudit } from "../src/lib/audit-claim.js";
 import {
+  AUDIT_TAGS_FILE,
+  membersFile,
+  readAuditTags,
+  readMembers,
+  type RecordsPlace,
+} from "../src/lib/consortium-records.js";
+import {
+  deployAndRecord,
   deployRegistry,
+  membersOf,
   parseRegistryNetwork,
   smokeRegistry,
   warmRegistry,
+  type DeployResult,
   type SmokeInput,
 } from "../src/lib/registry-flows.js";
 
@@ -28,6 +43,7 @@ const filled = (byte: number) => new Uint8Array(32).fill(byte);
 const ADMIN_SECRET = filled(0xad);
 const BANK_A = filled(0xa1);
 const BANK_B = filled(0xb2);
+const BANK_C = filled(0xc3);
 const KEY = filled(0x77);
 const CLAIM_SECRET_A = filled(0xc1);
 const CLAIM_SECRET_B = filled(0xc2);
@@ -103,10 +119,15 @@ describe("parseRegistryNetwork", () => {
     expect(parseRegistryNetwork("undeployed")).toBe("undeployed");
   });
 
-  it("leaves Preview to #27 and refuses everything else", () => {
-    expect(() => parseRegistryNetwork("preview")).toThrow(/#27/);
-    for (const network of ["mainnet", "preprod", "local", ""])
+  it("takes Preview, and refuses everything else", () => {
+    expect(parseRegistryNetwork("preview")).toBe("preview");
+    for (const network of ["mainnet", "preprod", "local", "Preview", ""])
       expect(() => parseRegistryNetwork(network)).toThrow(/test networks only/);
+  });
+
+  it("onboards the two banks of the local smoke run locally, and the three of the demo on Preview", () => {
+    expect(membersOf("undeployed")).toEqual(["bank-a", "bank-b"]);
+    expect(membersOf("preview")).toEqual(["bank-a", "bank-b", "bank-c"]);
   });
 });
 
@@ -125,6 +146,10 @@ describe("deployRegistry", () => {
     expect(result.added).toEqual([
       { party: "bank-a", txId: "sim-tx-0002", index: 0n },
       { party: "bank-b", txId: "sim-tx-0003", index: 1n },
+    ]);
+    expect(result.members).toEqual([
+      { party: "bank-a", index: 0 },
+      { party: "bank-b", index: 1 },
     ]);
     expect(registry.transactions).toBe(3);
 
@@ -173,6 +198,11 @@ describe("deployRegistry", () => {
       deployed: false,
       memberCount: 2,
       added: [],
+      // Where the members sit is read from the ledger, whoever added them.
+      members: [
+        { party: "bank-a", index: 0 },
+        { party: "bank-b", index: 1 },
+      ],
     });
     expect(registry.transactions).toBe(3);
     expect(lines.filter((line) => line.includes("already in the tree"))).toHaveLength(2);
@@ -219,6 +249,71 @@ describe("deployRegistry", () => {
       deployTx: "sim-tx-0001",
       deployed: true,
     });
+  });
+
+  it("with ifGone stop, sends nothing when the indexer does not show the recorded contract", async () => {
+    const registry = simulatedRegistry();
+    const message = await messageOf(
+      deployRegistry(
+        registry.deps,
+        {
+          adminSecret: ADMIN_SECRET,
+          members: MEMBERS,
+          life: MAX_CLAIM_LIFE,
+          existing: { contractAddress: "contract-the-indexer-lost", deployTx: "tx", deployBlock: 7 },
+          ifGone: "stop",
+          waiting: NO_WAIT,
+        },
+        () => undefined,
+      ),
+    );
+    expect(message).toContain(
+      "the indexer has no contract at the recorded address contract-the-indexer-lost",
+    );
+    expect(message).toContain("nothing was sent");
+    expect(registry.transactions).toBe(0);
+    expect(registry.calls).toEqual([]);
+  });
+
+  it("with ifGone stop and no record at all, deploys: there is nothing to keep", async () => {
+    const registry = simulatedRegistry();
+    const result = await deployRegistry(
+      registry.deps,
+      { adminSecret: ADMIN_SECRET, members: MEMBERS, life: MAX_CLAIM_LIFE, ifGone: "stop", waiting: NO_WAIT },
+      () => undefined,
+    );
+    expect(result).toMatchObject({ deployed: true, memberCount: 2 });
+  });
+
+  it("says where a new contract is before it adds a member, and says nothing for a kept one", async () => {
+    const registry = simulatedRegistry();
+    const told: { contractAddress: string; members: bigint | undefined }[] = [];
+    const onDeployed = (at: { contractAddress: string }) => {
+      // Synchronous: no member can have been added between the deployment and this call.
+      told.push({ contractAddress: at.contractAddress, members: undefined });
+    };
+    const first = await deployRegistry(
+      registry.deps,
+      { adminSecret: ADMIN_SECRET, members: MEMBERS, life: MAX_CLAIM_LIFE, onDeployed, waiting: NO_WAIT },
+      () => undefined,
+    );
+    expect(told).toEqual([{ contractAddress: first.contractAddress, members: undefined }]);
+    // The call came after the deploy and before the first addMember.
+    expect(registry.calls.map(({ call }) => call.circuit)).toEqual(["addMember", "addMember"]);
+
+    await deployRegistry(
+      registry.deps,
+      {
+        adminSecret: ADMIN_SECRET,
+        members: MEMBERS,
+        life: MAX_CLAIM_LIFE,
+        existing: first,
+        onDeployed,
+        waiting: NO_WAIT,
+      },
+      () => undefined,
+    );
+    expect(told).toHaveLength(1);
   });
 
   it("stops before adding members when the kept contract has another admin", async () => {
@@ -282,6 +377,173 @@ describe("deployRegistry", () => {
       ),
     );
     expect(message).toBe("the indexer does not show a contract at sim-contract-1 after 3 reads");
+  });
+});
+
+describe("deployAndRecord", () => {
+  let root: string;
+  let place: RecordsPlace;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "deploy-records-"));
+    place = { root, isIgnored: (path) => path.startsWith(".keys/") };
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  const THREE = [...MEMBERS, { party: "bank-c", memberSecret: BANK_C }];
+  const input = (existing?: DeployResult) => ({
+    adminSecret: ADMIN_SECRET,
+    members: THREE,
+    life: MAX_CLAIM_LIFE,
+    waiting: NO_WAIT,
+    place,
+    network: "preview" as const,
+    ...(existing ? { existing } : {}),
+  });
+  /** Every file under the temporary root, with its content and time of change. */
+  const files = (dir = root): Record<string, { content: string; changed: number }> =>
+    Object.fromEntries(
+      readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const path = join(dir, entry.name);
+        return entry.isDirectory()
+          ? Object.entries(files(path))
+          : [
+              [
+                path.slice(root.length + 1),
+                { content: readFileSync(path, "utf8"), changed: statSync(path).mtimeMs },
+              ],
+            ];
+      }),
+    );
+
+  it("records each member's audit tag, and its leaf and index as the ledger shows them", async () => {
+    const registry = simulatedRegistry();
+    const lines: string[] = [];
+    const result = await deployAndRecord(registry.deps, input(), (line) => lines.push(line));
+
+    expect(result.members).toEqual([
+      { party: "bank-a", index: 0 },
+      { party: "bank-b", index: 1 },
+      { party: "bank-c", index: 2 },
+    ]);
+    expect(readAuditTags(root)).toEqual({
+      "bank-a": toHex(pureCircuits.auditTag(BANK_A)),
+      "bank-b": toHex(pureCircuits.auditTag(BANK_B)),
+      "bank-c": toHex(pureCircuits.auditTag(BANK_C)),
+    });
+    expect(readMembers(root, "preview")).toEqual({
+      "bank-a": { leaf: toHex(memberLeafOf(BANK_A)), index: 0 },
+      "bank-b": { leaf: toHex(memberLeafOf(BANK_B)), index: 1 },
+      "bank-c": { leaf: toHex(memberLeafOf(BANK_C)), index: 2 },
+    });
+    // The recorded index is the ledger's.
+    const snapshot = await registry.source.snapshot(result.contractAddress);
+    for (const [party, { leaf, index }] of Object.entries(readMembers(root, "preview")))
+      expect(snapshot?.memberIndex(Uint8Array.from(Buffer.from(leaf, "hex"))), party).toBe(BigInt(index));
+    expect(Object.keys(files()).sort()).toEqual([AUDIT_TAGS_FILE, membersFile("preview")]);
+
+    expect(lines.at(-1)).toBe(
+      `records    3 audit tag(s) in ${AUDIT_TAGS_FILE}, 3 member index(es) in ${membersFile("preview")}`,
+    );
+    // No secret, tag or leaf in a line, bank C's included.
+    expectNothingSecretIn(lines);
+    for (const hex of [BANK_C, pureCircuits.auditTag(BANK_C), memberLeafOf(BANK_C)].map(toHex))
+      expect(lines.join("\n")).not.toContain(hex);
+  });
+
+  it("run again, sends nothing and changes no file", async () => {
+    const registry = simulatedRegistry();
+    const first = await deployAndRecord(registry.deps, input(), () => undefined);
+    const transactions = registry.transactions;
+    const calls = registry.calls.length;
+    const before = files();
+
+    for (let again = 0; again < 2; again += 1) {
+      const lines: string[] = [];
+      const result = await deployAndRecord(registry.deps, input(first), (line) => lines.push(line));
+      expect(result).toMatchObject({ contractAddress: first.contractAddress, deployed: false, added: [] });
+      expect(lines.at(-1)).toBe(`records    unchanged  ${AUDIT_TAGS_FILE}, ${membersFile("preview")}`);
+    }
+    expect(registry.transactions).toBe(transactions);
+    expect(registry.calls).toHaveLength(calls);
+    expect(files()).toEqual(before);
+  });
+
+  it("records a member that another run added, without adding it again", async () => {
+    const registry = simulatedRegistry();
+    const first = await deployRegistry(
+      registry.deps,
+      { adminSecret: ADMIN_SECRET, members: MEMBERS, life: MAX_CLAIM_LIFE, waiting: NO_WAIT },
+      () => undefined,
+    );
+    // The records are empty: the two members were added by a run that kept none.
+    const result = await deployAndRecord(registry.deps, input(first), () => undefined);
+    expect(result.added.map(({ party }) => party)).toEqual(["bank-c"]);
+    expect(Object.keys(readMembers(root, "preview")).sort()).toEqual(["bank-a", "bank-b", "bank-c"]);
+    expect(registry.calls.filter(({ call }) => call.circuit === "addMember")).toHaveLength(3);
+  });
+
+  it("the auditor identifies a claim from these records", async () => {
+    const registry = simulatedRegistry();
+    const result = await deployAndRecord(registry.deps, input(), () => undefined);
+    const bankB = await joinRegistry(registry.deps, result.contractAddress, { memberSecret: BANK_B });
+    const now = registry.clock.seconds;
+    await bankB.registerClaim({
+      key: KEY,
+      registeredAt: now,
+      expiresAt: now + 604_800n,
+      claimSecret: CLAIM_SECRET_B,
+    });
+
+    const audit = await runAudit({
+      source: registry.source,
+      place,
+      network: "preview",
+      contractAddress: result.contractAddress,
+      key: KEY,
+      now: () => new Date("2027-01-15T10:00:00.000Z"),
+      log: () => undefined,
+    });
+    expect(audit.verdict).toEqual({ outcome: "identified", party: "bank-b" });
+    expect(audit.flagged).toEqual([]);
+  });
+
+  it("stops before any transaction when a record is not what a member secret gives", async () => {
+    const registry = simulatedRegistry();
+    const first = await deployAndRecord(registry.deps, input(), () => undefined);
+    const transactions = registry.transactions;
+    const before = files();
+
+    // Bank B comes back with another member secret: its recorded tag and leaf are the old ones.
+    const replaced = {
+      ...input(first),
+      members: [
+        { party: "bank-a", memberSecret: BANK_A },
+        { party: "bank-b", memberSecret: filled(0xb9) },
+      ],
+    };
+    const message = await messageOf(deployAndRecord(registry.deps, replaced, () => undefined));
+    expect(message).toContain(
+      "the consortium's records do not match the member secrets, so nothing was sent",
+    );
+    expect(message).toContain(`${AUDIT_TAGS_FILE} holds another audit tag for bank-b`);
+    expect(message).toContain(`${membersFile("preview")} holds another leaf for bank-b`);
+    expect(message).not.toContain(toHex(filled(0xb9)));
+    expect(message).not.toContain(toHex(pureCircuits.auditTag(BANK_B)));
+    expect(registry.transactions).toBe(transactions);
+    expect(files()).toEqual(before);
+  });
+
+  it("writes no record where git would not ignore it, after the ledger is as asked", async () => {
+    const registry = simulatedRegistry();
+    const message = await messageOf(
+      deployAndRecord(
+        registry.deps,
+        { ...input(), place: { root, isIgnored: () => false } },
+        () => undefined,
+      ),
+    );
+    expect(message).toContain("is not git-ignored");
+    expect(files()).toEqual({});
   });
 });
 

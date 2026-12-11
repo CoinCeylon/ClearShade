@@ -1,35 +1,46 @@
-import { MANAGED_DIR, MAX_CLAIM_LIFE } from "@clearshade/financing-registry";
+import { MANAGED_DIR } from "@clearshade/financing-registry";
 
-import { cliOptions, loadEnv, run } from "./lib/env.js";
+import { cliOptions, loadEnv, ROOT, run } from "./lib/env.js";
 import { gitIgnores } from "./lib/keys.js";
 import { readSecret } from "./lib/midnight-member.js";
-import {
-  deploymentRelativePath,
-  managedInfo,
-  managedProblems,
-  readDeployment,
-  writeDeployment,
-} from "./lib/registry-files.js";
-import { deployRegistry, parseRegistryNetwork } from "./lib/registry-flows.js";
+import { deployToNetwork } from "./lib/registry-deploy.js";
+import { deploymentRelativePath, managedInfo, managedProblems } from "./lib/registry-files.js";
+import { membersOf, parseRegistryNetwork } from "./lib/registry-flows.js";
 
 /*
- * pnpm deploy:midnight --network undeployed (#12, step 8)
+ * pnpm deploy:midnight --network undeployed|preview (#12 step 8, #27 item 6)
  *
- * Deploys financing_registry to the local Midnight network with MAX_CLAIM_LIFE, adds the leaves
- * of bank-a and bank-b, and writes the address to deployments/midnight-undeployed.json (ignored
- * by git: the local chain starts again on every reset). Run again, it keeps a contract the
- * indexer still has and adds only the leaves that are missing.
+ * Deploys financing_registry with MAX_CLAIM_LIFE, adds the member banks' leaves, and writes the
+ * address to deployments/midnight-<network>.json. Run again, it keeps the contract the record
+ * names and adds only the leaves that are missing: a second run sends nothing.
+ *
+ *   undeployed   the local network. The wallet the node funds at genesis pays; bank-a and
+ *                bank-b are onboarded. The record is ignored by git: the local chain starts
+ *                again on every reset, and the next run then deploys anew.
+ *   preview      Midnight Preview. The consortium's own wallet pays (.keys/consortium/, funded
+ *                and registered for DUST with `pnpm midnight:wallet`); bank-a, bank-b and bank-c
+ *                are onboarded. The record is committed. The contract's signing key is kept in
+ *                the consortium's encrypted private-state store (lib/consortium-store.ts). If
+ *                the indexer does not show the recorded contract the run stops: a second
+ *                deployment is never made on its own.
+ *
+ * It also keeps the consortium's records of its members, in files git ignores: each bank's
+ * audit tag in .keys/consortium/audit-tags.json, and its leaf and index in the member tree in
+ * .keys/consortium/members.json (members-undeployed.json for the local network). `pnpm
+ * audit:claim` reads them.
  *
  * Needs, first:
- *   pnpm infra:up                                               the local node, indexer and proof server
+ *   pnpm infra:up                                               the proof server (and, locally, the node and indexer)
  *   pnpm --filter @clearshade/financing-registry compact        the prover keys (not committed)
  *   pnpm midnight:member gen --party consortium                 the admin secret
- *   pnpm midnight:member gen --party bank-a                     and bank-b: the member secrets
+ *   pnpm midnight:member gen --party bank-a                     and the other banks: the member secrets
+ * and on Preview:
+ *   pnpm midnight:wallet new --party consortium                 the consortium's wallet, then fund it
+ *   .keys/consortium/private-state-password                     the private-state store's password
  *
- * The Preview deployment is #27. No secret, leaf or key is printed.
+ * No secret, audit tag, leaf or key is printed. Each transaction is printed with its ID and, on
+ * Preview, its link on the Midnight explorer.
  */
-
-const MEMBERS = ["bank-a", "bank-b"] as const;
 
 // If every connection closes while the wallet is still syncing, Node would exit quietly with
 // code 0. Make that a visible failure instead.
@@ -46,10 +57,15 @@ run(async () => {
   loadEnv();
 
   // Everything that needs no network is checked before a wallet is opened.
-  if (!gitIgnores(deploymentRelativePath(network)))
-    throw new Error(`${deploymentRelativePath(network)} is not git-ignored: add it to .gitignore first`);
+  const record = deploymentRelativePath(network);
+  if (network === "undeployed" && !gitIgnores(record))
+    throw new Error(`${record} is not git-ignored: add it to .gitignore first`);
+  if (network === "preview" && gitIgnores(record))
+    throw new Error(
+      `${record} is git-ignored, and the Preview deployment must be committed: fix .gitignore first`,
+    );
   const adminSecret = readSecret("consortium");
-  const members = MEMBERS.map((party) => ({ party, memberSecret: readSecret(party) }));
+  const members = membersOf(network).map((party) => ({ party, memberSecret: readSecret(party) }));
 
   // Imported only now: these load the wallet SDK and Midnight.js.
   const session = await import("./lib/midnight-session.js");
@@ -70,40 +86,22 @@ run(async () => {
   console.log(
     `Midnight ${network}: indexer ${new URL(config.indexer).host}, proof server ${config.proofServer}`,
   );
-  const previous = readDeployment(network);
-  const opened = await session.openLocalRegistry(config);
+  const opened = await session.openRegistrySession(config, { payer: "consortium", store: "kept" });
   try {
-    const result = await deployRegistry(
+    await deployToNetwork(
       opened.deps,
       {
+        network,
         adminSecret,
         members,
-        life: MAX_CLAIM_LIFE,
-        ...(previous
-          ? {
-              existing: {
-                contractAddress: previous.contractAddress,
-                deployTx: previous.deployTx,
-                deployBlock: previous.deployBlock,
-              },
-            }
-          : {}),
+        place: { root: ROOT, isIgnored: gitIgnores },
+        built,
+        now: () => new Date(),
       },
       (line) => console.log(line),
     );
-    const path = writeDeployment({
-      network,
-      contractAddress: result.contractAddress,
-      deployTx: result.deployTx,
-      deployBlock: result.deployBlock,
-      deployedAt: result.deployed || !previous ? new Date().toISOString() : previous.deployedAt,
-      toolchain: built.toolchain,
-      languageVersion: built.languageVersion,
-      blockTimeUnit: "seconds",
-      maxClaimLife: Number(result.maxClaimLife),
-      memberCount: result.memberCount,
-    });
-    console.log(`\n${result.memberCount} member(s) in the tree. Recorded in ${path}`);
+    if (network === "preview")
+      console.log(`Commit ${record}: the bank nodes and the web app read the address from it.`);
     console.log(`Next: pnpm midnight:smoke --network ${network}`);
   } finally {
     await opened.stop().catch(() => undefined);

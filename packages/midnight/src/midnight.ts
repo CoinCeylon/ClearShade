@@ -294,6 +294,16 @@ export function createMidnightTransport(parts: {
               (await sdk.submitCallTx(providers, { ...common, circuitId: "addMember", args: [call.leaf] }))
                 .public,
             );
+          case "removeMember":
+            return final(
+              (
+                await sdk.submitCallTx(providers, {
+                  ...common,
+                  circuitId: "removeMember",
+                  args: [call.index],
+                })
+              ).public,
+            );
           case "registerClaim":
             return final(
               (
@@ -301,6 +311,16 @@ export function createMidnightTransport(parts: {
                   ...common,
                   circuitId: "registerClaim",
                   args: [call.key, call.registeredAt, call.expiresAt],
+                })
+              ).public,
+            );
+          case "renewClaim":
+            return final(
+              (
+                await sdk.submitCallTx(providers, {
+                  ...common,
+                  circuitId: "renewClaim",
+                  args: [call.key, call.newExpiresAt],
                 })
               ).public,
             );

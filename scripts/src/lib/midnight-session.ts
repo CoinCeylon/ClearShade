@@ -3,16 +3,26 @@ import { midnightTransport, temporaryPrivateStateStore } from "@clearshade/midni
 import type { RegistryDeps } from "@clearshade/midnight/registry";
 import * as Rx from "rxjs";
 
+import { consortiumStore } from "./consortium-store.js";
+import { type Party, readSeed } from "./midnight-seed.js";
 import { formatDust, minimumDust, openAndSync, type Wallet } from "./midnight-wallet.js";
 
 /*
- * A session on the local `undeployed` network for the registry scripts (#12, #29): the wallet
- * the node funds at genesis, the Midnight.js transport of @clearshade/midnight, and a
- * private-state store that lives in a temporary directory for this one process.
+ * A session for the registry scripts (#12, #29, #27): a wallet that pays, the Midnight.js
+ * transport of @clearshade/midnight, and a private-state store.
  *
- * The local chain is thrown away, so nothing here is kept. A deployment that must be maintained
- * later (#27, Preview) needs a party's own funded wallet and a persistent, backed-up store,
- * because the contract's signing key lives in the private-state store and nowhere else.
+ * On the local `undeployed` network the wallet is the one the node funds at genesis and the
+ * store is a temporary directory for this one process: the local chain is thrown away, so
+ * nothing is kept.
+ *
+ * On Preview the wallet is a party's own, opened from its seed in .keys/<party>/, and it must
+ * hold DUST. A deployment is kept in the consortium's own encrypted store
+ * (lib/consortium-store.ts), because the contract's signing key lives in the private-state
+ * store and nowhere else. A run that deploys nothing (the smoke run, the warm-up) uses a
+ * temporary store.
+ *
+ * This file is not unit-tested: it needs a node, an indexer and a proof server. What the
+ * scripts do with a session is tested on the simulated registry (test/registry-flows.test.ts).
  */
 
 /**
@@ -51,7 +61,7 @@ async function waitForDust(
     if (balance >= minimum) return;
     if (Date.now() > deadline)
       throw new Error(
-        `the local wallet holds ${formatDust(balance)} DUST, below the ${formatDust(minimum)} a deploy needs`,
+        `the wallet holds ${formatDust(balance)} DUST, below the ${formatDust(minimum)} a deploy needs`,
       );
     await new Promise((resolve) => setTimeout(resolve, 5_000));
   }
@@ -79,6 +89,55 @@ export async function openLocalRegistry(
   const stop = async () => {
     await wallet.facade.stop().catch(() => undefined);
     remove();
+  };
+  try {
+    await waitForDust(wallet, () => source.latestBlockTime());
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+  return { deps: { transport: midnightTransport(wallet, config, store), source, config }, stop };
+}
+
+export type SessionOptions = {
+  /** Whose wallet pays the fees on Preview. The local network always pays from its genesis wallet. */
+  payer: Party;
+  /**
+   * "kept": the consortium's encrypted store, for a deployment that must be maintained.
+   * "temporary": a store for this one process, for a run that deploys nothing.
+   */
+  store: "kept" | "temporary";
+};
+
+/**
+ * Opens a session on the network of `config`: the local one as `openLocalRegistry` does, or
+ * Preview with the wallet of `options.payer`. Every secret file is read before the wallet is
+ * opened, so a missing one stops the run within a second and not after a sync of many minutes.
+ */
+export async function openRegistrySession(
+  config: MidnightNetworkConfig,
+  options: SessionOptions,
+): Promise<{ deps: RegistryDeps; stop: () => Promise<void> }> {
+  if (config.networkId === "undeployed") return openLocalRegistry(config);
+
+  const seed = readSeed(options.payer);
+  const temporary = options.store === "temporary" ? temporaryPrivateStateStore() : undefined;
+  const store = temporary?.store ?? consortiumStore();
+  // The proof server is always on this machine: it is sent the private state of every call.
+  if (!(await answers(config.proofServer))) {
+    temporary?.remove();
+    throw new Error(
+      `no proof server at ${config.proofServer}: start one on this machine with \`pnpm infra:up\``,
+    );
+  }
+
+  const source = indexerLedgerSource(config);
+  const { wallet } = await openAndSync(options.payer, seed, config);
+  const stop = async () => {
+    // Keep what was synced, so the next run syncs only the gap.
+    await wallet.save().catch(() => undefined);
+    await wallet.facade.stop().catch(() => undefined);
+    temporary?.remove();
   };
   try {
     await waitForDust(wallet, () => source.latestBlockTime());

@@ -15,18 +15,22 @@ import { chainTxs, claims, listings, loans, oneTimeKeys, sagas } from "../db/sch
 import type { SagaData } from "../saga/types.js";
 import type { Snapshot, Subject } from "./decide.js";
 
+/** Moves the expiry of the claim under `key`, and resolves when the transaction is final. */
+export type RenewClaim = (input: {
+  key: Uint8Array;
+  claimSecret: Uint8Array;
+  newExpiresAt: bigint;
+}) => Promise<{ txId: string; txHash: string }>;
+
 /** What the job needs beyond the console's own dependencies. */
 export type ReconcileDeps = {
   console: ConsoleDeps;
   /**
-   * Moves a claim's expiry in the registry. Left out while the registry client has no such call
-   * (#27): a renewal that is due then raises an alert instead of going unnoticed.
+   * Moves a claim's expiry in the registry: the registry client's `renewClaim` (#27). On a node
+   * it is always there; it throws while the Midnight wallet is still syncing. Left out (a test,
+   * a tool that only reads), a renewal that is due raises an alert instead of going unnoticed.
    */
-  renewClaim?: (input: {
-    key: Uint8Array;
-    claimSecret: Uint8Array;
-    newExpiresAt: bigint;
-  }) => Promise<{ txId: string }>;
+  renewClaim?: RenewClaim;
   /**
    * Every title on Cardano that is pledged to one of these key hashes, found by the title
    * policy's tokens. Left out, pledges that no loan of the bank uses are not looked for.

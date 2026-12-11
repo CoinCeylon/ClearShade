@@ -1,5 +1,16 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+
+import {
+  AUDIT_TAGS_FILE,
+  membersFile as membersFileOf,
+  readAuditTags,
+  readMembers,
+  RecordsError,
+  writeAuditTags,
+  writeMembers,
+  type RecordsNetwork,
+} from "./consortium-records.js";
 
 /*
  * Onboarding one bank (#40): what a bank's node needs in .keys/ before it starts, and what the
@@ -10,6 +21,7 @@ import { dirname, resolve } from "node:path";
  *   .keys/<bank>/member-secret.hex        the bank's Midnight member secret (made here if missing)
  *   .keys/consortium/audit-tags.json      the bank's audit tag, for the consortium
  *   .keys/consortium/members.json         the bank's leaf and its index in the member tree
+ *                                         (members-undeployed.json for the local network)
  *   .keys/consortium/pepper.hex           the consortium's shared pepper (made here if missing)
  *   .keys/<bank>/pepper.hex               the bank's copy of it
  *   .keys/consortium/peers/<x>--<y>.hex   the secret two banks' nodes share (made here if missing)
@@ -19,7 +31,9 @@ import { dirname, resolve } from "node:path";
  * Nothing here prints or logs a secret, and no error quotes a file's content. What needs a
  * network (the member tree on Midnight, the registry on Cardano, the platform's admin API) goes
  * through a port; a port that is left out makes its step "to do", with how to do it.
- * This file imports no SDK, so it is tested offline.
+ * This file imports no SDK, so it is tested offline. The two consortium files are in the one
+ * format of lib/consortium-records.ts, which `pnpm deploy:midnight` writes and `pnpm audit:claim`
+ * reads as well.
  */
 
 export const BANKS = ["bank-a", "bank-b", "bank-c"] as const;
@@ -59,6 +73,8 @@ export type OnboardPorts = {
   /** The audit tag and the member leaf of a member secret, as the registry contract computes them. */
   derive: (memberSecret: Uint8Array) => { auditTag: Uint8Array; leaf: Uint8Array };
   peers: PeerStyle;
+  /** Which deployment's member tree the bank's index is recorded for. Left out: Preview. */
+  network?: RecordsNetwork;
   /** Bank C's Cardano member key hash (public), so the other banks' nodes can recognise it. */
   bankCKeyHash?: string | undefined;
   /** The member tree on Midnight, with the admin secret behind `addMember`. */
@@ -101,16 +117,6 @@ function writeNew(ports: OnboardPorts, relativePath: string, content: string): v
   writeFileSync(path, content, { flag: "wx", mode: 0o600 });
 }
 
-/** Replaces a file of public records (never a secret) in one step, with mode 0600. */
-function writeRecord(ports: OnboardPorts, relativePath: string, value: unknown): void {
-  assertIgnored(ports, relativePath);
-  const path = resolve(ports.root, relativePath);
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const temporary = `${path}.${process.pid}.tmp`;
-  writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  renameSync(temporary, path);
-}
-
 const exists = (ports: OnboardPorts, relativePath: string): boolean =>
   existsSync(resolve(ports.root, relativePath));
 
@@ -133,17 +139,15 @@ function secretOf(ports: OnboardPorts, relativePath: string): { hex: string; mad
   return { hex, made: true };
 }
 
-function readRecord<T>(ports: OnboardPorts, relativePath: string): Record<string, T> {
-  if (!exists(ports, relativePath)) return {};
-  let value: unknown;
+/** Reads one of the consortium's records. A file in another format stops the run, by name. */
+function readRecords<T>(readIt: () => T): T {
   try {
-    value = JSON.parse(read(ports, relativePath));
-  } catch {
-    throw new OnboardConflict(relativePath, "is not JSON");
+    return readIt();
+  } catch (error) {
+    if (error instanceof RecordsError)
+      throw new OnboardConflict(error.file, error.message.slice(error.file.length + 1));
+    throw error;
   }
-  if (typeof value !== "object" || value === null || Array.isArray(value))
-    throw new OnboardConflict(relativePath, "is not a JSON object");
-  return value as Record<string, T>;
 }
 
 type PeerEntry = { id: string; name: string; keyHash?: string; url: string; secret: string };
@@ -160,20 +164,21 @@ export async function onboardBank(bank: Bank, ports: OnboardPorts): Promise<Step
   const { auditTag, leaf } = ports.derive(Uint8Array.from(Buffer.from(member.hex, "hex")));
 
   // 2. The audit tag, for the consortium: it can recognise the bank's claims in an audit.
-  const tagsFile = ".keys/consortium/audit-tags.json";
-  const tags = readRecord<string>(ports, tagsFile);
+  const tagsFile = AUDIT_TAGS_FILE;
+  const tags = readRecords(() => readAuditTags(ports.root));
   const tag = toHex(auditTag);
   if (tags[bank] === tag) say("audit tag", "already", tagsFile);
   else if (tags[bank] !== undefined)
     throw new OnboardConflict(tagsFile, `holds another audit tag for ${bank} than its member secret gives`);
   else {
-    writeRecord(ports, tagsFile, { ...tags, [bank]: tag });
+    writeAuditTags(ports, { ...tags, [bank]: tag });
     say("audit tag", "done", tagsFile);
   }
 
   // 3. The member tree on Midnight.
-  const membersFile = ".keys/consortium/members.json";
-  const members = readRecord<{ leaf: string; index: number }>(ports, membersFile);
+  const network = ports.network ?? "preview";
+  const membersFile = membersFileOf(network);
+  const members = readRecords(() => readMembers(ports.root, network));
   const recorded = members[bank];
   if (recorded !== undefined && recorded.leaf !== toHex(leaf))
     throw new OnboardConflict(
@@ -190,7 +195,7 @@ export async function onboardBank(bank: Bank, ports: OnboardPorts): Promise<Step
     );
   else {
     const index = (await ports.registry.memberIndex(leaf)) ?? (await ports.registry.addMember(leaf));
-    writeRecord(ports, membersFile, { ...members, [bank]: { leaf: toHex(leaf), index } });
+    writeMembers(ports, network, { ...members, [bank]: { leaf: toHex(leaf), index } });
     say("member of the registry", "done", `${membersFile}: index ${index}`);
   }
 

@@ -29,7 +29,7 @@ Test networks only: Cardano Preprod and Midnight Preview. Nothing here has value
 | `registry` | Cardano | Built, tested and deployed |
 | `deposit` | Cardano | Built, tested and deployed |
 | `title` | Cardano | **Built and tested, not deployed.** The minting policy (`Issue`, `Retire`), the six spend invariants and all nine spend redeemers are in the blueprint. [§7](#7-title) gives its rules; its types are in [§4](#4-validators-and-their-types) |
-| `financing_registry` | Midnight | **Built in part, not deployed.** `registerClaim`, `releaseClaim` and a minimal `addMember` are written and pass their simulator tests (#12). `renewClaim`, `removeMember` and the Preview deployment follow in #27. See [§9](#9-midnight-financing_registry) |
+| `financing_registry` | Midnight | **Built, not deployed.** All five circuits (`registerClaim`, `renewClaim`, `releaseClaim`, `addMember`, `removeMember`) are written and pass their simulator tests (#12, #27). The Preview deployment follows (#27). See [§9](#9-midnight-financing_registry) |
 
 The table above is written by hand. The generated parts below show what the blueprint and the deployment files hold, so they are the check on it.
 
@@ -438,11 +438,12 @@ The TypeScript codecs in `packages/cardano` are held to Aiken's bytes by the gol
 | What | Where |
 | --- | --- |
 | Source | `contracts/midnight/financing_registry.compact` (Compact language 0.29, toolchain 0.37.0) |
-| Compiled output | `contracts/midnight/managed/financing_registry/`: the contract module, the circuit files and the verifier keys, committed. The prover keys (67 MB) are not committed; `pnpm --filter @clearshade/financing-registry compact` writes them again, and the committed manifest holds their SHA-256 |
+| Compiled output | `contracts/midnight/managed/financing_registry/`: the contract module, the circuit files and the verifier keys, committed. The prover keys (90 MB) are not committed; `pnpm --filter @clearshade/financing-registry compact` writes them again, and the committed manifest holds their SHA-256 |
 | Witnesses, constants, error codes | `contracts/midnight/src/` (`witnesses.ts`, `constants.ts`, `errors.ts`) |
 | Simulator tests | `contracts/midnight/src/test/`, run with `pnpm --filter @clearshade/financing-registry test`. They need no compiler, node or proof server |
-| TypeScript client and claims reader | `packages/midnight` (#29): `@clearshade/midnight` reads claims from the indexer with no wallet and no secret; `@clearshade/midnight/registry` calls the circuits. `renewClaim` and `removeMember` join the client when #27 adds the circuits |
-| Local deployment and smoke run | `pnpm deploy:midnight --network undeployed`, then `pnpm midnight:smoke --network undeployed` ([SETUP.md §8](SETUP.md#8-the-financing-registry-on-the-local-midnight-network-12)) |
+| TypeScript client and claims reader | `packages/midnight` (#29): `@clearshade/midnight` reads claims from the indexer with no wallet and no secret; `@clearshade/midnight/registry` calls the five circuits |
+| Deployment and smoke run | `pnpm deploy:midnight --network undeployed\|preview`, then `pnpm midnight:smoke` with the same network ([SETUP.md §8](SETUP.md#8-the-financing-registry-on-the-local-midnight-network-12)). The Preview deployment itself has not been made yet |
+| The auditor's check | `pnpm audit:claim --network preview --key <hex>`: which member registered a claim, from the consortium's audit tags (`scripts/src/lib/audit-claim.ts`). The tags and the party-to-index map are in `.keys/consortium/`, never in git |
 
 <!-- BEGIN GENERATED: midnight-deployed -->
 
@@ -491,7 +492,9 @@ struct Claim {
 
 Checking whether a shipment is financed needs no transaction: a bank node computes the key and reads `claims` from the Midnight indexer.
 
-In the contract today: `registerClaim`, `releaseClaim` and `addMember`. `renewClaim` and `removeMember` are designed and not written yet (#27). `releaseClaim` asks for the claim secret only, not for membership, so a bank that has been removed can still release what it registered.
+`renewClaim` and `releaseClaim` ask for the claim secret only, not for membership, so a bank that has been removed can still renew and release what it registered; what it cannot do is register a new claim. A claim that has expired cannot be renewed: its key is free, and taking it again is a `registerClaim`.
+
+`removeMember(index)` writes the zero leaf over the leaf at `index` (`members.insertIndex(default<Bytes<32>>, index)`: the value first, then the index, as the 0.37.0 compiler accepts it). The place is not handed out again, and the tree keeps no old root, so a proof built before any membership change fails and the caller builds it again with a fresh path. A circuit cannot read the tree's first free index, so the contract cannot tell an index that holds a member from one that never did: an index beyond the last member uses up the places before it. The client in `packages/midnight` therefore asks for the member's leaf as well as its index, and refuses before any transaction unless the ledger shows that leaf at that index.
 
 ### What a call makes public
 
@@ -500,8 +503,10 @@ Read from the public part of each call in the simulator tests (`register_reveals
 | Call | Public | Private (goes to the bank's own proof server only) |
 | --- | --- | --- |
 | `registerClaim` | The shipment key, `registered_at`, `expires_at`, the member tree's root, `owner_commitment`, `audit_commitment`, and whether a claim was already stored under the key | The member secret, the audit tag, the member's leaf, the Merkle path, the claim secret |
+| `renewClaim` | The shipment key, the new `expires_at` and the claim that was stored under it | The claim secret |
 | `releaseClaim` | The shipment key and the claim that was stored under it | The claim secret |
 | `addMember` | The new leaf and the admin commitment it is checked against | The admin secret |
+| `removeMember` | The index and the admin commitment it is checked against | The admin secret |
 
 Two members registering the same key at the same time with the same claim secret produce the same public data except for `audit_commitment`, and that value can be recomputed only with the member's audit tag, which the member and the consortium auditor hold. An observer therefore learns that some member financed the shipment behind a key, when, and until when; not which member. The contract does not hide who paid the transaction fee: that is a wallet question, open in DESIGN [§17](DESIGN.md#17-open-items-to-verify).
 
@@ -521,7 +526,7 @@ No witness value is published. The secrets stay in the bank node or the admin to
 - **The unit of block time is seconds.** `blockTimeLt` and `blockTimeGte` compare whole seconds since the Unix epoch, so `max_claim_life` is `31536000` and the one-hour window is `3600`. The evidence is in DESIGN [§17](DESIGN.md#17-open-items-to-verify). The Midnight indexer reports block times in milliseconds; `toBlockTime` converts them.
 - **Still to confirm: the same check against a node.** The smoke script repeats it on the local network. It has not been run yet.
 - **Still to confirm: the contract address on Preview**, which the generated part above shows once the contract is deployed (#27).
-- **The compiled output will change.** #27 adds two circuits and compiles again; the output committed then is the deployed one and is frozen, because recompiling can change the verifier keys the bank nodes must match.
+- **The compiled output is that of all five circuits** (#27). Adding `renewClaim` and `removeMember` left the circuit files and verifier keys of the other three byte for byte as they were. The output committed at the Preview deployment is frozen, because recompiling can change the verifier keys the bank nodes must match.
 
 ## 10. Values shared between the chains
 

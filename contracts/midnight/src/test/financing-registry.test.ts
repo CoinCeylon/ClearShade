@@ -23,7 +23,7 @@ import { canonical, collectBytes, fieldBytes, needle, reveals } from "./public-b
 import { ADMIN, FinancingRegistrySimulator } from "./simulator.js";
 
 /*
- * Simulator tests for financing_registry (DESIGN §6.6, issue #12). Every secret here is a
+ * Simulator tests for financing_registry (DESIGN §6.6, issues #12 and #27). Every secret here is a
  * fixed, obviously fake test vector: 32 copies of one byte.
  */
 
@@ -47,6 +47,8 @@ const leafOf = (memberSecret: Uint8Array) => pureCircuits.memberLeaf(tagOf(membe
 
 const LEAF_A = leafOf(BANK_A_SECRET);
 const LEAF_B = leafOf(BANK_B_SECRET);
+/** What removeMember writes over a leaf: 32 zero bytes. */
+const ZERO_LEAF = new Uint8Array(32);
 
 type Party = "bank-a" | "bank-b" | "outsider" | "stranger";
 
@@ -94,6 +96,12 @@ function register(
 /** The claims of a ledger as plain data, to compare a ledger before and after a refused call. */
 const claimsOf = (ledger: Ledger): [string, Claim][] =>
   [...ledger.claims].map(([key, claim]): [string, Claim] => [toHex(key), claim]);
+
+/** The index of a leaf in the member tree, read from its path: bit n is set where level n goes right. */
+const indexOf = (ledger: Ledger, leaf: Uint8Array): bigint | undefined =>
+  ledger.members
+    .findPathForLeaf(leaf)
+    ?.path.reduce((index, step, level) => (step.goes_left ? index : index + (1n << BigInt(level))), 0n);
 
 const claimFor = (simulator: FinancingRegistrySimulator, key = KEY): Claim => {
   const ledger = simulator.ledger();
@@ -648,22 +656,13 @@ describe("financing_registry", () => {
       expect(simulator.ledger().claims.member(KEY)).toBe(true);
     });
 
-    it("refuses a caller whose admin secret is not the deployer's", async () => {
+    it("gives each leaf the next free index, in the order they were added", async () => {
       const simulator = await deployWithMembers();
-      simulator.addParty("impostor", createRegistryPrivateState({ adminSecret: filled(0xee) }));
-      const before = simulator.ledger().members.root().field;
-
-      await expect(simulator.as("impostor").addMember(leafOf(OUTSIDER_SECRET))).rejects.toThrow(
-        "failed assert: Only the admin can do this",
-      );
-      expect(simulator.ledger().members.root().field).toBe(before);
-    });
-
-    it("refuses a caller with no admin secret, a member bank included", async () => {
-      const simulator = await deployWithMembers();
-      await expect(simulator.as("bank-a").addMember(leafOf(OUTSIDER_SECRET))).rejects.toThrow(
-        WITNESS_ERRORS.noAdminSecret,
-      );
+      const ledger = await simulator.as(ADMIN).addMember(leafOf(OUTSIDER_SECRET));
+      expect(indexOf(ledger, LEAF_A)).toBe(0n);
+      expect(indexOf(ledger, LEAF_B)).toBe(1n);
+      expect(indexOf(ledger, leafOf(OUTSIDER_SECRET))).toBe(2n);
+      expect(ledger.members.firstFree()).toBe(3n);
     });
 
     // 1,022 circuit calls to fill the tree: about 11 seconds on an idle laptop. On a CI runner,
@@ -684,6 +683,517 @@ describe("financing_registry", () => {
       );
       // A full tree still serves its members.
       await register(simulator, "bank-b", T0);
+    });
+  });
+
+  describe("non_admin_cannot_add_member", () => {
+    it("refuses a caller whose admin secret is not the deployer's", async () => {
+      const simulator = await deployWithMembers();
+      simulator.addParty("impostor", createRegistryPrivateState({ adminSecret: filled(0xee) }));
+      const before = simulator.ledger().members.root().field;
+
+      await expect(simulator.as("impostor").addMember(leafOf(OUTSIDER_SECRET))).rejects.toThrow(
+        "failed assert: Only the admin can do this",
+      );
+      expect(simulator.ledger().members.root().field).toBe(before);
+    });
+
+    it("refuses a caller with no admin secret, a member bank included", async () => {
+      const simulator = await deployWithMembers();
+      await expect(simulator.as("bank-a").addMember(leafOf(OUTSIDER_SECRET))).rejects.toThrow(
+        WITNESS_ERRORS.noAdminSecret,
+      );
+    });
+
+    it("refuses a dishonest prover that answers the admin witness with a guess", async () => {
+      const simulator = await deployWithMembers();
+      const before = simulator.ledger().members.root().field;
+      // The commitment is public; its preimage is not. A witness is untrusted input.
+      simulator.useWitnesses({
+        adminSecret: ({ privateState }) => [privateState, simulator.ledger().admin_commitment],
+      });
+      await expect(simulator.as("bank-a").addMember(leafOf(OUTSIDER_SECRET))).rejects.toThrow(
+        "failed assert: Only the admin can do this",
+      );
+      expect(simulator.ledger().members.root().field).toBe(before);
+    });
+  });
+
+  describe("admin_removes_member", () => {
+    it("writes the zero leaf over the member's leaf: the leaf is gone and the root moves", async () => {
+      const simulator = await deployWithMembers();
+      const before = simulator.ledger();
+      expect(indexOf(before, LEAF_A)).toBe(0n);
+
+      const after = await simulator.as(ADMIN).removeMember(0n);
+      expect(after.members.findPathForLeaf(LEAF_A)).toBeUndefined();
+      expect(after.members.root().field).not.toBe(before.members.root().field);
+      // The place holds the zero leaf now, and it is not handed out again.
+      expect(indexOf(after, ZERO_LEAF)).toBe(0n);
+      expect(after.members.firstFree()).toBe(2n);
+      // The other member is where it was.
+      expect(indexOf(after, LEAF_B)).toBe(1n);
+      // The removal publishes the index and nothing of the admin.
+      const call = simulator.lastCall;
+      if (call === undefined) throw new Error("the removal left no record");
+      expect(reveals(call.public, ADMIN_SECRET)).toBe(false);
+      expect(reveals(call.privateTranscriptOutputs, ADMIN_SECRET)).toBe(true);
+    });
+
+    it("leaves every claim on the ledger, the removed member's included", async () => {
+      const simulator = await deployWithMembers();
+      await register(simulator, "bank-a", T0);
+      await register(simulator, "bank-b", T0, { key: OTHER_KEY });
+      const before = claimsOf(simulator.ledger());
+
+      const after = await simulator.as(ADMIN).removeMember(0n);
+      expect(claimsOf(after)).toEqual(before);
+      // A live claim of a removed member still blocks the key.
+      await expect(register(simulator, "bank-b", T0 + 60n)).rejects.toThrow(
+        "failed assert: Shipment already has an active claim",
+      );
+    });
+
+    it("removing the same place twice changes nothing the second time", async () => {
+      const simulator = await deployWithMembers();
+      const once = await simulator.as(ADMIN).removeMember(1n);
+      const twice = await simulator.removeMember(1n);
+      expect(twice.members.root().field).toBe(once.members.root().field);
+      expect(twice.members.firstFree()).toBe(2n);
+    });
+
+    it("a bank that is added again gets a new place, and can register from it", async () => {
+      const simulator = await deployWithMembers();
+      await simulator.as(ADMIN).removeMember(0n);
+      const ledger = await simulator.addMember(LEAF_A);
+      expect(indexOf(ledger, LEAF_A)).toBe(2n);
+      await register(simulator, "bank-a", T0);
+      expect(simulator.ledger().claims.member(KEY)).toBe(true);
+    });
+
+    it("refuses an index outside the tree", async () => {
+      const simulator = await deployWithMembers();
+      const before = simulator.ledger().members.root().field;
+      for (const index of [BigInt(MAX_MEMBERS), BigInt(MAX_MEMBERS) + 1n, 2n ** 64n - 1n])
+        await expect(simulator.as(ADMIN).removeMember(index)).rejects.toThrow(
+          "failed assert: Member index out of range",
+        );
+      expect(simulator.ledger().members.root().field).toBe(before);
+    });
+
+    // A circuit cannot read the tree's first free index, so the contract cannot tell an index
+    // that holds a member from one that never did. This holds the consequence in place: the
+    // callers (packages/midnight, the scripts) refuse such an index before any transaction.
+    it("an index no member was added at uses up the places before it", async () => {
+      const simulator = await deployWithMembers();
+      const ledger = await simulator.as(ADMIN).removeMember(7n);
+      expect(ledger.members.firstFree()).toBe(8n);
+      expect(indexOf(await simulator.addMember(leafOf(OUTSIDER_SECRET)), leafOf(OUTSIDER_SECRET))).toBe(8n);
+      // The members that were there are untouched.
+      expect(indexOf(simulator.ledger(), LEAF_A)).toBe(0n);
+      await register(simulator, "bank-a", T0);
+    });
+  });
+
+  describe("non_admin_cannot_remove_member", () => {
+    it("refuses a caller whose admin secret is not the deployer's", async () => {
+      const simulator = await deployWithMembers();
+      simulator.addParty("impostor", createRegistryPrivateState({ adminSecret: filled(0xee) }));
+      const before = simulator.ledger().members.root().field;
+
+      await expect(simulator.as("impostor").removeMember(0n)).rejects.toThrow(
+        "failed assert: Only the admin can do this",
+      );
+      expect(simulator.ledger().members.root().field).toBe(before);
+      expect(simulator.ledger().members.findPathForLeaf(LEAF_A)).toBeDefined();
+    });
+
+    it("refuses a caller with no admin secret: a member cannot remove a rival, or itself", async () => {
+      const simulator = await deployWithMembers();
+      for (const index of [0n, 1n])
+        await expect(simulator.as("bank-b").removeMember(index)).rejects.toThrow(
+          WITNESS_ERRORS.noAdminSecret,
+        );
+      expect(simulator.ledger().members.findPathForLeaf(LEAF_A)).toBeDefined();
+    });
+
+    it("checks the admin before the index: a stranger learns nothing from the refusal", async () => {
+      const simulator = await deployWithMembers();
+      simulator.addParty("impostor", createRegistryPrivateState({ adminSecret: filled(0xee) }));
+      await expect(simulator.as("impostor").removeMember(BigInt(MAX_MEMBERS))).rejects.toThrow(
+        "failed assert: Only the admin can do this",
+      );
+    });
+  });
+
+  describe("removed_member_proof_fails", () => {
+    it("the removed bank has no path any more: the honest witness stops before any proof", async () => {
+      const simulator = await deployWithMembers();
+      // Bank A registers while it is a member.
+      await register(simulator, "bank-a", T0);
+      await simulator.as(ADMIN).removeMember(0n);
+
+      await expect(register(simulator, "bank-a", T0 + 60n, { key: OTHER_KEY })).rejects.toThrow(
+        WITNESS_ERRORS.notAMember,
+      );
+      expect(simulator.ledger().claims.member(OTHER_KEY)).toBe(false);
+      // The other member is not affected.
+      await register(simulator, "bank-b", T0 + 60n, { key: OTHER_KEY });
+    });
+
+    it("the path it had while it was a member is refused: its root is no longer the tree's", async () => {
+      const simulator = await deployWithMembers();
+      const old = simulator.ledger().members.findPathForLeaf(LEAF_A);
+      if (old === undefined) throw new Error("bank A's leaf is missing from the test tree");
+      await simulator.as(ADMIN).removeMember(0n);
+
+      simulator.useWitnesses({ memberPath: ({ privateState }) => [privateState, old] });
+      await expect(register(simulator, "bank-a", T0 + 60n)).rejects.toThrow("failed assert: Not a member");
+      expect(simulator.ledger().claims.isEmpty()).toBe(true);
+    });
+
+    it("its own leaf grafted onto the path of the place it had is refused: the root is wrong", async () => {
+      const simulator = await deployWithMembers();
+      await simulator.as(ADMIN).removeMember(0n);
+      simulator.useWitnesses({
+        memberPath: ({ privateState, ledger }, leaf) => [
+          privateState,
+          { leaf, path: ledger.members.pathForLeaf(0n, ZERO_LEAF).path },
+        ],
+      });
+      await expect(register(simulator, "bank-a", T0 + 60n)).rejects.toThrow("failed assert: Not a member");
+    });
+
+    it("the path of the zero leaf itself is refused: no member secret hashes to it", async () => {
+      const simulator = await deployWithMembers();
+      await simulator.as(ADMIN).removeMember(0n);
+      simulator.useWitnesses({
+        memberPath: ({ privateState, ledger }) => [privateState, ledger.members.pathForLeaf(0n, ZERO_LEAF)],
+      });
+      await expect(register(simulator, "bank-a", T0 + 60n)).rejects.toThrow(
+        "failed assert: Path is not for this member",
+      );
+    });
+  });
+
+  describe("path_from_before_membership_change_fails", () => {
+    /** Bank A's path as it is now, to be presented later by a prover that did not refresh it. */
+    const pathOfBankA = (simulator: FinancingRegistrySimulator) => {
+      const path = simulator.ledger().members.findPathForLeaf(LEAF_A);
+      if (path === undefined) throw new Error("bank A's leaf is missing from the test tree");
+      return path;
+    };
+
+    it("a path built before another member was added is refused, and a fresh one is accepted", async () => {
+      const simulator = await deployWithMembers();
+      const stale = pathOfBankA(simulator);
+      await simulator.as(ADMIN).addMember(leafOf(OUTSIDER_SECRET));
+
+      simulator.useWitnesses({ memberPath: ({ privateState }) => [privateState, stale] });
+      await expect(register(simulator, "bank-a", T0)).rejects.toThrow("failed assert: Not a member");
+      expect(simulator.ledger().claims.isEmpty()).toBe(true);
+
+      // Bank A is still a member: the honest witness reads the path from the current tree.
+      simulator.useWitnesses();
+      await register(simulator, "bank-a", T0);
+      expect(simulator.ledger().claims.member(KEY)).toBe(true);
+    });
+
+    it("a path built before another member was removed is refused, and a fresh one is accepted", async () => {
+      const simulator = await deployWithMembers();
+      const stale = pathOfBankA(simulator);
+      // Bank B, at index 1, is removed. Bank A's leaf does not move, its path does.
+      await simulator.as(ADMIN).removeMember(1n);
+
+      simulator.useWitnesses({ memberPath: ({ privateState }) => [privateState, stale] });
+      await expect(register(simulator, "bank-a", T0)).rejects.toThrow("failed assert: Not a member");
+
+      simulator.useWitnesses();
+      await register(simulator, "bank-a", T0);
+      expect(simulator.ledger().claims.member(KEY)).toBe(true);
+    });
+
+    it("the tree keeps no old root: the root before a change is not accepted after it", async () => {
+      const simulator = await deployWithMembers();
+      const before = simulator.ledger().members.root();
+      const after = await simulator.as(ADMIN).addMember(leafOf(OUTSIDER_SECRET));
+      expect(after.members.checkRoot(after.members.root())).toBe(true);
+      expect(after.members.checkRoot(before)).toBe(false);
+    });
+  });
+
+  describe("removed_member_can_still_release_own_claim", () => {
+    it("releases the claim it registered as a member, and the key is free for the others", async () => {
+      const simulator = await deployWithMembers();
+      await register(simulator, "bank-a", T0);
+      await simulator.as(ADMIN).removeMember(0n);
+
+      const ledger = await simulator.as("bank-a").releaseClaim(KEY);
+      expect(ledger.claims.member(KEY)).toBe(false);
+      await register(simulator, "bank-b", T0 + 60n);
+      expect(toHex(claimFor(simulator).owner_commitment)).toBe(
+        toHex(pureCircuits.ownerCommitment(CLAIM_SECRET_B)),
+      );
+    });
+
+    it("can renew it as well, so a live pledge stays covered until it ends", async () => {
+      const simulator = await deployWithMembers();
+      await register(simulator, "bank-a", T0);
+      await simulator.as(ADMIN).removeMember(0n);
+
+      const ledger = await simulator
+        .as("bank-a")
+        .setBlockTime(T0 + 60n)
+        .renewClaim(KEY, T0 + 2n * WEEK);
+      expect(ledger.claims.lookup(KEY).expires_at).toBe(T0 + 2n * WEEK);
+      // What it cannot do is take a new key.
+      await expect(register(simulator, "bank-a", T0 + 60n, { key: OTHER_KEY })).rejects.toThrow(
+        WITNESS_ERRORS.notAMember,
+      );
+    });
+  });
+
+  describe("renew_extends_expiry", () => {
+    it("moves expires_at and nothing else of the claim", async () => {
+      const simulator = await deployWithMembers();
+      await register(simulator, "bank-a", T0);
+      const before = claimFor(simulator);
+
+      const ledger = await simulator
+        .as("bank-a")
+        .setBlockTime(T0 + 3_600n)
+        .renewClaim(KEY, T0 + 5n * WEEK);
+      expect(ledger.claims.size()).toBe(1n);
+      expect(ledger.claims.lookup(KEY)).toEqual({ ...before, expires_at: T0 + 5n * WEEK });
+    });
+
+    it("the key stays taken until the new expiry, and is free from that second on", async () => {
+      const simulator = await deployWithMembers();
+      await register(simulator, "bank-a", T0);
+      await simulator.as("bank-a").renewClaim(KEY, T0 + 2n * WEEK);
+
+      // Past the first expiry, before the new one.
+      await expect(register(simulator, "bank-b", T0 + 2n * WEEK - 1n)).rejects.toThrow(
+        "failed assert: Shipment already has an active claim",
+      );
+      await register(simulator, "bank-b", T0 + 2n * WEEK);
+    });
+
+    it("can be renewed again and again, one second at a time if the owner likes", async () => {
+      const simulator = await deployWithMembers();
+      await register(simulator, "bank-a", T0);
+      simulator.as("bank-a");
+      await simulator.renewClaim(KEY, T0 + WEEK + 1n);
+      const ledger = await simulator.renewClaim(KEY, T0 + 3n * WEEK);
+      expect(ledger.claims.lookup(KEY).expires_at).toBe(T0 + 3n * WEEK);
+    });
+
+    it("does not touch another claim", async () => {
+      const simulator = await deployWithMembers();
+      await register(simulator, "bank-a", T0);
+      await register(simulator, "bank-b", T0, { key: OTHER_KEY });
+      const other = claimFor(simulator, OTHER_KEY);
+      await simulator.as("bank-a").renewClaim(KEY, T0 + 2n * WEEK);
+      expect(claimFor(simulator, OTHER_KEY)).toEqual(other);
+    });
+
+    it("publishes the key, the new expiry and the claim it read, and nothing of the owner", async () => {
+      const simulator = await deployWithMembers();
+      await register(simulator, "bank-a", T0);
+      const claim = claimFor(simulator);
+      await simulator.renewClaim(KEY, T0 + 2n * WEEK);
+      const call = simulator.lastCall;
+      if (call === undefined) throw new Error("the renewal left no record");
+
+      for (const [name, secret] of Object.entries({
+        "member secret": BANK_A_SECRET,
+        "audit tag": tagOf(BANK_A_SECRET),
+        "member leaf": LEAF_A,
+        "claim secret": CLAIM_SECRET_A,
+      }))
+        expect(reveals(call.public, secret), `${name} in the public transcript`).toBe(false);
+      const long = [...new Set(collectBytes(call.public).filter((hex) => hex.length > 32))];
+      expect(long.sort()).toEqual([KEY, claim.owner_commitment, claim.audit_commitment].map(needle).sort());
+      // Renewal never asks for the member secret, so it cannot leak it, and it needs no path.
+      expect(reveals(call.privateTranscriptOutputs, CLAIM_SECRET_A)).toBe(true);
+      expect(reveals(call.privateTranscriptOutputs, BANK_A_SECRET)).toBe(false);
+    });
+  });
+
+  describe("renew_by_non_owner_fails", () => {
+    it("refuses a member that holds a different claim secret for the key", async () => {
+      const simulator = await deployWithMembers();
+      await register(simulator, "bank-a", T0);
+      const before = claimsOf(simulator.ledger());
+
+      simulator.as("bank-b");
+      simulator.setPrivateState(withClaimSecret(simulator.privateState(), KEY, CLAIM_SECRET_B));
+      await expect(simulator.renewClaim(KEY, T0 + 2n * WEEK)).rejects.toThrow(
+        "failed assert: Not the claim owner",
+      );
+      expect(claimsOf(simulator.ledger())).toEqual(before);
+    });
+
+    it("refuses a party that holds no claim secret for the key", async () => {
+      const simulator = await deployWithMembers();
+      await register(simulator, "bank-a", T0);
+      await expect(simulator.as("bank-b").renewClaim(KEY, T0 + 2n * WEEK)).rejects.toThrow(
+        WITNESS_ERRORS.noClaimSecret,
+      );
+      expect(claimFor(simulator).expires_at).toBe(T0 + WEEK);
+    });
+
+    it("refuses the admin: administering the members gives no hold on a claim", async () => {
+      const simulator = await deployWithMembers();
+      await register(simulator, "bank-a", T0);
+      simulator.as(ADMIN);
+      simulator.setPrivateState(withClaimSecret(simulator.privateState(), KEY, ADMIN_SECRET));
+      await expect(simulator.renewClaim(KEY, T0 + 2n * WEEK)).rejects.toThrow(
+        "failed assert: Not the claim owner",
+      );
+    });
+
+    it("refuses a key that has no claim", async () => {
+      const simulator = await deployWithMembers();
+      simulator.as("bank-a");
+      simulator.setPrivateState(withClaimSecret(simulator.privateState(), KEY, CLAIM_SECRET_A));
+      await expect(simulator.renewClaim(KEY, T0 + WEEK)).rejects.toThrow(
+        "failed assert: No claim for this key",
+      );
+      expect(simulator.ledger().claims.isEmpty()).toBe(true);
+    });
+
+    it("the first owner cannot renew the claim of the bank that took the key after it expired", async () => {
+      const simulator = await deployWithMembers();
+      await register(simulator, "bank-a", T0);
+      await register(simulator, "bank-b", T0 + WEEK);
+      await expect(
+        simulator
+          .as("bank-a")
+          .setBlockTime(T0 + WEEK + 60n)
+          .renewClaim(KEY, T0 + 4n * WEEK),
+      ).rejects.toThrow("failed assert: Not the claim owner");
+    });
+  });
+
+  describe("renew_after_expiry_fails", () => {
+    it("accepts a renewal one second before the expiry and refuses it from the expiry on", async () => {
+      const simulator = await deployWithMembers();
+      const expiresAt = T0 + WEEK;
+      await register(simulator, "bank-a", T0, { expiresAt });
+      simulator.as("bank-a");
+
+      for (const now of [expiresAt, expiresAt + 1n, expiresAt + WEEK])
+        await expect(simulator.setBlockTime(now).renewClaim(KEY, now + WEEK)).rejects.toThrow(
+          "failed assert: Claim has expired",
+        );
+      expect(claimFor(simulator).expires_at).toBe(expiresAt);
+
+      const ledger = await simulator.setBlockTime(expiresAt - 1n).renewClaim(KEY, expiresAt + WEEK);
+      expect(ledger.claims.lookup(KEY).expires_at).toBe(expiresAt + WEEK);
+    });
+
+    it("an expired claim is not brought back: the key is free, and a rival may take it", async () => {
+      const simulator = await deployWithMembers();
+      await register(simulator, "bank-a", T0);
+      await expect(
+        simulator
+          .as("bank-a")
+          .setBlockTime(T0 + WEEK)
+          .renewClaim(KEY, T0 + 3n * WEEK),
+      ).rejects.toThrow("failed assert: Claim has expired");
+      await register(simulator, "bank-b", T0 + WEEK);
+    });
+  });
+
+  describe("renew_not_later_fails", () => {
+    it("refuses the same expiry and any earlier one, and accepts one second more", async () => {
+      const simulator = await deployWithMembers();
+      const expiresAt = T0 + 2n * WEEK;
+      await register(simulator, "bank-a", T0, { expiresAt });
+      simulator.as("bank-a");
+
+      for (const candidate of [expiresAt, expiresAt - 1n, T0 + WEEK, T0 + 1n, 0n])
+        await expect(simulator.renewClaim(KEY, candidate)).rejects.toThrow(
+          "failed assert: New expiry must be later",
+        );
+      expect(claimFor(simulator).expires_at).toBe(expiresAt);
+
+      const ledger = await simulator.renewClaim(KEY, expiresAt + 1n);
+      expect(ledger.claims.lookup(KEY).expires_at).toBe(expiresAt + 1n);
+    });
+  });
+
+  describe("expiry_beyond_cap_refused_on_renew", () => {
+    it("refuses one second past registered_at + max_claim_life", async () => {
+      const simulator = await deployWithMembers();
+      await register(simulator, "bank-a", T0);
+      await expect(simulator.as("bank-a").renewClaim(KEY, T0 + MAX_CLAIM_LIFE + 1n)).rejects.toThrow(
+        "failed assert: Expiry beyond lifetime cap",
+      );
+      expect(claimFor(simulator).expires_at).toBe(T0 + WEEK);
+    });
+
+    it("counts the cap from registered_at: not from the block time, and not from the last renewal", async () => {
+      const simulator = await deployWithMembers(10n * WEEK);
+      await register(simulator, "bank-a", T0);
+      simulator.as("bank-a");
+      // Renewed late in its life, a claim gains nothing beyond the cap it was born with.
+      await simulator.setBlockTime(T0 + WEEK - 60n).renewClaim(KEY, T0 + 9n * WEEK);
+      await expect(
+        simulator.setBlockTime(T0 + 9n * WEEK - 60n).renewClaim(KEY, T0 + 10n * WEEK + 1n),
+      ).rejects.toThrow("failed assert: Expiry beyond lifetime cap");
+      expect(claimFor(simulator).expires_at).toBe(T0 + 9n * WEEK);
+    });
+
+    it("counts it from the registered_at the claim holds, when that lies behind the block time", async () => {
+      const simulator = await deployWithMembers();
+      const registeredAt = T0 - 600n;
+      await register(simulator, "bank-a", T0, { registeredAt });
+      await expect(simulator.as("bank-a").renewClaim(KEY, T0 + MAX_CLAIM_LIFE)).rejects.toThrow(
+        "failed assert: Expiry beyond lifetime cap",
+      );
+    });
+
+    it("uses the cap the contract was deployed with", async () => {
+      const simulator = await deployWithMembers(100n);
+      await register(simulator, "bank-a", T0, { expiresAt: T0 + 50n });
+      await expect(simulator.as("bank-a").renewClaim(KEY, T0 + 101n)).rejects.toThrow(
+        "failed assert: Expiry beyond lifetime cap",
+      );
+    });
+
+    it("a claim at its cap can only run out: after it, the key is free for anyone", async () => {
+      const simulator = await deployWithMembers(100n);
+      await register(simulator, "bank-a", T0, { expiresAt: T0 + 100n });
+      await expect(
+        simulator
+          .as("bank-a")
+          .setBlockTime(T0 + 99n)
+          .renewClaim(KEY, T0 + 101n),
+      ).rejects.toThrow("failed assert: Expiry beyond lifetime cap");
+      await register(simulator, "bank-b", T0 + 100n, { expiresAt: T0 + 150n });
+    });
+  });
+
+  describe("renew_up_to_cap_exactly_succeeds", () => {
+    it("accepts registered_at + max_claim_life to the second", async () => {
+      const simulator = await deployWithMembers();
+      await register(simulator, "bank-a", T0);
+      const ledger = await simulator.as("bank-a").renewClaim(KEY, T0 + MAX_CLAIM_LIFE);
+      expect(ledger.claims.lookup(KEY).expires_at).toBe(T0 + MAX_CLAIM_LIFE);
+      // And from there, nothing later.
+      await expect(simulator.renewClaim(KEY, T0 + MAX_CLAIM_LIFE + 1n)).rejects.toThrow(
+        "failed assert: Expiry beyond lifetime cap",
+      );
+    });
+
+    it("the cap is the registered_at the claim holds plus the life, not the block time plus the life", async () => {
+      const simulator = await deployWithMembers();
+      const registeredAt = T0 - 600n;
+      await register(simulator, "bank-a", T0, { registeredAt });
+      const ledger = await simulator.as("bank-a").renewClaim(KEY, registeredAt + MAX_CLAIM_LIFE);
+      expect(ledger.claims.lookup(KEY).expires_at).toBe(registeredAt + MAX_CLAIM_LIFE);
     });
   });
 

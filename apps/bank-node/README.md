@@ -229,9 +229,14 @@ not:
   see the price, the share and the account to pay, never the loan or the client, and no screen
   names the bank that lent. The member secret, claim secrets, nonces, key derivation paths and the
   pepper are in no answer at all.
-- **Not built yet.** `POST /api/loans/{id}/release-pledge` and `POST /api/claims/{id}/renew` answer
-  `501`: the platform does not build a `ReleasePledge` transaction yet, and the registry contract
-  has no circuit that renews a claim (see Reconciliation).
+- **Renewing a claim.** `POST /api/claims/{id}/renew` moves a claim's expiry with the registry's
+  `renewClaim` circuit, for an approver. The registry's own record and block time decide what is
+  possible: the claim must be live there, the new expiry later than the present one and within one
+  year of registration. The node rounds the date up to a whole week, so that the expiry does not
+  show the tenor, and answers with the expiry it set. A claim whose loan is closed is not renewed:
+  it is released.
+- **Not built yet.** `POST /api/loans/{id}/release-pledge` answers `501`: the platform does not
+  build a `ReleasePledge` transaction yet.
 
 ## Reconciliation
 
@@ -264,10 +269,14 @@ the node's own clock only tells how long a case has been waiting. What a run doe
   `GET /api/alerts` lists the live ones and `POST /api/alerts/{id}/ack` records that an officer
   has seen one.
 
-Two parts wait for other work and are tested with stand-ins only. The registry contract has no
-circuit that renews a claim, so on a real node a renewal that falls due raises the critical alert
-`renewal_failed` and changes nothing. And looking for pledges on the bank's keys that no loan
-explains needs a reader of every title on Cardano, which the Koios reader does not have.
+A renewal is the registry's `renewClaim` circuit, called through the bank's Midnight wallet. While
+that wallet is still syncing, or when the call fails, a renewal that falls due raises the critical
+alert `renewal_failed`; the next run tries again and the alert resolves itself. When the outcome
+of a renewal was not seen, the registry is read, and a renewal it shows is recorded.
+
+One part waits for other work and is tested with a stand-in only: looking for pledges on the
+bank's keys that no loan explains needs a reader of every title on Cardano, which the Koios reader
+does not have.
 
 ## Three banks on one machine
 

@@ -3,14 +3,16 @@
  * it paid, renewal, the alerts and the one-run-at-a-time lock. The rules themselves are tested
  * as a table in reconcile-decide.test.ts.
  *
- * Everything outside the node is a fake (console-world.ts); only the database is real. The
- * registry has no renewal circuit yet, so a renewal here goes through a fake port.
+ * Everything outside the node is a fake (console-world.ts); only the database is real. A
+ * renewal goes through the registry client to the contract simulator, as on a node (#27).
  * TEST VALUES ONLY: every key, secret and reference here is a fixed pattern written in a test file.
  */
+import { MidnightNetworkError } from "@clearshade/midnight";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { refKey } from "../src/chain/reader.js";
 import { tick } from "../src/console/flow.js";
+import { MidnightNotReady } from "../src/midnight/client.js";
 import { RENEW_EXTENSION_S, roundUpToWeekSeconds } from "../src/reconcile/decide.js";
 import {
   RECONCILE_LOCK_KEY,
@@ -146,29 +148,6 @@ describeWithDatabase("the reconciliation job", () => {
     return row;
   };
 
-  /** A registry that can renew: the fake port, and a reader that shows what it was told. */
-  function renewableRegistry(): { calls: { newExpiresAt: bigint }[] } {
-    const calls: { newExpiresAt: bigint }[] = [];
-    const renewed = new Map<string, bigint>();
-    const reader = world.deps.midnight.reader;
-    world.deps.midnight.reader = {
-      ...reader,
-      readClaim: async (key) => {
-        const claim = await reader.readClaim(key);
-        const expiresAt = renewed.get(Buffer.from(key).toString("hex"));
-        return claim === null || expiresAt === undefined ? claim : { ...claim, expiresAt };
-      },
-    };
-    world.console.reconcile = {
-      renewClaim: (input) => {
-        calls.push({ newExpiresAt: input.newExpiresAt });
-        renewed.set(Buffer.from(input.key).toString("hex"), input.newExpiresAt);
-        return Promise.resolve({ txId: `mn-renew-${calls.length}` });
-      },
-    };
-    return { calls };
-  }
-
   /** Moves both chains' time and the node's to `seconds` before the claim expires. */
   async function beforeExpiry(seconds: bigint): Promise<bigint> {
     const expiresAt = BigInt((await claimRow()).expires_at);
@@ -302,45 +281,114 @@ describeWithDatabase("the reconciliation job", () => {
     expect(await state()).toEqual(settled);
   });
 
+  /** The claim's expiry as the registry itself shows it. */
+  const onRegistry = async () =>
+    (await world.deps.midnight.reader.readClaim((await claimRow()).key))?.expiresAt;
+
+  /** The audit rows of the renewals of one claim. The audit log is never emptied between tests. */
+  const renewals = (claimId: string) =>
+    rows<{ actor: string; detail: Record<string, unknown> }>(
+      `select actor, detail from audit_log where action = 'claim.renewed' and subject = '${claimId}' order by id`,
+    );
+  /** The live alerts about a renewal that did not happen. Past the enforcement date there is another notice. */
+  const renewalAlerts = async () =>
+    (await alerts()).notices.filter((notice) => notice.type === "renewal_failed");
+
   it("renews a claim that expires within 14 days under a live pledge, and the console shows the new expiry", async () => {
     await bookedLoan(world);
-    const registry = renewableRegistry();
     const claim = await claimRow();
     const expiresAt = await beforeExpiry(15n * DAY_S);
 
     // Fifteen days to go: not yet.
     expect(await run()).toMatchObject({ renewed: 0, failed: [] });
-    expect(registry.calls).toEqual([]);
+    expect(world.midnight.calls.renewClaim).toBe(0);
 
-    // Thirteen days to go: renewed by 30 days, rounded up to a week.
+    // Thirteen days to go: renewed by 30 days, rounded up to a week, with the renewClaim circuit.
     await beforeExpiry(13n * DAY_S);
     const wanted = roundUpToWeekSeconds(expiresAt + RENEW_EXTENSION_S);
     expect(await run()).toMatchObject({ renewed: 1, failed: [] });
-    expect(registry.calls).toEqual([{ newExpiresAt: wanted }]);
+    expect(world.midnight.calls.renewClaim).toBe(1);
     expect(wanted % (7n * DAY_S)).toBe(0n);
+    expect(await onRegistry()).toBe(wanted);
     expect((await claimRow()).expires_at).toBe(wanted.toString());
 
     const shown = await world.call(world.officer, "GET", "/api/claims");
-    const [item] = shown.json<{ items: { id: string; expiresAt: string }[] }>().items;
+    const [item] = shown.json<{ items: { id: string; expiresAt: string; lastRenewedAt: string | null }[] }>()
+      .items;
     expect(item).toMatchObject({ id: claim.id, expiresAt: new Date(Number(wanted) * 1000).toISOString() });
-    expect(await rows("select action from audit_log where action = 'claim.renewed'")).toHaveLength(1);
+    expect(item?.lastRenewedAt).not.toBeNull();
+    const audit = await renewals(claim.id);
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.actor).toBe("system");
+    expect(Object.keys(audit[0]?.detail ?? {}).sort()).toEqual(["loanId", "midnightTx"]);
 
-    // The same hour again: nothing more to renew.
+    // The same hour again: nothing more to renew, and no alert about it.
     expect(await run()).toMatchObject({ renewed: 0, failed: [] });
-    expect(registry.calls).toHaveLength(1);
+    expect(world.midnight.calls.renewClaim).toBe(1);
+    expect(await renewalAlerts()).toEqual([]);
   });
 
-  it("raises a critical alert when a renewal is due and the registry cannot renew", async () => {
+  it("raises a critical alert when a renewal is due and does not go through, and clears it when the next run renews", async () => {
     const booked = await bookedLoan(world);
-    await beforeExpiry(13n * DAY_S);
+    const expiresAt = await beforeExpiry(13n * DAY_S);
 
+    // The wallet is still syncing: the registry client throws before anything is sent.
+    world.midnight.failures.renewClaim.push(new MidnightNotReady("syncing"));
     const summary = await run();
     expect(summary.renewed).toBe(0);
-    expect(summary.failed).toEqual(["renew:renewal_not_available"]);
-    const found = (await alerts()).notices.filter((notice) => notice.type === "renewal_failed");
-    expect(found).toEqual([expect.objectContaining({ severity: "critical", loanId: booked.loanId })]);
-    // The claim is as it was: the job never registers one again and never changes its expiry itself.
+    expect(summary.failed).toEqual(["renew:midnight:wallet_not_ready"]);
+    expect(await renewalAlerts()).toEqual([
+      expect.objectContaining({ severity: "critical", loanId: booked.loanId }),
+    ]);
+    // The claim is as it was: the job never registers one again and never changes its own record first.
     expect(world.midnight.calls.registerClaim).toBe(1);
+    expect(await onRegistry()).toBe(expiresAt);
+    expect((await claimRow()).expires_at).toBe(expiresAt.toString());
+
+    expect(await run()).toMatchObject({ renewed: 1, failed: [] });
+    expect(await renewalAlerts()).toEqual([]);
+    expect(await rows("select type, status from alerts where type = 'renewal_failed'")).toEqual([
+      { type: "renewal_failed", status: "resolved" },
+    ]);
+  });
+
+  it("raises the alert on a node that was given no way to renew", async () => {
+    await bookedLoan(world);
+    await beforeExpiry(13n * DAY_S);
+    world.console.reconcile = {};
+    expect((await run()).failed).toEqual(["renew:renewal_not_available"]);
+    expect(await renewalAlerts()).toHaveLength(1);
+    expect(world.midnight.calls.renewClaim).toBe(0);
+  });
+
+  it("records a renewal whose outcome it did not see, once the registry shows it", async () => {
+    await bookedLoan(world);
+    const expiresAt = await beforeExpiry(13n * DAY_S);
+    const wanted = roundUpToWeekSeconds(expiresAt + RENEW_EXTENSION_S);
+    // The transaction lands, and the connection drops before the node hears of it.
+    const real = world.console.reconcile?.renewClaim;
+    world.console.reconcile = {
+      renewClaim: async (input) => {
+        await real?.(input);
+        throw new MidnightNetworkError(
+          "renewClaim: the transaction was sent and its outcome is not known",
+          true,
+        );
+      },
+    };
+
+    expect(await run()).toMatchObject({ renewed: 1, failed: [] });
+    expect((await claimRow()).expires_at).toBe(wanted.toString());
+    const audit = await renewals((await claimRow()).id);
+    expect(audit).toHaveLength(1);
+    expect(Object.keys(audit[0]?.detail ?? {}).sort()).toEqual(["loanId", "seenOnChain"]);
+    expect(await renewalAlerts()).toEqual([]);
+
+    // A failure with nothing on the registry is a failure.
+    world.console.reconcile = { renewClaim: () => Promise.reject(new Error("boom")) };
+    await beforeExpiry(13n * DAY_S);
+    expect((await run()).failed).toHaveLength(1);
+    expect((await claimRow()).expires_at).toBe(wanted.toString());
   });
 
   it("alerts_deduplicated_and_auto_resolved", async () => {

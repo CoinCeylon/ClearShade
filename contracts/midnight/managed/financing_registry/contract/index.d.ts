@@ -21,19 +21,27 @@ export type Witnesses<PS> = {
 
 export type ImpureCircuits<PS> = {
   addMember(context: __compactRuntime.CircuitContext<PS>, leaf_0: Uint8Array): Promise<__compactRuntime.CircuitResults<PS, []>>;
+  removeMember(context: __compactRuntime.CircuitContext<PS>, index_0: bigint): Promise<__compactRuntime.CircuitResults<PS, []>>;
   registerClaim(context: __compactRuntime.CircuitContext<PS>,
                 key_0: Uint8Array,
                 registered_at_0: bigint,
                 expires_at_0: bigint): Promise<__compactRuntime.CircuitResults<PS, []>>;
+  renewClaim(context: __compactRuntime.CircuitContext<PS>,
+             key_0: Uint8Array,
+             new_expires_at_0: bigint): Promise<__compactRuntime.CircuitResults<PS, []>>;
   releaseClaim(context: __compactRuntime.CircuitContext<PS>, key_0: Uint8Array): Promise<__compactRuntime.CircuitResults<PS, []>>;
 }
 
 export type ProvableCircuits<PS> = {
   addMember(context: __compactRuntime.CircuitContext<PS>, leaf_0: Uint8Array): Promise<__compactRuntime.CircuitResults<PS, []>>;
+  removeMember(context: __compactRuntime.CircuitContext<PS>, index_0: bigint): Promise<__compactRuntime.CircuitResults<PS, []>>;
   registerClaim(context: __compactRuntime.CircuitContext<PS>,
                 key_0: Uint8Array,
                 registered_at_0: bigint,
                 expires_at_0: bigint): Promise<__compactRuntime.CircuitResults<PS, []>>;
+  renewClaim(context: __compactRuntime.CircuitContext<PS>,
+             key_0: Uint8Array,
+             new_expires_at_0: bigint): Promise<__compactRuntime.CircuitResults<PS, []>>;
   releaseClaim(context: __compactRuntime.CircuitContext<PS>, key_0: Uint8Array): Promise<__compactRuntime.CircuitResults<PS, []>>;
 }
 
@@ -55,10 +63,14 @@ export type Circuits<PS> = {
                   tag_0: Uint8Array,
                   key_0: Uint8Array): Promise<__compactRuntime.CircuitResults<PS, Uint8Array>>;
   addMember(context: __compactRuntime.CircuitContext<PS>, leaf_0: Uint8Array): Promise<__compactRuntime.CircuitResults<PS, []>>;
+  removeMember(context: __compactRuntime.CircuitContext<PS>, index_0: bigint): Promise<__compactRuntime.CircuitResults<PS, []>>;
   registerClaim(context: __compactRuntime.CircuitContext<PS>,
                 key_0: Uint8Array,
                 registered_at_0: bigint,
                 expires_at_0: bigint): Promise<__compactRuntime.CircuitResults<PS, []>>;
+  renewClaim(context: __compactRuntime.CircuitContext<PS>,
+             key_0: Uint8Array,
+             new_expires_at_0: bigint): Promise<__compactRuntime.CircuitResults<PS, []>>;
   releaseClaim(context: __compactRuntime.CircuitContext<PS>, key_0: Uint8Array): Promise<__compactRuntime.CircuitResults<PS, []>>;
 }
 

@@ -121,6 +121,25 @@
       }
     },
     {
+      "name": "removeMember",
+      "pure": false,
+      "proof": true,
+      "arguments": [
+        {
+          "name": "index",
+          "type": {
+            "type-name": "Uint",
+            "maxval": 18446744073709551615
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Tuple",
+        "types": [
+        ]
+      }
+    },
+    {
       "name": "registerClaim",
       "pure": false,
       "proof": true,
@@ -141,6 +160,32 @@
         },
         {
           "name": "expires_at",
+          "type": {
+            "type-name": "Uint",
+            "maxval": 18446744073709551615
+          }
+        }
+      ],
+      "result-type": {
+        "type-name": "Tuple",
+        "types": [
+        ]
+      }
+    },
+    {
+      "name": "renewClaim",
+      "pure": false,
+      "proof": true,
+      "arguments": [
+        {
+          "name": "key",
+          "type": {
+            "type-name": "Bytes",
+            "length": 32
+          }
+        },
+        {
+          "name": "new_expires_at",
           "type": {
             "type-name": "Uint",
             "maxval": 18446744073709551615

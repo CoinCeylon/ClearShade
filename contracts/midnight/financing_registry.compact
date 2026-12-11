@@ -6,9 +6,9 @@ import CompactStandardLibrary;
 // What is public: the admin commitment, the lifetime cap, the member leaves, and every
 // claim (shipment key, two commitments, two times). What stays private: the member
 // secret, the audit tag and leaf derived from it, the Merkle path, the claim secret and
-// the admin secret. Nothing published by registerClaim or releaseClaim depends on the
-// caller's identity except audit_commitment, which only the holder of the caller's audit
-// tag (the caller and the consortium auditor) can recompute.
+// the admin secret. Nothing published by registerClaim, renewClaim or releaseClaim depends
+// on the caller's identity except audit_commitment, which only the holder of the caller's
+// audit tag (the caller and the consortium auditor) can recompute.
 //
 // Block time is in seconds since the Unix epoch (DESIGN §17). ONE_HOUR below and the
 // max_claim_life the constructor receives are in the same unit.
@@ -58,12 +58,25 @@ circuit requireAdmin(): [] {
   assert(disclose(adminKey(adminSecret())) == admin_commitment, "Only the admin can do this");
 }
 
-// Minimal membership management (#27 adds removeMember and the full tests). The leaf is
+// Membership management, for the consortium's admin only. The leaf is
 // memberLeaf(auditTag(member secret)), computed by the bank and handed to the consortium.
+// A leaf goes to the next free index; the consortium records which bank is at which index.
 export circuit addMember(leaf: Bytes<32>): [] {
   requireAdmin();
   assert(!members.isFull(), "Member list is full");
   members.insert(disclose(leaf));
+}
+
+// Removes the member at `index` by writing the zero leaf over its leaf. No audit tag hashes
+// to zero, so no member secret has a path to that place any more, and the root changes: the
+// removed bank's next registerClaim fails at once, and so does any proof built before the
+// removal. The place is not reused. The removed bank's claims stay until they expire or it
+// releases them.
+export circuit removeMember(index: Uint<64>): [] {
+  requireAdmin();
+  const i = disclose(index);
+  assert(i < 1024, "Member index out of range");
+  members.insertIndex(default<Bytes<32>>, i);
 }
 
 // Registers the caller's claim on a shipment key. Check and insert are one transaction,
@@ -99,6 +112,27 @@ export circuit registerClaim(key: Bytes<32>, registered_at: Uint<64>, expires_at
     audit_commitment: disclose(auditCommitment(tag, k)),
     registered_at: reg,
     expires_at: exp
+  });
+}
+
+// Moves a live claim's expiry later, never past registered_at + max_claim_life. Needs the
+// claim secret only, not membership, so a bank that has been removed can keep a live pledge
+// covered until it ends. A claim that has expired cannot be renewed: the key is free, and
+// taking it again is a registerClaim.
+export circuit renewClaim(key: Bytes<32>, new_expires_at: Uint<64>): [] {
+  const k = disclose(key);
+  const ne = disclose(new_expires_at);
+  assert(claims.member(k), "No claim for this key");
+  const c = claims.lookup(k);
+  assert(disclose(ownerCommitment(claimSecret(k)) == c.owner_commitment), "Not the claim owner");
+  assert(blockTimeLt(c.expires_at), "Claim has expired");
+  assert(ne > c.expires_at, "New expiry must be later");
+  assert(ne <= c.registered_at + max_claim_life, "Expiry beyond lifetime cap");
+  claims.insert(k, Claim {
+    owner_commitment: c.owner_commitment,
+    audit_commitment: c.audit_commitment,
+    registered_at: c.registered_at,
+    expires_at: ne
   });
 }
 

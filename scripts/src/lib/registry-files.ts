@@ -45,7 +45,7 @@ export function managedInfo(managedDir: string): ManagedInfo {
  * by the compiler with the size and SHA-256 of every file). Returns one line per file that is
  * missing or differs; an empty list means the folder is exactly what the compiler wrote.
  *
- * The prover keys are not committed (67 MB); `pnpm --filter @clearshade/financing-registry compact`
+ * The prover keys are not committed (90 MB); `pnpm --filter @clearshade/financing-registry compact`
  * writes them again, and this check tells whether they are the ones the manifest names.
  * `skip` leaves files out by name, so the committed part can be checked without them.
  */

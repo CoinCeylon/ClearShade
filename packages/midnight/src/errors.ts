@@ -70,6 +70,7 @@ const REFUSALS: Partial<Record<RegistryErrorCode, typeof RegistryRefusal>> = {
 const REFUSAL_TEXT: Record<RegistryErrorCode, string> = {
   not_admin: "the caller is not the registry admin",
   member_list_full: "the member list is full",
+  member_index_out_of_range: "the member index is outside the member tree",
   member_path_mismatch: "the membership path is not for this member",
   not_a_member: "the caller is not a member of the registry",
   registered_at_in_future: "registered_at is ahead of the block time",
@@ -79,6 +80,8 @@ const REFUSAL_TEXT: Record<RegistryErrorCode, string> = {
   expiry_beyond_cap: "the expiry is beyond the lifetime cap",
   no_claim: "there is no claim for this key",
   not_claim_owner: "the caller does not hold the claim secret of this claim",
+  claim_expired: "the claim has expired and cannot be renewed",
+  expiry_not_later: "the new expiry is not later than the current one",
   member_secret_missing: "no member secret was given for this call",
   admin_secret_missing: "no admin secret was given for this call",
   claim_secret_missing: "no claim secret was given for this key",

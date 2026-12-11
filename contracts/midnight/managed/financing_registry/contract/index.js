@@ -244,14 +244,14 @@ export class Contract {
         if (!(typeof(contextOrig_0) === 'object' && contextOrig_0.callContext.currentQueryContext != undefined)) {
           __compactRuntime.typeError('addMember',
                                      'argument 1 (as invoked from Typescript)',
-                                     'financing_registry.compact line 63 char 1',
+                                     'financing_registry.compact line 64 char 1',
                                      'CircuitContext',
                                      contextOrig_0)
         }
         if (!(leaf_0.buffer instanceof ArrayBuffer && leaf_0.BYTES_PER_ELEMENT === 1 && leaf_0.length === 32)) {
           __compactRuntime.typeError('addMember',
                                      'argument 1 (argument 2 as invoked from Typescript)',
-                                     'financing_registry.compact line 63 char 1',
+                                     'financing_registry.compact line 64 char 1',
                                      'Bytes<32>',
                                      leaf_0)
         }
@@ -272,6 +272,43 @@ export class Contract {
         __compactRuntime.finalizeCallProofData(context, partialProofData);
         return { result: result_0, context: context, gasCost: context.callContext.currentGasCost };
       },
+      removeMember: async (...args_1) => {
+        if (args_1.length !== 2) {
+          throw new __compactRuntime.CompactError(`removeMember: expected 2 arguments (as invoked from Typescript), received ${args_1.length}`);
+        }
+        const contextOrig_0 = args_1[0];
+        const index_0 = args_1[1];
+        if (!(typeof(contextOrig_0) === 'object' && contextOrig_0.callContext.currentQueryContext != undefined)) {
+          __compactRuntime.typeError('removeMember',
+                                     'argument 1 (as invoked from Typescript)',
+                                     'financing_registry.compact line 75 char 1',
+                                     'CircuitContext',
+                                     contextOrig_0)
+        }
+        if (!(typeof(index_0) === 'bigint' && index_0 >= 0n && index_0 <= 18446744073709551615n)) {
+          __compactRuntime.typeError('removeMember',
+                                     'argument 1 (argument 2 as invoked from Typescript)',
+                                     'financing_registry.compact line 75 char 1',
+                                     'Uint<0..18446744073709551616>',
+                                     index_0)
+        }
+        const context = __compactRuntime.copyCircuitContext(contextOrig_0);
+        const partialProofData = {
+          input: {
+            value: _descriptor_1.toValue(index_0),
+            alignment: _descriptor_1.alignment()
+          },
+          output: undefined,
+          publicTranscript: [],
+          privateTranscriptOutputs: []
+        };
+        const result_0 = await this._removeMember_0(context,
+                                                    partialProofData,
+                                                    index_0);
+        partialProofData.output = { value: [], alignment: [] };
+        __compactRuntime.finalizeCallProofData(context, partialProofData);
+        return { result: result_0, context: context, gasCost: context.callContext.currentGasCost };
+      },
       registerClaim: async (...args_1) => {
         if (args_1.length !== 4) {
           throw new __compactRuntime.CompactError(`registerClaim: expected 4 arguments (as invoked from Typescript), received ${args_1.length}`);
@@ -283,28 +320,28 @@ export class Contract {
         if (!(typeof(contextOrig_0) === 'object' && contextOrig_0.callContext.currentQueryContext != undefined)) {
           __compactRuntime.typeError('registerClaim',
                                      'argument 1 (as invoked from Typescript)',
-                                     'financing_registry.compact line 71 char 1',
+                                     'financing_registry.compact line 84 char 1',
                                      'CircuitContext',
                                      contextOrig_0)
         }
         if (!(key_0.buffer instanceof ArrayBuffer && key_0.BYTES_PER_ELEMENT === 1 && key_0.length === 32)) {
           __compactRuntime.typeError('registerClaim',
                                      'argument 1 (argument 2 as invoked from Typescript)',
-                                     'financing_registry.compact line 71 char 1',
+                                     'financing_registry.compact line 84 char 1',
                                      'Bytes<32>',
                                      key_0)
         }
         if (!(typeof(registered_at_0) === 'bigint' && registered_at_0 >= 0n && registered_at_0 <= 18446744073709551615n)) {
           __compactRuntime.typeError('registerClaim',
                                      'argument 2 (argument 3 as invoked from Typescript)',
-                                     'financing_registry.compact line 71 char 1',
+                                     'financing_registry.compact line 84 char 1',
                                      'Uint<0..18446744073709551616>',
                                      registered_at_0)
         }
         if (!(typeof(expires_at_0) === 'bigint' && expires_at_0 >= 0n && expires_at_0 <= 18446744073709551615n)) {
           __compactRuntime.typeError('registerClaim',
                                      'argument 3 (argument 4 as invoked from Typescript)',
-                                     'financing_registry.compact line 71 char 1',
+                                     'financing_registry.compact line 84 char 1',
                                      'Uint<0..18446744073709551616>',
                                      expires_at_0)
         }
@@ -327,6 +364,52 @@ export class Contract {
         __compactRuntime.finalizeCallProofData(context, partialProofData);
         return { result: result_0, context: context, gasCost: context.callContext.currentGasCost };
       },
+      renewClaim: async (...args_1) => {
+        if (args_1.length !== 3) {
+          throw new __compactRuntime.CompactError(`renewClaim: expected 3 arguments (as invoked from Typescript), received ${args_1.length}`);
+        }
+        const contextOrig_0 = args_1[0];
+        const key_0 = args_1[1];
+        const new_expires_at_0 = args_1[2];
+        if (!(typeof(contextOrig_0) === 'object' && contextOrig_0.callContext.currentQueryContext != undefined)) {
+          __compactRuntime.typeError('renewClaim',
+                                     'argument 1 (as invoked from Typescript)',
+                                     'financing_registry.compact line 122 char 1',
+                                     'CircuitContext',
+                                     contextOrig_0)
+        }
+        if (!(key_0.buffer instanceof ArrayBuffer && key_0.BYTES_PER_ELEMENT === 1 && key_0.length === 32)) {
+          __compactRuntime.typeError('renewClaim',
+                                     'argument 1 (argument 2 as invoked from Typescript)',
+                                     'financing_registry.compact line 122 char 1',
+                                     'Bytes<32>',
+                                     key_0)
+        }
+        if (!(typeof(new_expires_at_0) === 'bigint' && new_expires_at_0 >= 0n && new_expires_at_0 <= 18446744073709551615n)) {
+          __compactRuntime.typeError('renewClaim',
+                                     'argument 2 (argument 3 as invoked from Typescript)',
+                                     'financing_registry.compact line 122 char 1',
+                                     'Uint<0..18446744073709551616>',
+                                     new_expires_at_0)
+        }
+        const context = __compactRuntime.copyCircuitContext(contextOrig_0);
+        const partialProofData = {
+          input: {
+            value: _descriptor_0.toValue(key_0).concat(_descriptor_1.toValue(new_expires_at_0)),
+            alignment: _descriptor_0.alignment().concat(_descriptor_1.alignment())
+          },
+          output: undefined,
+          publicTranscript: [],
+          privateTranscriptOutputs: []
+        };
+        const result_0 = await this._renewClaim_0(context,
+                                                  partialProofData,
+                                                  key_0,
+                                                  new_expires_at_0);
+        partialProofData.output = { value: [], alignment: [] };
+        __compactRuntime.finalizeCallProofData(context, partialProofData);
+        return { result: result_0, context: context, gasCost: context.callContext.currentGasCost };
+      },
       releaseClaim: async (...args_1) => {
         if (args_1.length !== 2) {
           throw new __compactRuntime.CompactError(`releaseClaim: expected 2 arguments (as invoked from Typescript), received ${args_1.length}`);
@@ -336,14 +419,14 @@ export class Contract {
         if (!(typeof(contextOrig_0) === 'object' && contextOrig_0.callContext.currentQueryContext != undefined)) {
           __compactRuntime.typeError('releaseClaim',
                                      'argument 1 (as invoked from Typescript)',
-                                     'financing_registry.compact line 107 char 1',
+                                     'financing_registry.compact line 141 char 1',
                                      'CircuitContext',
                                      contextOrig_0)
         }
         if (!(key_0.buffer instanceof ArrayBuffer && key_0.BYTES_PER_ELEMENT === 1 && key_0.length === 32)) {
           __compactRuntime.typeError('releaseClaim',
                                      'argument 1 (argument 2 as invoked from Typescript)',
-                                     'financing_registry.compact line 107 char 1',
+                                     'financing_registry.compact line 141 char 1',
                                      'Bytes<32>',
                                      key_0)
         }
@@ -367,12 +450,16 @@ export class Contract {
     };
     this.impureCircuits = {
       addMember: this.circuits.addMember,
+      removeMember: this.circuits.removeMember,
       registerClaim: this.circuits.registerClaim,
+      renewClaim: this.circuits.renewClaim,
       releaseClaim: this.circuits.releaseClaim
     };
     this.provableCircuits = {
       addMember: this.circuits.addMember,
+      removeMember: this.circuits.removeMember,
       registerClaim: this.circuits.registerClaim,
+      renewClaim: this.circuits.renewClaim,
       releaseClaim: this.circuits.releaseClaim
     };
   }
@@ -409,7 +496,9 @@ export class Contract {
     stateValue_0 = stateValue_0.arrayPush(__compactRuntime.StateValue.newNull());
     state_0.data = new __compactRuntime.ChargedState(stateValue_0);
     state_0.setOperation('addMember', new __compactRuntime.ContractOperation());
+    state_0.setOperation('removeMember', new __compactRuntime.ContractOperation());
     state_0.setOperation('registerClaim', new __compactRuntime.ContractOperation());
+    state_0.setOperation('renewClaim', new __compactRuntime.ContractOperation());
     state_0.setOperation('releaseClaim', new __compactRuntime.ContractOperation());
     const context = __compactRuntime.createCircuitContext({circuitId: 'constructor', contractAddress: __compactRuntime.dummyContractAddress(), coinPublicKeyOrZswapState: constructorContext_0.initialZswapLocalState.coinPublicKey, contractState: state_0.data, privateState: constructorContext_0.initialPrivateState});
     const partialProofData = {
@@ -723,6 +812,57 @@ export class Contract {
                                        { ins: { cached: true, n: 2 } }]);
     return [];
   }
+  async _removeMember_0(context, partialProofData, index_0) {
+    await this._requireAdmin_0(context, partialProofData);
+    const i_0 = index_0;
+    __compactRuntime.assert(i_0 < 1024n, 'Member index out of range');
+    const tmp_0 = new Uint8Array(32);
+    __compactRuntime.queryLedgerState(context,
+                                      partialProofData,
+                                      [
+                                       { idx: { cached: false,
+                                                pushPath: true,
+                                                path: [
+                                                       { tag: 'value',
+                                                         value: { value: _descriptor_20.toValue(2n),
+                                                                  alignment: _descriptor_20.alignment() } }] } },
+                                       { idx: { cached: false,
+                                                pushPath: true,
+                                                path: [
+                                                       { tag: 'value',
+                                                         value: { value: _descriptor_20.toValue(0n),
+                                                                  alignment: _descriptor_20.alignment() } }] } },
+                                       { push: { storage: false,
+                                                 value: __compactRuntime.StateValue.newCell({ value: _descriptor_1.toValue(i_0),
+                                                                                              alignment: _descriptor_1.alignment() }).encode() } },
+                                       { push: { storage: true,
+                                                 value: __compactRuntime.StateValue.newCell(__compactRuntime.leafHash(
+                                                                                              { value: _descriptor_0.toValue(tmp_0),
+                                                                                                alignment: _descriptor_0.alignment() }
+                                                                                            )).encode() } },
+                                       { ins: { cached: false, n: 2 } },
+                                       { idx: { cached: false,
+                                                pushPath: true,
+                                                path: [
+                                                       { tag: 'value',
+                                                         value: { value: _descriptor_20.toValue(1n),
+                                                                  alignment: _descriptor_20.alignment() } }] } },
+                                       { push: { storage: false,
+                                                 value: __compactRuntime.StateValue.newCell({ value: _descriptor_1.toValue(i_0),
+                                                                                              alignment: _descriptor_1.alignment() }).encode() } },
+                                       { addi: { immediate: 1 } },
+                                       { dup: { n: 1 } },
+                                       { dup: { n: 1 } },
+                                       'lt',
+                                       { branch: { skip: 2 } },
+                                       'pop',
+                                       { jmp: { skip: 2 } },
+                                       { swap: { n: 0 } },
+                                       'pop',
+                                       { ins: { cached: false, n: 1 } },
+                                       { ins: { cached: true, n: 1 } }]);
+    return [];
+  }
   async _registerClaim_0(context,
                          partialProofData,
                          key_0,
@@ -772,7 +912,7 @@ export class Contract {
                                                       partialProofData,
                                                       ((t1) => {
                                                         if (t1 > 18446744073709551615n) {
-                                                          throw new __compactRuntime.CompactError('financing_registry.compact line 86 char 22: cast from Field or Uint value to smaller Uint value failed: ' + t1 + ' is greater than 18446744073709551615');
+                                                          throw new __compactRuntime.CompactError('financing_registry.compact line 99 char 22: cast from Field or Uint value to smaller Uint value failed: ' + t1 + ' is greater than 18446744073709551615');
                                                         }
                                                         return t1;
                                                       })(reg_0 + 3600n)),
@@ -863,6 +1003,94 @@ export class Contract {
                                        { ins: { cached: true, n: 1 } }]);
     return [];
   }
+  async _renewClaim_0(context, partialProofData, key_0, new_expires_at_0) {
+    const k_0 = key_0;
+    const ne_0 = new_expires_at_0;
+    __compactRuntime.assert(_descriptor_3.fromValue(__compactRuntime.queryLedgerState(context,
+                                                                                      partialProofData,
+                                                                                      [
+                                                                                       { dup: { n: 0 } },
+                                                                                       { idx: { cached: false,
+                                                                                                pushPath: false,
+                                                                                                path: [
+                                                                                                       { tag: 'value',
+                                                                                                         value: { value: _descriptor_20.toValue(3n),
+                                                                                                                  alignment: _descriptor_20.alignment() } }] } },
+                                                                                       { push: { storage: false,
+                                                                                                 value: __compactRuntime.StateValue.newCell({ value: _descriptor_0.toValue(k_0),
+                                                                                                                                              alignment: _descriptor_0.alignment() }).encode() } },
+                                                                                       'member',
+                                                                                       { popeq: { cached: true,
+                                                                                                  result: undefined } }]).value),
+                            'No claim for this key');
+    const c_0 = _descriptor_2.fromValue(__compactRuntime.queryLedgerState(context,
+                                                                          partialProofData,
+                                                                          [
+                                                                           { dup: { n: 0 } },
+                                                                           { idx: { cached: false,
+                                                                                    pushPath: false,
+                                                                                    path: [
+                                                                                           { tag: 'value',
+                                                                                             value: { value: _descriptor_20.toValue(3n),
+                                                                                                      alignment: _descriptor_20.alignment() } }] } },
+                                                                           { idx: { cached: false,
+                                                                                    pushPath: false,
+                                                                                    path: [
+                                                                                           { tag: 'value',
+                                                                                             value: { value: _descriptor_0.toValue(k_0),
+                                                                                                      alignment: _descriptor_0.alignment() } }] } },
+                                                                           { popeq: { cached: false,
+                                                                                      result: undefined } }]).value);
+    __compactRuntime.assert(this._equal_2(this._ownerCommitment_0(this._claimSecret_0(context,
+                                                                                      partialProofData,
+                                                                                      k_0)),
+                                          c_0.owner_commitment),
+                            'Not the claim owner');
+    __compactRuntime.assert(await this._blockTimeLt_0(context,
+                                                      partialProofData,
+                                                      c_0.expires_at),
+                            'Claim has expired');
+    __compactRuntime.assert(ne_0 > c_0.expires_at, 'New expiry must be later');
+    __compactRuntime.assert(ne_0
+                            <=
+                            c_0.registered_at
+                            +
+                            _descriptor_1.fromValue(__compactRuntime.queryLedgerState(context,
+                                                                                      partialProofData,
+                                                                                      [
+                                                                                       { dup: { n: 0 } },
+                                                                                       { idx: { cached: false,
+                                                                                                pushPath: false,
+                                                                                                path: [
+                                                                                                       { tag: 'value',
+                                                                                                         value: { value: _descriptor_20.toValue(1n),
+                                                                                                                  alignment: _descriptor_20.alignment() } }] } },
+                                                                                       { popeq: { cached: false,
+                                                                                                  result: undefined } }]).value),
+                            'Expiry beyond lifetime cap');
+    const tmp_0 = { owner_commitment: c_0.owner_commitment,
+                    audit_commitment: c_0.audit_commitment,
+                    registered_at: c_0.registered_at,
+                    expires_at: ne_0 };
+    __compactRuntime.queryLedgerState(context,
+                                      partialProofData,
+                                      [
+                                       { idx: { cached: false,
+                                                pushPath: true,
+                                                path: [
+                                                       { tag: 'value',
+                                                         value: { value: _descriptor_20.toValue(3n),
+                                                                  alignment: _descriptor_20.alignment() } }] } },
+                                       { push: { storage: false,
+                                                 value: __compactRuntime.StateValue.newCell({ value: _descriptor_0.toValue(k_0),
+                                                                                              alignment: _descriptor_0.alignment() }).encode() } },
+                                       { push: { storage: true,
+                                                 value: __compactRuntime.StateValue.newCell({ value: _descriptor_2.toValue(tmp_0),
+                                                                                              alignment: _descriptor_2.alignment() }).encode() } },
+                                       { ins: { cached: false, n: 1 } },
+                                       { ins: { cached: true, n: 1 } }]);
+    return [];
+  }
   async _releaseClaim_0(context, partialProofData, key_0) {
     const k_0 = key_0;
     __compactRuntime.assert(_descriptor_3.fromValue(__compactRuntime.queryLedgerState(context,
@@ -882,7 +1110,7 @@ export class Contract {
                                                                                        { popeq: { cached: true,
                                                                                                   result: undefined } }]).value),
                             'No claim for this key');
-    __compactRuntime.assert(this._equal_2(this._ownerCommitment_0(this._claimSecret_0(context,
+    __compactRuntime.assert(this._equal_3(this._ownerCommitment_0(this._claimSecret_0(context,
                                                                                       partialProofData,
                                                                                       k_0)),
                                           _descriptor_2.fromValue(__compactRuntime.queryLedgerState(context,
@@ -933,6 +1161,10 @@ export class Contract {
     return true;
   }
   _equal_2(x0, y0) {
+    if (!x0.every((x, i) => y0[i] === x)) { return false; }
+    return true;
+  }
+  _equal_3(x0, y0) {
     if (!x0.every((x, i) => y0[i] === x)) { return false; }
     return true;
   }
@@ -1301,6 +1533,8 @@ export const expectedVk = {
   'addMember': '5b10c4cf8bd4650f878cce64b77a36e36e9fe3e382d44eae44363f2ca7e42b60',
   'registerClaim': '325b0ab094691ed8de9317cb6e239765c23aa81e530994e7f1c8c8a5b6b1ae8a',
   'releaseClaim': 'aed2ac8bfc05b4b56ad5f47a33863f450d7419e8fee44d02394e1e90fe2daece',
+  'removeMember': '8ce6572421396c0ea431acdf0d3c310ad5d9f088b997a08676583a915b4adf9b',
+  'renewClaim': '01b282f716fbc14e5dbb8ba7a7a99fbd323ea8d5ac1eef66d8a051603750fda7',
 };
 
 export const circuitSignatures = {
@@ -1310,7 +1544,9 @@ export const circuitSignatures = {
   'ownerCommitment': {pure: true, provable: false, argumentTypes: [{tag: 'Bytes', length: 32}], resultType: {tag: 'Bytes', length: 32}},
   'auditCommitment': {pure: true, provable: false, argumentTypes: [{tag: 'Bytes', length: 32}, {tag: 'Bytes', length: 32}], resultType: {tag: 'Bytes', length: 32}},
   'addMember': {pure: false, provable: true, argumentTypes: [{tag: 'Bytes', length: 32}], resultType: {tag: 'Tuple', types: []}},
+  'removeMember': {pure: false, provable: true, argumentTypes: [{tag: 'Uint', maxval: '18446744073709551615'}], resultType: {tag: 'Tuple', types: []}},
   'registerClaim': {pure: false, provable: true, argumentTypes: [{tag: 'Bytes', length: 32}, {tag: 'Uint', maxval: '18446744073709551615'}, {tag: 'Uint', maxval: '18446744073709551615'}], resultType: {tag: 'Tuple', types: []}},
+  'renewClaim': {pure: false, provable: true, argumentTypes: [{tag: 'Bytes', length: 32}, {tag: 'Uint', maxval: '18446744073709551615'}], resultType: {tag: 'Tuple', types: []}},
   'releaseClaim': {pure: false, provable: true, argumentTypes: [{tag: 'Bytes', length: 32}], resultType: {tag: 'Tuple', types: []}},
 };
 

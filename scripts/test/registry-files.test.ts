@@ -18,6 +18,8 @@ import {
 
 const MANAGED = resolve(ROOT, "contracts/midnight/managed/financing_registry");
 const isProverKey = (path: string) => path.endsWith(".prover");
+/** Every circuit of the contract (#12, #27), in the order the manifest sorts them. */
+const CIRCUITS = ["addMember", "registerClaim", "releaseClaim", "removeMember", "renewClaim"];
 
 const RECORD: MidnightDeployment = {
   network: "undeployed",
@@ -46,7 +48,7 @@ describe("the committed compiled contract", () => {
   });
 
   it("keeps the prover keys out of git and everything else in", () => {
-    for (const circuit of ["addMember", "registerClaim", "releaseClaim"]) {
+    for (const circuit of CIRCUITS) {
       const keys = `contracts/midnight/managed/financing_registry/keys/${circuit}`;
       expect(gitIgnores(`${keys}.prover`)).toBe(true);
       expect(gitIgnores(`${keys}.verifier`)).toBe(false);
@@ -63,7 +65,7 @@ describe("the committed compiled contract", () => {
     const manifest = JSON.parse(readFileSync(join(MANAGED, "compiler/contract-manifest.json"), "utf8")) as {
       keys: Record<string, { hash: string }>;
     };
-    expect(Object.keys(compiled.expectedVk).sort()).toEqual(["addMember", "registerClaim", "releaseClaim"]);
+    expect(Object.keys(compiled.expectedVk).sort()).toEqual(CIRCUITS);
     for (const [circuit, hash] of Object.entries(compiled.expectedVk))
       expect(manifest.keys[`${circuit}.verifier`]?.hash).toBe(hash);
   });

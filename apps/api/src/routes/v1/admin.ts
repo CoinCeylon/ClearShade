@@ -11,10 +11,11 @@
  * the entry says so. A bill number is never selected.
  */
 import type { FastifyPluginCallbackZod } from "fastify-type-provider-zod";
-import { and, desc, eq, gte, ilike, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 
-import { auditLog, custodyKeys, organisations, users } from "../../db/schema.js";
+import { carrierMemberKeys } from "../../custody/index.js";
+import { auditLog, organisations, users } from "../../db/schema.js";
 import { problemResponses, ProblemError } from "../../errors.js";
 import { READINESS_CHECKS, READINESS_TIMEOUT_MS, runCheck } from "../../plugins/health.js";
 
@@ -93,22 +94,26 @@ export const adminRoutes: FastifyPluginCallbackZod = (app, _options, done) => {
         .select({ keyHash: organisations.registryKeyHash, name: organisations.name })
         .from(organisations)
         .where(sql`${organisations.registryKeyHash} IS NOT NULL`);
-      const carriers = await db
-        .select({ keyHash: custodyKeys.keyHash, name: organisations.name })
-        .from(custodyKeys)
-        .innerJoin(organisations, eq(organisations.id, custodyKeys.organisationId))
-        .where(eq(custodyKeys.purpose, "carrier_member"));
+      const carriers = await carrierMemberKeys(db);
+      const carrierIds = carriers.map((carrier) => carrier.organisationId);
+      const carrierNames =
+        carrierIds.length === 0
+          ? []
+          : await db
+              .select({ id: organisations.id, name: organisations.name })
+              .from(organisations)
+              .where(inArray(organisations.id, carrierIds));
+      const nameOf = new Map(carrierNames.map((row) => [row.id, row.name]));
       void reply.header("cache-control", "no-store");
       return {
         items: [
           ...banks.flatMap((bank) =>
             bank.keyHash === null ? [] : [{ keyHash: bank.keyHash, kind: "bank" as const, name: bank.name }],
           ),
-          ...carriers.map((carrier) => ({
-            keyHash: carrier.keyHash,
-            kind: "carrier" as const,
-            name: carrier.name,
-          })),
+          ...carriers.flatMap((carrier) => {
+            const name = nameOf.get(carrier.organisationId);
+            return name === undefined ? [] : [{ keyHash: carrier.keyHash, kind: "carrier" as const, name }];
+          }),
         ],
       };
     },

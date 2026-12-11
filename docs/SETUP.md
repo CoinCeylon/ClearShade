@@ -116,6 +116,7 @@ The passwords are made afresh on every start and printed once in that terminal; 
 | Port 6300, 8088 or 9944 in use | Stop the other program using it |
 | Databases or roles missing | The init script runs only on an empty volume. Run `pnpm infra:reset` |
 | `the role clearshade_worker does not exist` from `db:migrate` | The database was made before the check worker had a role of its own. Run `pnpm infra:reset` (with `CLEARSHADE_WORKER_PASSWORD` set in `.env`), or make the role once as the superuser: `CREATE ROLE clearshade_worker LOGIN PASSWORD '…'; GRANT CONNECT ON DATABASE clearshade TO clearshade_worker;` |
+| The worker stops with `pg-boss is not installed` or `pg-boss database requires migrations`, or starting a check answers 503 | The job queue's schema (`pgboss`) is installed by the owner role, not by the worker. Run `pnpm --filter @clearshade/api db:migrate`, which applies the migrations and then installs or updates it |
 | `required variable ... is missing` | A password is empty in `.env` |
 | `bad interpreter` or `\r` errors in shell scripts | CRLF line endings. The repository forces LF (`.gitattributes`); run `git add --renormalize .` and check out again |
 | Docker Desktop: "initializing Inference manager ... The file cannot be accessed by the system" | Quit Docker Desktop, delete `%LOCALAPPDATA%\Docker\run\dockerInference` and `userAnalyticsOtlpHttp.sock` (or restart Windows), then start Docker Desktop again |

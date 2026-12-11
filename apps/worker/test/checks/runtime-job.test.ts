@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ModelCallError } from "../../src/checks/extract.js";
 import type { AiCheckJobLog } from "../../src/checks/register.js";
+import { ConfigError, loadConfig } from "../../src/runtime/config.js";
 import { jobDefinitions, registerJobs, type JobDeps } from "../../src/runtime/jobs.js";
 import type { JobAttempt, JobHandler, JobQueue, QueuePolicy, QueueRetry } from "../../src/runtime/queue.js";
 import { collectLog } from "../platform/harness.js";
@@ -137,5 +138,34 @@ describe("`ai-check` in the worker's list of jobs", () => {
       deliver("ai-check", { checkId: "not-a-check" }, { id: "job-2", retryCount: 0 }),
     ).resolves.toBeUndefined();
     expect(jobLog).toEqual([{ event: "ai-check.job.refused", jobId: "job-2", reason: "bad-payload" }]);
+  });
+});
+
+describe("the worker's setting for the check's own connection", () => {
+  // Made-up addresses of a database that does not exist.
+  const env = { DATABASE_URL: "postgres://app@db.invalid/clearshade" };
+
+  it("is `WORKER_DATABASE_URL`; left out or empty, the worker runs no checks", () => {
+    expect(loadConfig(env).checkDatabaseUrl).toBeUndefined();
+    expect(loadConfig({ ...env, WORKER_DATABASE_URL: "" }).checkDatabaseUrl).toBeUndefined();
+    expect(
+      loadConfig({ ...env, WORKER_DATABASE_URL: "postgres://check@db.invalid/clearshade" }).checkDatabaseUrl,
+    ).toBe("postgres://check@db.invalid/clearshade");
+  });
+
+  it("must be a PostgreSQL address: anything else stops the worker with the setting's name and not its value", () => {
+    for (const value of ["mysql://check@db.invalid/clearshade", "db.invalid"]) {
+      let thrown: unknown;
+      try {
+        loadConfig({ ...env, WORKER_DATABASE_URL: value });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown, value).toBeInstanceOf(ConfigError);
+      expect((thrown as ConfigError).problems.map((problem) => problem.variable)).toEqual([
+        "WORKER_DATABASE_URL",
+      ]);
+      expect((thrown as Error).message).not.toContain(value);
+    }
   });
 });

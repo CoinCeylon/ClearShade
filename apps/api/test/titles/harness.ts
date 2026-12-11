@@ -41,7 +41,13 @@ const TEST_MASTER_KEY = Buffer.alloc(32, 0x4d);
 /** A test value: 32 bytes of 0x44. Seals the test's own files. */
 const TEST_DOCUMENT_KEY = Buffer.alloc(32, 0x44);
 
-export type TestKey = { keyHash: string; publicKey: string; witness(txHash: string): KeyWitness };
+export type TestKey = {
+  keyHash: string;
+  publicKey: string;
+  witness(txHash: string): KeyWitness;
+  /** This key's Ed25519 signature over any bytes, in hexadecimal. */
+  sign(bytes: Uint8Array): string;
+};
 
 /** TEST VALUE: the Ed25519 key whose seed is 32 bytes of `seedByte`. */
 export function testKey(seedByte: number): TestKey {
@@ -61,6 +67,7 @@ export function testKey(seedByte: number): TestKey {
       publicKey,
       signature: sign(null, Buffer.from(txHash, "hex"), privateKey).toString("hex"),
     }),
+    sign: (bytes) => sign(null, bytes, privateKey).toString("hex"),
   };
 }
 
@@ -259,4 +266,56 @@ export function multipartBody(
     );
   parts.push(Buffer.from(`--${boundary}--\r\n`));
   return { payload: Buffer.concat(parts), contentType: `multipart/form-data; boundary=${boundary}` };
+}
+
+/** TEST VALUE: the importer's own wallet in these tests, the Ed25519 key whose seed is 32 bytes of 0x06. */
+export const WALLET_KEY = testKey(0x06);
+
+/**
+ * What a CIP-30 wallet returns from `signData(address, message)`: a COSE_Sign1 and a COSE_Key, in
+ * hexadecimal, made here with a test key. `change` alters the proof to make a refused one.
+ */
+export function walletProof(
+  key: TestKey,
+  addressHex: string,
+  message: string,
+  change: { payload?: string; headerAddressHex?: string; hashed?: boolean } = {},
+): { signature: string; key: string } {
+  const bstr = (bytes: Uint8Array) =>
+    Buffer.concat([
+      bytes.length < 24 ? Uint8Array.of(0x40 | bytes.length) : Uint8Array.of(0x58, bytes.length),
+      bytes,
+    ]);
+  const address = Buffer.from(change.headerAddressHex ?? addressHex, "hex");
+  // { 1: -8 (EdDSA), "address": <the address bytes> }
+  const protectedHeaders = Buffer.concat([
+    Uint8Array.of(0xa2, 0x01, 0x27, 0x67),
+    Buffer.from("address"),
+    bstr(address),
+  ]);
+  const payload = Buffer.from(change.payload ?? message, "utf8");
+  const structure = Buffer.concat([
+    Uint8Array.of(0x84, 0x6a),
+    Buffer.from("Signature1"),
+    bstr(protectedHeaders),
+    Uint8Array.of(0x40),
+    bstr(payload),
+  ]);
+  const signature = Buffer.from(key.sign(structure), "hex");
+  const sign1 = Buffer.concat([
+    Uint8Array.of(0x84),
+    bstr(protectedHeaders),
+    // { "hashed": false }
+    Uint8Array.of(0xa1, 0x66),
+    Buffer.from("hashed"),
+    Uint8Array.of(change.hashed === true ? 0xf5 : 0xf4),
+    bstr(payload),
+    bstr(signature),
+  ]);
+  // { 1: 1 (OKP), 3: -8, -1: 6 (Ed25519), -2: <the public key> }
+  const coseKey = Buffer.concat([
+    Uint8Array.of(0xa4, 0x01, 0x01, 0x03, 0x27, 0x20, 0x06, 0x21),
+    bstr(Buffer.from(key.publicKey, "hex")),
+  ]);
+  return { signature: sign1.toString("hex"), key: coseKey.toString("hex") };
 }

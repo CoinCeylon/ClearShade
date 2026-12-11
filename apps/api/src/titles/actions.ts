@@ -56,6 +56,7 @@ import type { Db, DbTransaction } from "../db/client.js";
 import { aiChecks, financingRequests, organisations, titles, transactions } from "../db/schema.js";
 import { ProblemError } from "../errors.js";
 import { pickOutputs, SponsorError, type FeeSponsor } from "../sponsor/sponsor.js";
+import { createSaleActions } from "./sale-actions.js";
 import {
   createTransaction,
   finalise,
@@ -69,6 +70,23 @@ import {
 
 /** How long a transaction the platform builds stays valid: ten minutes, inside custody's 15-minute intent. */
 export const PLATFORM_WINDOW_MS = 10 * 60_000;
+
+/**
+ * The window of every purpose the platform builds for. ConfirmRelease too: the builders would give
+ * it two hours, but a bank's node signs nothing that stays valid for more than ten minutes, so a
+ * release that outlives that is rebuilt rather than kept open.
+ */
+export const PLATFORM_WINDOWS = {
+  issue: PLATFORM_WINDOW_MS,
+  transfer: PLATFORM_WINDOW_MS,
+  list: PLATFORM_WINDOW_MS,
+  buy: PLATFORM_WINDOW_MS,
+  cancelListing: PLATFORM_WINDOW_MS,
+  enforce: PLATFORM_WINDOW_MS,
+  releasePledge: PLATFORM_WINDOW_MS,
+  confirmRelease: PLATFORM_WINDOW_MS,
+  surrender: PLATFORM_WINDOW_MS,
+} as const;
 const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 const WEEK_MS = 7 * DAY_MS;
@@ -129,7 +147,7 @@ const problem = (slug: ConstructorParameters<typeof ProblemError>[0], detail: st
  * What a builder or custody refused, as the problem the caller is told. The words are the
  * builder's own, which speak of the title's state and never of a bill, a salt or a bank.
  */
-function refusal(error: unknown): unknown {
+export function refusal(error: unknown): unknown {
   if (error instanceof InvalidStateError) {
     if (error.code === "not-in-registry")
       return problem("carrier-not-in-registry", "The carrier's key is not a carrier in the registry.");
@@ -233,7 +251,7 @@ export function createTitleActions(deps: TitleActionDeps) {
               utxos: [reservation.fee],
               collateral: reservation.collateral,
             },
-            validityWindows: { issue: PLATFORM_WINDOW_MS, transfer: PLATFORM_WINDOW_MS },
+            validityWindows: PLATFORM_WINDOWS,
             demoMode: deps.demoMode,
           };
           const { built, signers, createdByOrg, result } = await work(context, tx);
@@ -261,7 +279,16 @@ export function createTitleActions(deps: TitleActionDeps) {
     return (await custody.generateKey({ organisationId, purpose: "holder" })).keyHash;
   }
 
+  const sale = createSaleActions({
+    ...deps,
+    transactions: transactionDeps,
+    exclusive,
+    reserveAndBuild,
+    holderKeyOf,
+  });
+
   return {
+    ...sale,
     transactions: transactionDeps,
 
     /** When a slot begins, as a date; undefined for a slot the network's clock cannot place. */

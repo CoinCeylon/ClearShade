@@ -10,10 +10,12 @@ import { bankRoutes } from "./bank.js";
 import { checkRoutes } from "./checks.js";
 import { documentRoutes } from "./documents.js";
 import { eventRoutes } from "./events.js";
+import { listingRoutes } from "./listings.js";
 import { organisationRoutes } from "./organisations.js";
 import { pingRoutes } from "./ping.js";
 import { titleRoutes } from "./titles.js";
 import { transactionRoutes } from "./transactions.js";
+import { walletRoutes } from "./wallet.js";
 
 export const v1Routes: FastifyPluginAsyncZod = async (app) => {
   await app.register(pingRoutes);
@@ -26,4 +28,6 @@ export const v1Routes: FastifyPluginAsyncZod = async (app) => {
   await app.register(transactionRoutes);
   await app.register(bankRoutes);
   await app.register(organisationRoutes);
+  await app.register(walletRoutes);
+  await app.register(listingRoutes);
 };

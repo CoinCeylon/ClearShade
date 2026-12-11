@@ -31,6 +31,7 @@ export const API_TAGS = [
   { name: "Events", description: "The event feed an organisation's systems poll." },
   { name: "Titles", description: "Issuing, reading and moving titles." },
   { name: "Transactions", description: "Transactions the platform built: their status and their witnesses." },
+  { name: "Listings", description: "Offering a title for sale, the lender's approval, and buying it." },
 ];
 
 /** The two ways to prove who is calling. A route names the ones it accepts in `security`. */

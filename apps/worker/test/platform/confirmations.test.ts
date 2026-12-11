@@ -161,4 +161,30 @@ describe.skipIf(!found.ok)("the confirmation tracker", () => {
     await run();
     expect(chain.asked.tip ?? 0).toBe(0);
   });
+  it("tells the buyer, and only the buyer, that a listing is on offer once its List is confirmed", async () => {
+    const title = hex(0xd9, 32);
+    await base.database.admin.query("truncate titles cascade");
+    await base.issueTitle(title, "DEMO 000401");
+    const txHash = include();
+    const id = await row({ status: "submitted", txHash, org: base.org.exporter });
+    await base.database.admin.query("update transactions set purpose = 'list' where id = $1", [id]);
+    const listing = await base.database.admin.query<{ id: string }>(
+      `insert into listings (title_id, mode, buyer_key_hash, expires_at, price, lender_amount, status, seller_org_id, buyer_org_id, lender_org_id, pledged, transaction_id)
+       values ($1, 'atomic_swap', $2, 1900000000000, 50000, 35000, 'listed', $3, $4, $5, true, $6) returning id`,
+      [title, hex(0x7e, 28), base.org.exporter, base.org.importer, base.org["bank-a"], id],
+    );
+    chain.advance(3);
+    expect((await run()).confirmed).toBe(1);
+    const feed = await base.feed();
+    expect(feed.map((event) => [event.audience, event.type])).toEqual([
+      ["exporter", "transaction.confirmed"],
+      ["importer", "listing.offered"],
+    ]);
+    // The offer names the listing and nothing else: no price, no share, no lender.
+    expect(feed[1]).toMatchObject({
+      subjectId: listing.rows[0]?.id,
+      data: { listingId: listing.rows[0]?.id },
+    });
+    expect(JSON.stringify(feed)).not.toContain(base.org["bank-a"]);
+  });
 });

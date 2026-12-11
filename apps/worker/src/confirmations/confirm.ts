@@ -11,7 +11,7 @@
  * transaction, and it is made only if the row still has the status it was read with.
  */
 import type { ChainReader } from "@clearshade/api/chain";
-import { and, eq, inArray, transactions, type Db } from "@clearshade/api/db";
+import { and, eq, inArray, listings, transactions, type Db } from "@clearshade/api/db";
 import { appendEvent } from "@clearshade/api/events";
 
 import type { Log } from "../runtime/logger.js";
@@ -62,6 +62,21 @@ export async function runConfirmations(deps: ConfirmationsDeps): Promise<Confirm
           subjectId: row.id,
           data: { transactionId: row.id, status, txHash: row.txHash },
         });
+      // A List that is confirmed is an offer: the buyer, and in a bank-confirmed sale the buyer's
+      // bank, are told that it exists (#43). The listing's ID only: the terms are on Cardano.
+      if (status === "confirmed" && row.purpose === "list") {
+        const [listing] = await tx.select().from(listings).where(eq(listings.transactionId, row.id));
+        if (listing !== undefined)
+          for (const audienceOrgId of new Set([listing.buyerOrgId, listing.buyerBankOrgId]))
+            if (audienceOrgId !== null)
+              await appendEvent(tx, {
+                audienceOrgId,
+                type: "listing.offered",
+                titleId: listing.titleId,
+                subjectId: listing.id,
+                data: { listingId: listing.id },
+              });
+      }
       return true;
     });
   }

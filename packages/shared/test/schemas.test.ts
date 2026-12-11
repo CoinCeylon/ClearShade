@@ -152,7 +152,7 @@ describe("CheckReport", () => {
 describe("ProblemDetails", () => {
   it("uses stable URNs", () => {
     expect(PROBLEM_TYPES["validation-error"]).toBe("urn:clearshade:problem:validation-error");
-    expect(Object.keys(PROBLEM_TYPES)).toHaveLength(22);
+    expect(Object.keys(PROBLEM_TYPES)).toHaveLength(26);
     expect(Object.isFrozen(PROBLEM_TYPES)).toBe(true);
   });
 

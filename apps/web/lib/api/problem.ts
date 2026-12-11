@@ -94,6 +94,19 @@ const BY_TYPE: Record<ProblemSlug, Entry> = {
     message: "That signature does not belong to this transaction. Sign it again with the right wallet.",
     retry: "never",
   },
+  "insufficient-funds": {
+    message: "The wallet does not hold enough to pay for this. Add funds to it, then try again.",
+    retry: "never",
+  },
+  "cancel-listing-first": {
+    message: "The title is listed for sale. Cancel the listing first.",
+    retry: "never",
+  },
+  "not-yet-enforceable": {
+    message: "The pledge cannot be enforced before its date.",
+    retry: "never",
+  },
+  "not-pledged": { message: "The title is not pledged.", retry: "never" },
 };
 
 const BY_STATUS: Record<number, Entry> = {

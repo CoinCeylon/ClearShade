@@ -3,7 +3,10 @@ name: CI
 on:
   push:
     branches: [main]
-  pull_request: {}
+  pull_request:
+    # labeled and unlabeled: adding or removing the label `validators-change` runs the checks
+    # again, so that the validator-freeze job sees it (#26).
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch: {}
 
 # A new push to a PR cancels the older run; pushes to main always finish.
@@ -175,3 +178,44 @@ jobs:
           gitleaks version
       - name: Scan full history
         run: gitleaks git --redact --no-banner --config .gitleaks.toml
+
+  # The validator freeze (#26, DESIGN §5.1). A deployed validator must not change: its hash is a
+  # policy ID and an address, and a new one strands everything under the old one. The job builds
+  # the blueprint from the sources and checks that every validator recorded in
+  # deployments/preprod.json is still what it gives, and that nothing recorded there was changed
+  # since the base commit. Until a tag validators-v* exists a breach is only reported; from the
+  # first tag on it fails the job.
+  #
+  # A pull request with the label `validators-change` (a change the whole team agreed on) skips
+  # the job. A push to main always runs it: after an agreed change is merged, main stays red until
+  # the redeployment and the next validators-v* tag land. That red build is the reminder.
+  validator-freeze:
+    if: github.event_name == 'push' || !contains(github.event.pull_request.labels.*.name, 'validators-change')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the validators-v* tags and the base commit
+      # The same action, version and build command as the aiken job: a different trace level
+      # changes plutus.json and every script hash.
+      - uses: aiken-lang/setup-aiken@1728a4be43be099752e22d8b841706caaa6fdd88 # v1.0.4
+        with:
+          version: ${{ env.AIKEN_VERSION }}
+      - name: Aiken version
+        run: aiken --version | tee /dev/stderr | grep -q "1.1.24"
+      - name: Build the blueprint from the sources
+        working-directory: contracts/cardano
+        run: aiken build
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1, reads packageManager
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The base: the target branch of a pull request, the commit before a push. Empty for a run
+      # started by hand, and the file is then not compared with an earlier one.
+      - name: Deployed validators are unchanged
+        run: pnpm check:validator-freeze --network preprod --base "$BASE"
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}

@@ -340,3 +340,60 @@ Rule R12 screens the party and vessel names of a check against a snapshot of san
   3. Point `SANCTIONS_MANIFEST_FILE` at that `manifest.json`. Commit the snapshot only if every source's terms allow redistribution and it is under about 5 MB.
 
 The two file layouts the script reads were written from the published descriptions and tested on made-up files only: check its counts against the official figures the first time it is run on real files. When the snapshot is more than 30 days old the worker has the alert `sanctions-snapshot-stale` to log.
+
+## 10. Deploying the title validator and freezing the validators (#26)
+
+A person does this once, at the go/no-go point ([BUILD-PLAN.md](BUILD-PLAN.md)). The title script's hash is the policy ID of every title and its address is where every title lives, so it is deployed on its own and on purpose: `pnpm deploy:cardano` without `--only` deploys the registry and tUSD-D and only reports on the title. Test networks only; the deployer key stays in `.keys/`.
+
+**Before deploying**, check each of these:
+
+1. Every decision that changes the title script is settled and merged. A change after deployment means a new policy ID.
+2. `main` is green, including the `aiken` job, and `contracts/cardano/COVERAGE.md` is complete (#23). Run the property tests on more samples once: `contracts/cardano/check-properties.sh`.
+3. The tUSD-D policy recorded in `deployments/preprod.json` is final. It becomes a parameter of the title script for good.
+4. The blueprint is the committed one, built as the earlier deployments were (the file records the Aiken version and the trace level):
+   ```powershell
+   cd contracts/cardano; aiken build; git diff --exit-code -- plutus.json; cd ../..
+   corepack pnpm check:validator-freeze --network preprod
+   ```
+   The second command must end with `ok` and list `title` as not deployed yet.
+5. The deployer holds enough: the reference script locks about 30 tADA, plus the fee. `corepack pnpm cardano:balances` shows it.
+6. The working tree is clean and is the commit you mean to deploy from.
+
+**Deploy:**
+
+```powershell
+corepack pnpm deploy:cardano --network preprod --only title
+```
+
+It applies the registry policy ID and then the tUSD-D policy ID from `deployments/preprod.json`, prints the policy ID and the enterprise address (`addr_test1w…`), publishes the reference script at the `always_fail` address in one transaction, waits until it is in a block, and only then writes the `title` section: `params`, `scriptHash`, `policyId`, `address`, `blueprintHash`, `referenceScript`. It refuses to run, before building anything, when the registry or tUSD-D is not recorded, when what is recorded no longer matches `plutus.json` (for example a blueprint built at another trace level), when the deployer cannot pay, and when a title is already recorded. If the wait ends without a block, nothing is written; the transaction hash is in the output, so look it up before running the step again.
+
+Then check and commit:
+
+```powershell
+corepack pnpm --filter @clearshade/cardano verify-deployment --network preprod
+corepack pnpm check:validator-freeze --network preprod
+corepack pnpm docs:gen
+```
+
+Commit `deployments/preprod.json` and the regenerated documents together.
+
+**Smoke test.** Mint one test title with the Issue builder (#25). On https://preprod.cardanoscan.io check that the token sits at the title's enterprise address with an inline datum. Post the link in #26 and #37.
+
+**Freeze, only after the go/no-go (#37) passes.** Tag the commit that holds `plutus.json` and `deployments/preprod.json`:
+
+```powershell
+git tag -a validators-v1 -m "Frozen validators: registry, deposit, title"
+git push origin validators-v1
+```
+
+Until a `validators-v*` tag exists, `check:validator-freeze` and the CI job `validator-freeze` only report a changed validator. From the tag on they fail: on every push to `main`, and on every pull request that does not carry the label `validators-change`.
+
+**Post in #26**, for the contracts reference and the README: for `always_fail`, `registry`, `deposit` and `title`, the script hash (the policy ID), the address, the reference-script UTxO and the parameters, all from `deployments/preprod.json` (the generated table in [CONTRACTS.md](CONTRACTS.md) §3 shows the title's hash and address after `docs:gen`); the commit the tag is on; and the explorer link of the smoke test.
+
+**A change after the freeze** needs the whole team's agreement. Its pull request carries the label `validators-change`, which skips the CI job; once it is merged `main` stays red until the validator is deployed again and tagged `validators-v2`. Replacing the recorded title takes the flag whose name says what it does, and every title minted under the old policy ID is stranded:
+
+```powershell
+corepack pnpm deploy:cardano --network preprod --only title --redeploy-and-strand-every-title
+```
+
+Never deploy the registry again: a new seed gives a new registry policy ID, which changes the parameters of tUSD-D and of the title.

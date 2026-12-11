@@ -4,8 +4,14 @@
  * Deploys in the order of DESIGN §5.1 and records everything in deployments/<network>.json:
  *   1. registry: publish its reference script at the always_fail address, then the Bootstrap
  *      transaction that spends the seed, mints the auth NFT and writes the first registry datum;
- *   2. deposit: publish the tUSD-D policy, applied to the registry policy ID, as a reference script.
- * `title` is deployed by #26.
+ *   2. deposit: publish the tUSD-D policy, applied to the registry policy ID, as a reference script;
+ *   3. title: publish the title validator, applied to the registry policy ID and the tUSD-D
+ *      policy ID, as a reference script (#26).
+ *
+ * A run without --only deploys registry and deposit, and only reports on title. The title is
+ * deployed on its own, with `--only title`: its policy ID is permanent, so it is a step a person
+ * takes on purpose (docs/SETUP.md §10). Once a title is recorded, `--only title` refuses to run;
+ * `--redeploy-and-strand-every-title` replaces it, and only when plutus.json gives another script.
  *
  * Running it again submits nothing: each recorded component is checked against plutus.json and
  * the chain, and reported as already deployed. A validator that changed since it was deployed
@@ -35,6 +41,18 @@ import { ada, chainFor, isPureAda, lovelaceOf, sameRef, txLink, waitForTx, type 
 import { checkFrozen, depositScript, emptyDeployment, parseOnly, registryScript } from "./lib/deploy-plan.js";
 import { cliOptions, loadEnv, parseNetwork, ROOT, run, writeFileAtomic, type Network } from "./lib/env.js";
 import { ADMINS, openWallet, readKey } from "./lib/keys.js";
+import {
+  publishReferenceScript as publishScript,
+  referenceScriptLive as scriptLive,
+  type Publishing,
+} from "./lib/reference-script.js";
+import {
+  assertTitleFrozen,
+  deployTitle,
+  redeployRequested,
+  REDEPLOY_FLAG,
+  reportTitle,
+} from "./lib/title-deploy.js";
 
 /** The demo carrier's code in the registry (DESIGN §5.2). */
 const DEMO_CARRIER_CODE = "DEMO";
@@ -59,13 +77,14 @@ function save(context: Context): void {
   writeFileAtomic(context.file, `${JSON.stringify(parseDeployment(context.deployment), null, 2)}\n`);
 }
 
-/** The lovelace an output carrying this reference script needs, with room to spare. */
-async function referenceScriptLovelace(chain: Chain, script: AppliedScript): Promise<bigint> {
-  const { coinsPerUtxoSize } = await chain.fetchProtocolParameters();
-  // An output is about 160 bytes of overhead plus its script; 200 bytes more covers the rest.
-  const size = 160 + script.code.length / 2 + 200;
-  return BigInt(Math.ceil(size * Number(coinsPerUtxoSize)));
-}
+/** The chain, the deployer and the lock address, as the reference-script steps take them. */
+const publishing = (context: Context): Publishing => ({
+  network: context.network,
+  chain: context.chain,
+  deployer: context.deployer,
+  alwaysFailAddress: context.deployment.alwaysFail.address,
+  log: (line) => console.log(line),
+});
 
 function newBuilder(chain: Chain): MeshTxBuilder {
   return new MeshTxBuilder({ fetcher: chain, submitter: chain, evaluator: chain });
@@ -77,32 +96,12 @@ async function signAndSubmit(context: Context, unsigned: string): Promise<string
 }
 
 /** Publishes a script as a reference script at the always_fail address. The seed, if given, is not spent. */
-async function publishReferenceScript(
-  context: Context,
-  script: AppliedScript,
-  keep?: OutRef,
-): Promise<OutRef> {
-  const lovelace = await referenceScriptLovelace(context.chain, script);
-  const utxos = (await context.deployer.wallet.getUtxos()).filter(
-    (utxo) => !keep || !sameRef(utxo, keep.txHash, keep.outputIndex),
-  );
-  const unsigned = await newBuilder(context.chain)
-    .txOut(context.deployment.alwaysFail.address, [{ unit: "lovelace", quantity: lovelace.toString() }])
-    .txOutReferenceScript(script.code, "V3")
-    .changeAddress(context.deployer.address)
-    .selectUtxosFrom(utxos)
-    .complete();
-  const txHash = await signAndSubmit(context, unsigned);
-  console.log(`  reference script submitted (${ada(lovelace)} locked): ${txLink(context.network, txHash)}`);
-  await waitForTx(context.chain, txHash);
-  return { txHash, outputIndex: 0 };
-}
+const publishReferenceScript = (context: Context, script: AppliedScript, keep?: OutRef): Promise<OutRef> =>
+  publishScript(publishing(context), script, keep);
 
 /** True when the reference-script output is still there (nothing can spend it, so it is there once confirmed). */
-async function referenceScriptLive(context: Context, ref: OutRef): Promise<boolean> {
-  const utxos = await context.chain.fetchAddressUTxOs(context.deployment.alwaysFail.address);
-  return utxos.some((utxo) => sameRef(utxo, ref.txHash, ref.outputIndex));
-}
+const referenceScriptLive = (context: Context, ref: OutRef): Promise<boolean> =>
+  scriptLive(context.chain, context.deployment.alwaysFail.address, ref);
 
 function initialRegistryDatum(network: Network, carrierKeyHash: string | undefined): RegistryDatum {
   return {
@@ -287,9 +286,11 @@ run(async () => {
     network: { type: "string" },
     only: { type: "string" },
     "carrier-key-hash": { type: "string" },
+    [REDEPLOY_FLAG]: { type: "boolean" },
   });
   const network = parseNetwork(options.network);
   const only = parseOnly(options.only);
+  const redeployTitle = redeployRequested(only, options[REDEPLOY_FLAG]);
   const carrierKeyHash = options["carrier-key-hash"];
   if (carrierKeyHash !== undefined && !/^[0-9a-f]{56}$/.test(carrierKeyHash))
     throw new Error("--carrier-key-hash must be 56 lower-case hexadecimal characters");
@@ -299,8 +300,10 @@ run(async () => {
   const deployment = existsSync(file)
     ? parseDeployment(JSON.parse(readFileSync(file, "utf8")))
     : emptyDeployment(network, blueprint);
-  // Stops before anything is submitted if a recorded validator has changed.
+  // Stops before anything is submitted if a recorded validator has changed. A changed title
+  // stops every run but the one that is told to replace it.
   checkFrozen(deployment, blueprint, network);
+  if (!redeployTitle) assertTitleFrozen(deployment, blueprint);
 
   const chain = chainFor(network);
   const deployer = await openWallet(network, "deployer", chain);
@@ -316,6 +319,18 @@ run(async () => {
     if (deployment.deposit) await checkDeposit(context);
     else await deployDeposit(context);
   }
+  if (only === "title")
+    context.deployment = await deployTitle({
+      ...publishing(context),
+      deployment: context.deployment,
+      blueprint,
+      redeploy: redeployTitle,
+      save: (updated) => {
+        context.deployment = updated;
+        save(context);
+      },
+    });
+  else if (only === undefined) await reportTitle({ ...publishing(context), deployment: context.deployment });
 
   save(context);
   console.log(`\nWritten: deployments/${network}.json`);

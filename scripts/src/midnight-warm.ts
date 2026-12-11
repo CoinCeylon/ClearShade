@@ -2,11 +2,12 @@ import { randomBytes } from "node:crypto";
 
 import { cliOptions, loadEnv, run } from "./lib/env.js";
 import { readSecret } from "./lib/midnight-member.js";
+import { parseParty } from "./lib/midnight-seed.js";
 import { deploymentRelativePath, readDeployment } from "./lib/registry-files.js";
 import { parseRegistryNetwork, warmRegistry } from "./lib/registry-flows.js";
 
 /*
- * pnpm midnight:warm --network undeployed (#29)
+ * pnpm midnight:warm --network undeployed|preview [--payer <party>] (#29)
  *
  * The first proof after a proof-server start is slow: the server loads each circuit's prover
  * key on first use. This registers a claim on a random key as bank-a and releases it at once,
@@ -28,7 +29,10 @@ const random32 = () => Uint8Array.from(randomBytes(32));
 
 run(async () => {
   // The network is checked before anything is read: a refusal needs no settings and no keys.
-  const network = parseRegistryNetwork(cliOptions({ network: { type: "string" } }).network);
+  const options = cliOptions({ network: { type: "string" }, payer: { type: "string" } });
+  const network = parseRegistryNetwork(options.network);
+  // On Preview a party's own wallet pays the fees: the consortium's unless --payer names another.
+  const payer = parseParty(options.payer ?? "consortium");
   loadEnv();
 
   const deployment = readDeployment(network);
@@ -45,7 +49,8 @@ run(async () => {
   const config = networkConfig(network);
   console.log(`Midnight ${network}: warming the proof server at ${config.proofServer}`);
 
-  const opened = await session.openLocalRegistry(config);
+  // Nothing is deployed here, so the private state of this run is not kept.
+  const opened = await session.openRegistrySession(config, { payer, store: "temporary" });
   try {
     const bank = await joinRegistry(opened.deps, deployment.contractAddress, { memberSecret });
     const reader = createClaimsReader(opened.deps.source, deployment.contractAddress);

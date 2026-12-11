@@ -17,6 +17,15 @@ import {
   type RegistryDeps,
 } from "@clearshade/midnight/registry";
 
+import {
+  AUDIT_TAGS_FILE,
+  membersFile,
+  recordMembers,
+  recordProblems,
+  type RecordsNetwork,
+  type RecordsPlace,
+} from "./consortium-records.js";
+
 /*
  * What `pnpm deploy:midnight`, `pnpm midnight:smoke` and `pnpm midnight:warm` do (#12 steps 8
  * and 9, #29), written on the registry client and the claims reader of @clearshade/midnight.
@@ -29,15 +38,21 @@ import {
 
 export type Log = (line: string) => void;
 
-/** Only the local network here. Preview is deployed by #27; nothing else is a test network. */
-export function parseRegistryNetwork(value: string | undefined): "undeployed" {
+/** The local network (the default) or Preview (#27). Nothing else is a test network. */
+export function parseRegistryNetwork(value: string | undefined): RecordsNetwork {
   if (value === undefined || value === "undeployed") return "undeployed";
-  if (value === "preview")
-    throw new Error(
-      '--network preview is not available yet: the Preview deployment is #27. Use "undeployed".',
-    );
-  throw new Error(`--network must be "undeployed" (the local network; test networks only), not "${value}"`);
+  if (value === "preview") return "preview";
+  throw new Error(
+    `--network must be "undeployed" (the local network) or "preview" (test networks only), not "${value}"`,
+  );
 }
+
+/**
+ * The member banks a deployment onboards, in the order of their leaves. The local network keeps
+ * the two banks of #12, which its smoke run uses; Preview has the three of the demo (#27).
+ */
+export const membersOf = (network: RecordsNetwork): readonly ("bank-a" | "bank-b" | "bank-c")[] =>
+  network === "preview" ? ["bank-a", "bank-b", "bank-c"] : ["bank-a", "bank-b"];
 
 type Waiting = { attempts?: number; delayMs?: number; sleep?: (ms: number) => Promise<void> };
 
@@ -76,9 +91,23 @@ export type DeployInput = {
   life: bigint;
   /**
    * A deployment recorded by an earlier run. If the indexer still has that contract, it is kept
-   * and only missing leaves are added; if not (the local chain was reset), a new one is deployed.
+   * and only missing leaves are added. If not, `ifGone` decides.
    */
   existing?: { contractAddress: string; deployTx: string; deployBlock: number };
+  /**
+   * What to do when the indexer does not have the recorded contract. "deploy" (the default)
+   * deploys a new one: right for the local network, whose chain starts again on every reset.
+   * "stop" fails without sending anything: right for Preview, where the contract cannot be
+   * gone, so the indexer is at fault, and a second deployment would strand every bank and
+   * every claim on the first.
+   */
+  ifGone?: "deploy" | "stop";
+  /**
+   * Told where a new contract is as soon as its deployment is final, before any member is
+   * added. The caller records the address then: a run that fails later must find the contract
+   * again and never deploy a second one.
+   */
+  onDeployed?: (at: { contractAddress: string; deployTx: string; deployBlock: number }) => void;
   waiting?: Waiting;
 };
 
@@ -92,6 +121,8 @@ export type DeployResult = {
   memberCount: number;
   /** The leaves this run added, with their place in the member tree. */
   added: { party: string; txId: string; index: bigint }[];
+  /** Where every member asked for sits in the tree, added by this run or there before it. */
+  members: { party: string; index: number }[];
 };
 
 /**
@@ -115,6 +146,12 @@ export async function deployRegistry(
     input.existing !== undefined && (await deps.source.snapshot(input.existing.contractAddress)) !== null
       ? input.existing
       : undefined;
+  if (input.existing !== undefined && kept === undefined && input.ifGone === "stop")
+    throw new Error(
+      `the indexer has no contract at the recorded address ${input.existing.contractAddress}, so nothing was sent. ` +
+        `Run this again when the indexer answers. A new deployment is a new registry: every bank is onboarded ` +
+        `again and every claim on the old one is lost to it, so it is never made on its own.`,
+    );
   let at: { contractAddress: string; deployTx: string; deployBlock: number };
   let admin: FinancingRegistryClient;
   if (kept) {
@@ -133,6 +170,7 @@ export async function deployRegistry(
       deployBlock: Number(deployTx.blockHeight),
     };
     log(`deployed   ${at.contractAddress}  ${txLine(deployTx)}`);
+    input.onDeployed?.(at);
   }
 
   const snapshot = await when(
@@ -155,18 +193,75 @@ export async function deployRegistry(
 
   const reader = createClaimsReader(deps.source, at.contractAddress);
   const added: DeployResult["added"] = [];
+  const members: DeployResult["members"] = [];
   for (const { party, leaf } of leaves) {
-    if ((await reader.memberIndex(leaf)) !== null) {
+    // `findPathForLeaf` on the current ledger, behind the reader: a leaf that is there is not added again.
+    const already = await reader.memberIndex(leaf);
+    if (already !== null) {
+      members.push({ party, index: Number(already) });
       log(`member     ${party}: already in the tree, skipped`);
       continue;
     }
     const tx = await admin.addMember(leaf);
     added.push({ party, txId: tx.txId, index: tx.index });
+    members.push({ party, index: Number(tx.index) });
     log(`member     ${party}: added  ${txLine(tx)}`);
   }
 
   const { maxClaimLife, memberCount } = await reader.readRegistry();
-  return { ...at, deployed: kept === undefined, maxClaimLife, memberCount: Number(memberCount), added };
+  return {
+    ...at,
+    deployed: kept === undefined,
+    maxClaimLife,
+    memberCount: Number(memberCount),
+    added,
+    members,
+  };
+}
+
+/**
+ * `deployRegistry`, with the consortium's records kept beside it (#27, items 3 and 4): each
+ * member's audit tag, and its leaf and index in this deployment's member tree, in files git
+ * ignores (lib/consortium-records.ts). The records are checked against the member secrets
+ * before anything is sent, and written after the ledger shows where each leaf sits. Run again,
+ * nothing is sent and no file changes. The lines name parties and files, never a tag or a leaf.
+ */
+export async function deployAndRecord(
+  deps: RegistryDeps,
+  input: DeployInput & { place: RecordsPlace; network: RecordsNetwork },
+  log: Log,
+): Promise<DeployResult> {
+  const facts = input.members.map(({ party, memberSecret }) => {
+    const auditTag = pureCircuits.auditTag(memberSecret);
+    return { party, auditTag, leaf: pureCircuits.memberLeaf(auditTag) };
+  });
+  const problems = recordProblems(input.place.root, input.network, facts);
+  if (problems.length > 0)
+    throw new Error(
+      [
+        "the consortium's records do not match the member secrets, so nothing was sent:",
+        ...problems.map((problem) => `  ${problem}`),
+        "A member secret that was replaced is another member: look at the files yourself.",
+      ].join("\n"),
+    );
+
+  const result = await deployRegistry(deps, input, log);
+  const changed = recordMembers(
+    input.place,
+    input.network,
+    facts.map((fact) => {
+      const member = result.members.find(({ party }) => party === fact.party);
+      if (member === undefined) throw new Error(`the deployment did not say where ${fact.party} sits`);
+      return { ...fact, index: member.index };
+    }),
+  );
+  log(
+    changed.tags.length + changed.indexes.length === 0
+      ? `records    unchanged  ${AUDIT_TAGS_FILE}, ${membersFile(input.network)}`
+      : `records    ${changed.tags.length} audit tag(s) in ${AUDIT_TAGS_FILE}, ` +
+          `${changed.indexes.length} member index(es) in ${membersFile(input.network)}`,
+  );
+  return result;
 }
 
 /* ------------------------------------------------------------------------------------------ */

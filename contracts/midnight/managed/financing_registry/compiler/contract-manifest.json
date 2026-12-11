@@ -8,26 +8,26 @@
     "type": "directory",
     "contract-info.json": {
       "type": "file",
-      "size": 7053,
-      "hash": "17e2d7d622fc68e76d4be703404b62a01a08ca96c16ee06bf22b7986fbd63fae"
+      "size": 7917,
+      "hash": "56f1c50762db5a120a3592cec278a33aa58ba8fddfd9f080a1c73bd4c4c9b303"
     }
   },
   "contract": {
     "type": "directory",
     "index.d.ts": {
       "type": "file",
-      "size": 5005,
-      "hash": "e6621ccdc798d77bcdb2c0caee138ac9a085489905ad34fa30eeecbe14f0bf3b"
+      "size": 5935,
+      "hash": "d7903d236d411d4594cccbf7ae336f7d73311869608f34ba1059a16372fbd1fa"
     },
     "index.js": {
       "type": "file",
-      "size": 88258,
-      "hash": "b9a362f3bb54e313676fc6722e1d42f677303a21f311aa83ea4b0dd3c86bc05b"
+      "size": 105773,
+      "hash": "4bead075114501ba39e0544d06a5997d3162cd391b67dd4591ce9221e6f44a2b"
     },
     "index.js.map": {
       "type": "file",
-      "size": 3596,
-      "hash": "b94d01ca4274b96c99552c44dab73ae3e059c2007a202b79c8d0838294455f89"
+      "size": 4386,
+      "hash": "ea327f79da84384469e8fa7194069268a90192019531738de4e0e7075a821368"
     }
   },
   "zkir": {
@@ -61,6 +61,26 @@
       "type": "file",
       "size": 3137,
       "hash": "815f40223547eab9461cb5c64fdf86f4c5c3a4d6caa2559f7623bb679d168f40"
+    },
+    "removeMember.bzkir": {
+      "type": "file",
+      "size": 887,
+      "hash": "fa3fdbafab406b1cf48ad0dc5e7e2da9480bd1ecdd9ffedba3ca629a47528295"
+    },
+    "removeMember.zkir": {
+      "type": "file",
+      "size": 3401,
+      "hash": "edc4fce672316320391f0f080e5772d7e4f68939d53daafcccf0bfd8d1144e72"
+    },
+    "renewClaim.bzkir": {
+      "type": "file",
+      "size": 1305,
+      "hash": "d0e2ee68d93a0cbc95c418e1727075ee0c24d687e1923ff98c1240f21ea66867"
+    },
+    "renewClaim.zkir": {
+      "type": "file",
+      "size": 4728,
+      "hash": "efe1f8bf26f5668632babc050acbea6280c98fe22cfd119b1b0f85fecb946df4"
     }
   },
   "keys": {
@@ -94,6 +114,26 @@
       "type": "file",
       "size": 2121,
       "hash": "aed2ac8bfc05b4b56ad5f47a33863f450d7419e8fee44d02394e1e90fe2daece"
+    },
+    "removeMember.prover": {
+      "type": "file",
+      "size": 11277447,
+      "hash": "57049de800640d0c19b634cef40b0e80bc0d29390304839d0401e723e73dd986"
+    },
+    "removeMember.verifier": {
+      "type": "file",
+      "size": 2121,
+      "hash": "8ce6572421396c0ea431acdf0d3c310ad5d9f088b997a08676583a915b4adf9b"
+    },
+    "renewClaim.prover": {
+      "type": "file",
+      "size": 11277865,
+      "hash": "981054d05147decbbdeab4e14712f5e9d173e34e3cdf588ebb979255d5434db9"
+    },
+    "renewClaim.verifier": {
+      "type": "file",
+      "size": 2121,
+      "hash": "01b282f716fbc14e5dbb8ba7a7a99fbd323ea8d5ac1eef66d8a051603750fda7"
     }
   }
 }

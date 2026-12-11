@@ -32,6 +32,7 @@ export const PROBLEMS: Record<ProblemSlug, { status: number; title: string }> = 
   "transaction-not-signable": { status: 409, title: "The transaction no longer takes witnesses" },
   "transaction-expired": { status: 409, title: "The transaction's validity window has passed" },
   "invalid-witness": { status: 422, title: "The witness is not valid for this transaction" },
+  "bl-not-found": { status: 404, title: "No title for this bill" },
   "insufficient-funds": { status: 422, title: "The wallet does not hold enough to pay" },
   "cancel-listing-first": { status: 409, title: "The title is listed: cancel the listing first" },
   "not-yet-enforceable": { status: 409, title: "The pledge cannot be enforced yet" },

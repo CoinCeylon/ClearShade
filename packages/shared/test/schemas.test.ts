@@ -86,7 +86,13 @@ describe("ModeATerms", () => {
 });
 
 describe("financing requests", () => {
-  const create = { titleId: h32, bankOrganisationId: uuid, checkId: uuid, consent: true };
+  const create = {
+    instrument: "title",
+    titleId: h32,
+    bankOrganisationId: uuid,
+    checkId: uuid,
+    consent: true,
+  };
 
   it("accepts a valid create body", () => {
     expect(FinancingRequestCreate.safeParse(create).success).toBe(true);
@@ -152,7 +158,7 @@ describe("CheckReport", () => {
 describe("ProblemDetails", () => {
   it("uses stable URNs", () => {
     expect(PROBLEM_TYPES["validation-error"]).toBe("urn:clearshade:problem:validation-error");
-    expect(Object.keys(PROBLEM_TYPES)).toHaveLength(26);
+    expect(Object.keys(PROBLEM_TYPES)).toHaveLength(27);
     expect(Object.isFrozen(PROBLEM_TYPES)).toBe(true);
   });
 

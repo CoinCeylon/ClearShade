@@ -45,7 +45,7 @@ export function managedInfo(managedDir: string): ManagedInfo {
  * by the compiler with the size and SHA-256 of every file). Returns one line per file that is
  * missing or differs; an empty list means the folder is exactly what the compiler wrote.
  *
- * The prover keys are not committed (67 MB); `pnpm --filter @clearshade/financing-registry compact`
+ * The prover keys are not committed (90 MB); `pnpm --filter @clearshade/financing-registry compact`
  * writes them again, and this check tells whether they are the ones the manifest names.
  * `skip` leaves files out by name, so the committed part can be checked without them.
  */
@@ -119,6 +119,46 @@ export function readDeployment(
   if (parsed.data.network !== network)
     throw new Error(`${deploymentRelativePath(network)} records a deployment on ${parsed.data.network}`);
   return parsed.data;
+}
+
+/**
+ * The record to write after a run. A deployment the record already names (the same address and
+ * the same deploy transaction) keeps the facts of its own deployment (when, and with which compiler); only the member count follows the ledger. So
+ * a run against a deployed contract never rewrites what it was built with, whatever the working
+ * tree holds now. Another address is another deployment, recorded as of now.
+ */
+export function deploymentRecord(input: {
+  network: MidnightDeployment["network"];
+  result: {
+    contractAddress: string;
+    deployTx: string;
+    deployBlock: number;
+    deployed: boolean;
+    maxClaimLife: bigint;
+    memberCount: number;
+  };
+  /** What the committed compiled output says it was built with. */
+  built: Pick<ManagedInfo, "toolchain" | "languageVersion">;
+  previous: MidnightDeployment | undefined;
+  now: Date;
+}): MidnightDeployment {
+  const { network, result, built, previous, now } = input;
+  const kept =
+    previous?.contractAddress === result.contractAddress && previous.deployTx === result.deployTx
+      ? previous
+      : undefined;
+  return {
+    network,
+    contractAddress: result.contractAddress,
+    deployTx: result.deployTx,
+    deployBlock: result.deployBlock,
+    deployedAt: kept?.deployedAt ?? now.toISOString(),
+    toolchain: kept?.toolchain ?? built.toolchain,
+    languageVersion: kept?.languageVersion ?? built.languageVersion,
+    blockTimeUnit: "seconds",
+    maxClaimLife: Number(result.maxClaimLife),
+    memberCount: result.memberCount,
+  };
 }
 
 export function writeDeployment(record: MidnightDeployment, root = ROOT): string {

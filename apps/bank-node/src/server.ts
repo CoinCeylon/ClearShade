@@ -127,12 +127,15 @@ async function main(): Promise<void> {
     webOrigin: config.WEB_ORIGIN,
     loanSystemKey,
     deposit: cardano.deposit,
+    // Renewal (#27): the registry client's own call. It throws while the wallet is still syncing,
+    // and the job then raises its alert and tries again on its next run.
+    reconcile: { renewClaim: (input) => midnight.registry().renewClaim(input) },
   };
 
   let ticking: Promise<unknown> = Promise.resolve();
   // Reconciliation (#40): every ten minutes, and soon after an event in the platform's feed that
   // the saga does not act on itself, such as a sale that repaid a loan.
-  const reconcile: ReconcileJob = startReconcileJob({ console: consoleDeps });
+  const reconcile: ReconcileJob = startReconcileJob({ console: consoleDeps, ...consoleDeps.reconcile });
   saga.deps.onEvent = () => reconcile.kick();
   const timers: NodeJS.Timeout[] = [];
   const app = await buildApp(config, {

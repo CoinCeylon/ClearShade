@@ -10,10 +10,11 @@
  */
 import {
   BlNumber,
-  Ed25519Signature,
   FinancingRequestShared,
   fromHex,
+  InvoiceFinancingRequestShared,
   normaliseCarrierCode,
+  SharedReport,
 } from "@clearshade/shared";
 import { z } from "zod";
 
@@ -21,7 +22,10 @@ import type { Tx } from "../../db/client.js";
 import { eventCursor, inbox, sagaEvents, sagas } from "../../db/schema.js";
 import type { SagaData, SagaDeps } from "../types.js";
 
-/** A financing request as the event feed carries it (#33). */
+/**
+ * A financing request against a title, as the event feed carries it (#33, #43). The request and
+ * the report are the platform's own schemas (@clearshade/shared): what it sends is what is read.
+ */
 export const FinancingRequestEvent = z.looseObject({
   id: z.string().min(1),
   type: z.literal("financing_request.received"),
@@ -29,9 +33,18 @@ export const FinancingRequestEvent = z.looseObject({
   /** The signed AI report: its canonical text and the checker's signature over its hash. */
   /** The exporter's organisation, as the exporter shared it with this bank. */
   exporter: z.string().trim().min(1).max(120).optional(),
-  report: z
-    .strictObject({ canonical: z.string().min(2).max(2_000_000), signature: Ed25519Signature })
-    .optional(),
+  report: SharedReport.optional(),
+});
+
+/**
+ * A financing request against an invoice (#43): the bill the invoice belongs to, and no title, no
+ * salt and no report. The bank treats it as it treats a case of its own loan system: it asks
+ * whether a title exists for the bill, and whether the shipment is financed already.
+ */
+export const InvoiceFinancingRequestEvent = z.looseObject({
+  id: z.string().min(1),
+  type: z.literal("financing_request.received"),
+  request: InvoiceFinancingRequestShared,
 });
 
 /** A case from the bank's own loan system: a shipment the bank wants to lend against. */
@@ -54,6 +67,7 @@ export type LoanSystemCase = z.input<typeof LoanSystemCase>;
 
 export type NewCase =
   | { source: "platform"; event: z.infer<typeof FinancingRequestEvent> }
+  | { source: "platform"; invoice: z.infer<typeof InvoiceFinancingRequestEvent> }
   | { source: "loan_system"; case: LoanSystemCase };
 
 /** The request ID a loan-system case is keyed by. */
@@ -73,7 +87,19 @@ export async function openCase(
   let data: SagaData;
   let row: typeof inbox.$inferInsert;
 
-  if (input.source === "platform") {
+  if (input.source === "platform" && "invoice" in input) {
+    const { request } = input.invoice;
+    requestId = request.id;
+    data = { source: "platform", carrierCode: request.carrierCode };
+    row = {
+      requestId,
+      source: "platform",
+      instrument: "invoice",
+      carrierCode: request.carrierCode,
+      blNumber: request.blNumber,
+      receivedAt: now,
+    };
+  } else if (input.source === "platform") {
     const { request, report } = input.event;
     requestId = request.id;
     data = { source: "platform", titleId: request.titleId };
@@ -164,10 +190,15 @@ export async function pollIntake(
       });
 
   for (const event of events) {
-    const parsed =
-      event.type === "financing_request.received" ? FinancingRequestEvent.safeParse(event) : undefined;
+    const received = event.type === "financing_request.received";
+    // Against an invoice, or against a title: the two forms have no member in common but the ID.
+    const invoice = received ? InvoiceFinancingRequestEvent.safeParse(event) : undefined;
+    const parsed = received && !invoice?.success ? FinancingRequestEvent.safeParse(event) : undefined;
     await deps.db.transaction(async (tx) => {
-      if (parsed?.success) {
+      if (invoice?.success) {
+        const result = await openCase(tx, deps, { source: "platform", invoice: invoice.data });
+        if (result.created) opened += 1;
+      } else if (parsed?.success) {
         const result = await openCase(tx, deps, { source: "platform", event: parsed.data });
         if (result.created) opened += 1;
       }

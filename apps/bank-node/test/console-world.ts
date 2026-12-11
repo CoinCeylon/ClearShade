@@ -321,6 +321,8 @@ export async function consoleWorld(db: Db, options: ConsoleWorldOptions = {}): P
     webOrigin: WEB_ORIGIN,
     loanSystemKey: "loanSystemKey" in options ? options.loanSystemKey : LOAN_SYSTEM_KEY,
     deposit: { unit: DEPOSIT_UNIT, scriptRef: DEPOSIT_SCRIPT_REF },
+    // As on a node: the registry client's own renewClaim, here over the contract simulator.
+    reconcile: { renewClaim: (input) => (options.shared?.midnight ?? world.midnight).bank.renewClaim(input) },
   };
   const deps: Partial<AppDeps> = {
     console: consoleDeps,

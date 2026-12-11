@@ -9,6 +9,7 @@ import {
   createClaimsReader,
   indexerLedgerSource,
   midnightConfigFromEnv,
+  NotAMember,
   type ClaimsReader,
 } from "../../src/index.js";
 import { midnightTransport, temporaryPrivateStateStore } from "../../src/midnight.js";
@@ -48,6 +49,7 @@ describe("financing registry on the local network", () => {
   let store: ReturnType<typeof temporaryPrivateStateStore>;
   let deps: RegistryDeps;
   let reader: ClaimsReader;
+  let admin: FinancingRegistryClient;
   let bankA: FinancingRegistryClient;
   let bankB: FinancingRegistryClient;
 
@@ -70,10 +72,9 @@ describe("financing registry on the local network", () => {
   });
 
   it("deploy_register_read_release_roundtrip", async () => {
-    const { client: admin, deployTx } = await deployRegistry(deps, {
-      maxClaimLife: MAX_CLAIM_LIFE,
-      adminSecret,
-    });
+    const deployed = await deployRegistry(deps, { maxClaimLife: MAX_CLAIM_LIFE, adminSecret });
+    admin = deployed.client;
+    const { deployTx } = deployed;
     expect(deployTx.blockHeight).toBeGreaterThan(0n);
     reader = createClaimsReader(deps.source, admin.address);
     expect(await reader.readRegistry()).toMatchObject({ maxClaimLife: MAX_CLAIM_LIFE, memberCount: 0n });
@@ -118,6 +119,17 @@ describe("financing registry on the local network", () => {
     expect(await walletless.readClaim(random32())).toBeNull();
   });
 
+  it("renews the claim, and the reader then shows the new expiry", async () => {
+    const before = await reader.readClaim(key);
+    if (before === null) throw new Error("the claim of the first step is not on the ledger");
+    const newExpiresAt = before.expiresAt + WEEK;
+    await bankA.renewClaim({ key, newExpiresAt, claimSecret: claimSecretA });
+    // The indexer can be a block behind a transaction that is final.
+    for (let read = 0; read < 30 && (await reader.readClaim(key))?.expiresAt !== newExpiresAt; read += 1)
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(await reader.readClaim(key)).toEqual({ ...before, expiresAt: newExpiresAt });
+  });
+
   it("releases the claim, and the reader then shows the key free", async () => {
     await bankA.releaseClaim({ key, claimSecret: claimSecretA });
     // The indexer can be a block behind a transaction that is final.
@@ -125,5 +137,15 @@ describe("financing registry on the local network", () => {
       await new Promise((resolve) => setTimeout(resolve, 2_000));
     expect(await reader.readClaim(key)).toBeNull();
     expect((await checkMidnight(config, { walletSynced: wallet.synced })).ok).toBe(true);
+  });
+
+  it("removes bank B, whose next registration is refused", async () => {
+    await admin.removeMember({ index: 1n, leaf: memberLeafOf(bankBSecret) });
+    expect(await reader.memberIndex(memberLeafOf(bankBSecret))).toBeNull();
+    expect(await reader.memberIndex(memberLeafOf(bankASecret))).toBe(0n);
+    const registeredAt = await reader.latestBlockTime();
+    await expect(
+      bankB.registerClaim({ key, registeredAt, expiresAt: registeredAt + WEEK, claimSecret: random32() }),
+    ).rejects.toBeInstanceOf(NotAMember);
   });
 });

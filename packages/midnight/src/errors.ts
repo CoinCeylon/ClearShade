@@ -53,6 +53,11 @@ export class NotAMember extends RegistryRefusal {}
 export class NotClaimOwner extends RegistryRefusal {}
 export class ClaimNotFound extends RegistryRefusal {}
 export class ExpiryBeyondCap extends RegistryRefusal {}
+/**
+ * `renewClaim` on a claim whose expiry has passed. The key is free: the owner did not renew in
+ * time, and another member may hold the key by the time the owner looks again.
+ */
+export class ClaimExpired extends RegistryRefusal {}
 /** `registered_at` is more than an hour behind the block time. The caller may recompute it once. */
 export class StaleRegisteredAt extends RegistryRefusal {}
 
@@ -64,12 +69,13 @@ const REFUSALS: Partial<Record<RegistryErrorCode, typeof RegistryRefusal>> = {
   no_claim: ClaimNotFound,
   expiry_beyond_cap: ExpiryBeyondCap,
   registered_at_stale: StaleRegisteredAt,
-  // renewClaim's "Claim has expired" (ClaimExpired) joins this table with #27.
+  claim_expired: ClaimExpired,
 };
 
 const REFUSAL_TEXT: Record<RegistryErrorCode, string> = {
   not_admin: "the caller is not the registry admin",
   member_list_full: "the member list is full",
+  member_index_out_of_range: "the member index is outside the member tree",
   member_path_mismatch: "the membership path is not for this member",
   not_a_member: "the caller is not a member of the registry",
   registered_at_in_future: "registered_at is ahead of the block time",
@@ -79,6 +85,8 @@ const REFUSAL_TEXT: Record<RegistryErrorCode, string> = {
   expiry_beyond_cap: "the expiry is beyond the lifetime cap",
   no_claim: "there is no claim for this key",
   not_claim_owner: "the caller does not hold the claim secret of this claim",
+  claim_expired: "the claim has expired and cannot be renewed",
+  expiry_not_later: "the new expiry is not later than the current one",
   member_secret_missing: "no member secret was given for this call",
   admin_secret_missing: "no admin secret was given for this call",
   claim_secret_missing: "no claim secret was given for this key",

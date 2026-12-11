@@ -25,6 +25,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import {
   ClaimExists,
+  ClaimExpired,
   ClaimNotFound,
   ExpiryBeyondCap,
   midnightConfig,
@@ -60,7 +61,7 @@ import {
  */
 
 const config = midnightConfig("undeployed");
-const CIRCUITS = ["addMember", "registerClaim", "releaseClaim"] as const;
+const CIRCUITS = ["addMember", "removeMember", "registerClaim", "renewClaim", "releaseClaim"] as const;
 const ADDRESS = "02".repeat(32);
 
 const compiled = CompiledContract.make<Contract<RegistryPrivateState>>("FinancingRegistry", Contract).pipe(
@@ -79,7 +80,9 @@ const verifierKeys = Object.fromEntries(
 
 type Call =
   | { circuitId: "addMember"; args: [Uint8Array] }
+  | { circuitId: "removeMember"; args: [bigint] }
   | { circuitId: "registerClaim"; args: [Uint8Array, bigint, bigint] }
+  | { circuitId: "renewClaim"; args: [Uint8Array, bigint] }
   | { circuitId: "releaseClaim"; args: [Uint8Array] };
 
 /** Builds the unproven transaction of one call, as Midnight.js does before it asks for a proof. */
@@ -210,7 +213,64 @@ describe("Midnight.js builds the registry's calls from the compiled contract", (
     ).resolves.toBeDefined();
   });
 
+  it("builds renewClaim with the claim secret alone, and removeMember with the admin secret", async () => {
+    const data = await build(
+      claimed,
+      { claimSecrets: { [toHex(KEY)]: CLAIM_SECRET_A } },
+      { circuitId: "renewClaim", args: [KEY, now + 2n * WEEK] },
+    );
+    expect(data.private.unprovenTx).toBeDefined();
+    const publicBytes = bytesIn([data.public.publicTranscript, data.public.nextContractStateEncoded]).join(
+      " ",
+    );
+    expect(publicBytes).toContain(toHex(KEY));
+    expect(publicBytes).not.toContain(toHex(CLAIM_SECRET_A));
+    expect(bytesIn(data.private.privateTranscriptOutputs).join(" ")).toContain(toHex(CLAIM_SECRET_A));
+
+    const removal = await build(
+      empty,
+      { adminSecret: ADMIN_SECRET, claimSecrets: {} },
+      { circuitId: "removeMember", args: [1n] },
+    );
+    expect(removal.private.unprovenTx).toBeDefined();
+    expect(
+      bytesIn([removal.public.publicTranscript, removal.public.nextContractStateEncoded]).join(" "),
+    ).not.toContain(toHex(ADMIN_SECRET));
+  });
+
   describe("a refusal, as Midnight.js raises it, becomes the typed error", () => {
+    it("the refusals of renewClaim", async () => {
+      const renew = (as: RegistryPrivateState, newExpiresAt: bigint, simulator = claimed) =>
+        refused(build(simulator, as, { circuitId: "renewClaim", args: [KEY, newExpiresAt] }));
+      const owner = { claimSecrets: { [toHex(KEY)]: CLAIM_SECRET_A } };
+      expect(await renew({ claimSecrets: { [toHex(KEY)]: CLAIM_SECRET_B } }, now + 2n * WEEK)).toBeInstanceOf(
+        NotClaimOwner,
+      );
+      expect(await renew(owner, now + WEEK)).toMatchObject({ code: "expiry_not_later" });
+      expect(await renew(owner, now + MAX_CLAIM_LIFE + 60n)).toBeInstanceOf(ExpiryBeyondCap);
+      expect(await renew(owner, now + 2n * WEEK, empty)).toBeInstanceOf(ClaimNotFound);
+
+      // A claim whose expiry passed a minute ago, on a ledger of its own.
+      const lapsed = await FinancingRegistrySimulator.deploy({
+        admin: { adminSecret: ADMIN_SECRET, claimSecrets: {} },
+        parties: { "bank-a": bank(BANK_A, CLAIM_SECRET_A) },
+        life: MAX_CLAIM_LIFE,
+        blockTime: now - WEEK,
+      });
+      await lapsed.addMember(memberLeafOf(BANK_A));
+      await lapsed.as("bank-a").registerClaim(KEY, now - WEEK, now - 60n);
+      expect(await renew(owner, now + WEEK, lapsed)).toBeInstanceOf(ClaimExpired);
+    });
+
+    it("not_admin and the index bound for removeMember", async () => {
+      const remove = (adminSecret: Uint8Array, index: bigint) =>
+        refused(
+          build(empty, { adminSecret, claimSecrets: {} }, { circuitId: "removeMember", args: [index] }),
+        );
+      expect(await remove(filled(0xee), 0n)).toMatchObject({ code: "not_admin" });
+      expect(await remove(ADMIN_SECRET, 1024n)).toMatchObject({ code: "member_index_out_of_range" });
+    });
+
     it("ClaimExists for a key with a live claim", async () => {
       const error = await refused(
         build(claimed, bank(BANK_B, CLAIM_SECRET_B), {

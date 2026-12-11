@@ -1,6 +1,6 @@
 {
-  "id": "37594a29-4b4c-4346-8d16-738981b8efaa",
-  "prevId": "b3f2c5aa-bf60-4b7b-b9ff-3d3f66755ea0",
+  "id": "4128980d-0bf7-47e4-b095-d4c897b68e7f",
+  "prevId": "80925df6-1f26-4058-b4f2-734332f35b46",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1427,11 +1427,18 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
+        "instrument": {
+          "name": "instrument",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'title'"
+        },
         "title_id": {
           "name": "title_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "exporter_org_id": {
           "name": "exporter_org_id",
@@ -1449,7 +1456,25 @@
           "name": "check_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "invoice_document_id": {
+          "name": "invoice_document_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "carrier_code": {
+          "name": "carrier_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bl_number": {
+          "name": "bl_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "status": {
           "name": "status",
@@ -1458,6 +1483,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'open'"
+        },
+        "decline_reason": {
+          "name": "decline_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -1501,6 +1532,21 @@
           "columns": [
             {
               "expression": "title_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "financing_requests_exporter_org_id_idx": {
+          "name": "financing_requests_exporter_org_id_idx",
+          "columns": [
+            {
+              "expression": "exporter_org_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1564,12 +1610,50 @@
           ],
           "onDelete": "restrict",
           "onUpdate": "no action"
+        },
+        "financing_requests_invoice_document_id_documents_id_fk": {
+          "name": "financing_requests_invoice_document_id_documents_id_fk",
+          "tableFrom": "financing_requests",
+          "tableTo": "documents",
+          "columnsFrom": [
+            "invoice_document_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "financing_requests_instrument_known": {
+          "name": "financing_requests_instrument_known",
+          "value": "\"financing_requests\".\"instrument\" IN ('title', 'invoice')"
+        },
+        "financing_requests_one_form": {
+          "name": "financing_requests_one_form",
+          "value": "(\n        \"financing_requests\".\"instrument\" = 'title' AND \"financing_requests\".\"title_id\" IS NOT NULL AND \"financing_requests\".\"check_id\" IS NOT NULL\n        AND \"financing_requests\".\"invoice_document_id\" IS NULL AND \"financing_requests\".\"carrier_code\" IS NULL AND \"financing_requests\".\"bl_number\" IS NULL\n      ) OR (\n        \"financing_requests\".\"instrument\" = 'invoice' AND \"financing_requests\".\"title_id\" IS NULL AND \"financing_requests\".\"check_id\" IS NULL\n        AND \"financing_requests\".\"invoice_document_id\" IS NOT NULL AND \"financing_requests\".\"carrier_code\" IS NOT NULL AND \"financing_requests\".\"bl_number\" IS NOT NULL\n      )"
+        },
+        "financing_requests_carrier_code_format": {
+          "name": "financing_requests_carrier_code_format",
+          "value": "\"financing_requests\".\"carrier_code\" ~ '^[A-Z0-9]{2,10}$'"
+        },
+        "financing_requests_bl_number_length": {
+          "name": "financing_requests_bl_number_length",
+          "value": "char_length(\"financing_requests\".\"bl_number\") BETWEEN 1 AND 64"
+        },
+        "financing_requests_decline_reason_known": {
+          "name": "financing_requests_decline_reason_known",
+          "value": "\"financing_requests\".\"decline_reason\" IN ('already_financed', 'verification_failed', 'declined')"
+        },
+        "financing_requests_reason_only_when_declined": {
+          "name": "financing_requests_reason_only_when_declined",
+          "value": "\"financing_requests\".\"decline_reason\" IS NULL OR \"financing_requests\".\"status\" = 'declined'"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.idempotency_keys": {

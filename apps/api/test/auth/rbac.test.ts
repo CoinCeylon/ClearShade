@@ -28,6 +28,10 @@ const DESIGN_8_3: [Permission, Role[]][] = [
   // Read a check report: the exporter that ran it, a bank it asked for finance (issue #42)
   ["check:read", ["exporter", "bank_node"]],
   ["financing:request", ["exporter"]],
+  // Read a financing request: the exporter that made it, the bank it is addressed to (issue #43)
+  ["financing:read", ["exporter", "bank_node"]],
+  // Decline a financing request, with a reason code: the bank it is addressed to (issue #43)
+  ["financing:decline", ["bank_node"]],
   // Transfer, list, cancel listing, request surrender: exporter (holder), importer (holder)
   ["title:transfer", ["exporter", "importer"]],
   ["listing:create", ["exporter", "importer"]],
@@ -58,8 +62,6 @@ const DESIGN_8_3: [Permission, Role[]][] = [
   ["title:read", ["carrier", "exporter", "importer", "bank_node"]],
   ["tx:read", ["carrier", "exporter", "importer", "bank_node"]],
   ["tx:witness", ["exporter", "importer", "bank_node"]],
-  // §8.2: the addressed bank node declines a financing request with a reason code only.
-  ["financing:decline", ["bank_node"]],
   // #43. Listings are read by their parties and approved by the lender's node (§8.2); the pickers
   // and the wallet link are not in §8.3 at all.
   ["listing:read", ["exporter", "importer", "bank_node"]],
@@ -73,14 +75,14 @@ describe("the permission matrix", () => {
   it("rbac_matrix_matches_design_8_3", () => {
     expect(Object.keys(PERMISSIONS).sort()).toEqual(DESIGN_8_3.map(([permission]) => permission).sort());
     expect(ROLES).toEqual(["carrier", "exporter", "importer", "bank_node", "admin", "public"]);
-    // Every permission against every role: 29 times 6 answers, each stated above.
+    // Every permission against every role: 31 times 6 answers, each stated above.
     let checked = 0;
     for (const [permission, allowed] of DESIGN_8_3)
       for (const role of ROLES) {
         expect(roleMay(role, permission), `${role} ${permission}`).toBe(allowed.includes(role));
         checked += 1;
       }
-    expect(checked).toBe(30 * 6);
+    expect(checked).toBe(31 * 6);
   });
 
   it("gives the public nothing but verifying a title", () => {
@@ -192,6 +194,7 @@ describe("routes", () => {
       "GET /v1/checker-key public",
       "GET /v1/checks/:id check:read",
       "GET /v1/events events:read",
+      "GET /v1/financing-requests/:id financing:read",
       "GET /v1/listings listing:read",
       "GET /v1/listings/:id listing:read",
       "GET /v1/listings/:id/release-transaction tx:read",
@@ -205,6 +208,7 @@ describe("routes", () => {
       "POST /v1/api-keys/:id/revoke api-key:manage-own",
       "POST /v1/auth/sign-in public",
       "POST /v1/auth/sign-out public",
+      "POST /v1/financing-requests financing:request",
       "POST /v1/financing-requests/:id/decline financing:decline",
       "POST /v1/listings/:id/approve listing:approve",
       "POST /v1/listings/:id/buy-transaction listing:buy",

@@ -23,6 +23,7 @@ const slugs = [
   "transaction-not-signable",
   "transaction-expired",
   "invalid-witness",
+  "bl-not-found",
   "insufficient-funds",
   "cancel-listing-first",
   "not-yet-enforceable",

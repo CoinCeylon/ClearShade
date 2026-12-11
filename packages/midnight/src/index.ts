@@ -26,6 +26,7 @@ export {
   BACKOFF_ATTEMPTS,
   ON_CHAIN_ATTEMPTS,
   ClaimExists,
+  ClaimExpired,
   ClaimNotFound,
   ExpiryBeyondCap,
   MidnightError,

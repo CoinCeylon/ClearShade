@@ -12,6 +12,7 @@ import { WITNESS_ERRORS } from "./witness-errors.js";
 export const ASSERTION_CODES = {
   "Only the admin can do this": "not_admin",
   "Member list is full": "member_list_full",
+  "Member index out of range": "member_index_out_of_range",
   "Path is not for this member": "member_path_mismatch",
   "Not a member": "not_a_member",
   "registered_at is in the future": "registered_at_in_future",
@@ -21,6 +22,8 @@ export const ASSERTION_CODES = {
   "Expiry beyond lifetime cap": "expiry_beyond_cap",
   "No claim for this key": "no_claim",
   "Not the claim owner": "not_claim_owner",
+  "Claim has expired": "claim_expired",
+  "New expiry must be later": "expiry_not_later",
 } as const;
 
 /** What a witness throws before any proof exists, mapped to the same vocabulary. */

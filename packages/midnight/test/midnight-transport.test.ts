@@ -122,6 +122,16 @@ describe("the Midnight.js transport", () => {
     expect(handed[1]).toMatchObject({ circuitId: "releaseClaim", args: [KEY] });
     expect(handed[2]).toMatchObject({ circuitId: "addMember", args: [filled(5)] });
     expect(stored).toHaveLength(3);
+
+    await transport.call(ADDRESS, BANK, { circuit: "renewClaim", key: KEY, newExpiresAt: 300n });
+    await transport.call(
+      ADDRESS,
+      { adminSecret: filled(0xad), claimSecrets: {} },
+      { circuit: "removeMember", index: 3n },
+    );
+    expect(handed[3]).toMatchObject({ circuitId: "renewClaim", args: [KEY, 300n] });
+    expect(handed[4]).toMatchObject({ circuitId: "removeMember", args: [3n] });
+    expect(stored).toHaveLength(5);
   });
 
   it("deploys with the lifetime cap as the constructor's argument and the admin's private state", async () => {

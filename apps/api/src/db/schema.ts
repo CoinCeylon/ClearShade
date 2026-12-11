@@ -14,9 +14,9 @@
  *   - ciphertext is `bytea`;
  *   - secrets are never stored: an API key and a session token as their SHA-256, a password as argon2id.
  *
- * DESIGN §8.6 also names `events` (#33), `surrender_requests` and `registry_state`. They are not
- * here yet: each comes with the issue that defines its columns, in a migration of its own. A migration that adds a table must repeat the grants of
- * 0001_audit_log_append_only.sql for the runtime role.
+ * DESIGN §8.6 also names `surrender_requests`. It is not here yet: it comes with the issue that
+ * defines its columns (#32), in a migration of its own. A migration that adds a table must state
+ * the grants of the runtime role, as 0001_audit_log_append_only.sql does.
  */
 import { sql, type SQL } from "drizzle-orm";
 import {
@@ -66,7 +66,18 @@ export const organisationKind = pgEnum("organisation_kind", [
 export const membershipRole = pgEnum("membership_role", ["carrier", "exporter", "importer", "admin"]);
 export const apiKeyRole = pgEnum("api_key_role", ["bank_node", "carrier"]);
 export const custodyKeyPurpose = pgEnum("custody_key_purpose", ["carrier_member", "holder"]);
-export const titleStatus = pgEnum("title_status", ["issuing", "active", "pledged", "listed", "surrendered"]);
+/**
+ * `invalid_datum` (#33): the title's token is on chain in an output the indexer cannot read (a datum
+ * that does not decode, or the token outside the title script). Nothing about it is guessed.
+ */
+export const titleStatus = pgEnum("title_status", [
+  "issuing",
+  "active",
+  "pledged",
+  "listed",
+  "surrendered",
+  "invalid_datum",
+]);
 export const titleEventKind = pgEnum("title_event_kind", [
   "issued",
   "transferred",
@@ -286,6 +297,10 @@ export const titles = pgTable(
     /** The block of the latest transaction. If that block is rolled back, the title is read again. */
     blockHash: text("block_hash"),
     slot: bigint("slot", { mode: "bigint" }),
+    /** The height of that block: how far the latest transaction is from the tip (#33). */
+    blockHeight: bigint("block_height", { mode: "bigint" }),
+    /** The title's datum as the indexer last decoded it from the chain. Public: anyone can read it there. */
+    datum: jsonb("datum"),
     blNumber: text("bl_number").notNull(),
     carrierCode: text("carrier_code").notNull(),
     blNumberNormalised: text("bl_number_normalised").notNull(),
@@ -331,6 +346,9 @@ export const titleEvents = pgTable(
     txHash: text("tx_hash").notNull(),
     blockHash: text("block_hash"),
     slot: bigint("slot", { mode: "bigint" }),
+    /** The block's height and the transaction's place in the block: the chain's own order (#33). */
+    blockHeight: bigint("block_height", { mode: "bigint" }),
+    txIndex: integer("tx_index"),
     blockTime: timestamptz("block_time"),
     /** Public fields only: what anyone can read on Cardano. */
     data: jsonb("data")
@@ -801,6 +819,93 @@ export const custodyIntents = pgTable(
         AND ${table.approvedByUserId} IS NULL
         AND ${table.financingRequestId} IS NOT NULL AND ${table.requestingBankOrgId} IS NOT NULL
       )`,
+    ),
+  ],
+);
+
+/**
+ * The event feed behind `GET /v1/events` (issue #33): one row per organisation an event is for.
+ *
+ * Rows are written only through `appendEvent` (src/events/append.ts), which takes a lock so that
+ * IDs are committed in order: a reader that has seen row N never finds a smaller ID appear later.
+ * The feed is append-only: the runtime role may INSERT and SELECT, nothing else (migration 0004).
+ *
+ * `data` carries IDs and public fields only. It never carries a salt, a bill number, an amount or
+ * the name of a lending bank; `appendEvent` refuses a row that does. The one event that carries a
+ * bill number and its salt, `financing_request.received`, can only be addressed to the bank the
+ * exporter chose.
+ */
+export const events = pgTable(
+  "events",
+  {
+    id: bigserial("id", { mode: "bigint" }).primaryKey(),
+    /** The one organisation that may read this row. */
+    audienceOrgId: uuid("audience_org_id")
+      .notNull()
+      .references(() => organisations.id, { onDelete: "restrict" }),
+    /** `title.pledged`, `transaction.confirmed`, `check.completed` and so on. */
+    type: text("type").notNull(),
+    titleId: text("title_id").references(() => titles.titleId, { onDelete: "restrict" }),
+    /** What the event is about besides the title: a transaction hash, a transaction ID, a request ID. */
+    subjectId: text("subject_id"),
+    data: jsonb("data")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    // The feed query: one organisation's rows after a cursor, in order.
+    index("events_audience_org_id_id_idx").on(table.audienceOrgId, table.id),
+    // "Was this already announced?": the indexer asks before it announces a transaction again.
+    index("events_title_id_subject_id_idx").on(table.titleId, table.subjectId),
+    check("events_type_format", sql`${table.type} ~ '^[a-z][a-z_]*(\\.[a-z][a-z_]*)+$'`),
+    check("events_subject_id_length", sql`char_length(${table.subjectId}) BETWEEN 1 AND 128`),
+    check("events_data_is_object", sql`jsonb_typeof(${table.data}) = 'object'`),
+  ],
+);
+
+/**
+ * The registry as the indexer last read it from Cardano (issue #33): one row per network.
+ *
+ * The registry UTxO is found by its auth NFT, never by its address alone. `datum` is the decoded
+ * `RegistryDatum` (version, carriers with their codes, bank key hashes, admin key hashes,
+ * threshold): all of it is public on chain. The block is kept so that a rollback is noticed.
+ */
+export const registryState = pgTable(
+  "registry_state",
+  {
+    network: text("network").primaryKey(),
+    /** The registry policy: the auth NFT is `<policy_id>.registry`. */
+    policyId: text("policy_id").notNull(),
+    /** The UTxO that holds the auth NFT now. */
+    utxoTxHash: text("utxo_tx_hash").notNull(),
+    utxoIndex: integer("utxo_index").notNull(),
+    /** The decoded datum of that UTxO, or of the last one that decoded (see `undecodable_utxo`). */
+    datum: jsonb("datum").notNull(),
+    /** The datum's own `version`, which every update raises by one. */
+    datumVersion: integer("datum_version").notNull(),
+    /** The block of the transaction that made the UTxO. If that block is rolled back, the registry is read again. */
+    blockHash: text("block_hash").notNull(),
+    blockHeight: bigint("block_height", { mode: "bigint" }).notNull(),
+    slot: bigint("slot", { mode: "bigint" }).notNull(),
+    /**
+     * Set when the UTxO that holds the NFT now has a datum that does not decode: `<tx hash>#<index>`.
+     * The row then still describes the last UTxO that did decode. Nothing is guessed.
+     */
+    undecodableUtxo: text("undecodable_utxo"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    check("registry_state_network", sql`${table.network} IN ('preprod', 'devnet')`),
+    check("registry_state_policy_id_format", isHex(table.policyId, KEY_HASH_BYTES)),
+    check("registry_state_utxo_tx_hash_format", isHex(table.utxoTxHash, HASH_BYTES)),
+    check("registry_state_utxo_index_not_negative", sql`${table.utxoIndex} >= 0`),
+    check("registry_state_block_hash_format", isHex(table.blockHash, HASH_BYTES)),
+    check("registry_state_datum_is_object", sql`jsonb_typeof(${table.datum}) = 'object'`),
+    check(
+      "registry_state_undecodable_utxo_format",
+      sql`${table.undecodableUtxo} ~ '^[0-9a-f]{64}#[0-9]{1,5}$'`,
     ),
   ],
 );

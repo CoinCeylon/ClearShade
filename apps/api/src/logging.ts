@@ -13,6 +13,8 @@
  * fields at the top level of a logged object, or do not log the object.
  */
 
+import { serialiseError } from "@clearshade/shared";
+
 export const REDACTED = "[redacted]";
 
 /** Field names that are redacted at the top level of a logged object and one level down. */
@@ -95,11 +97,26 @@ export type LogLevel = (typeof LOG_LEVELS)[number];
 /** Where log lines go. Tests pass a stream to read them; the server leaves it out (stdout). */
 export type LogStream = { write(line: string): void };
 
-/** The logger options for Fastify (pino): JSON lines, redacted. */
+/**
+ * Fastify's types say an `err` serialiser returns a message and a stack, as pino's own does. Pino
+ * writes whatever object it is given; for a database error ours has neither, on purpose.
+ */
+type PinoError = { type: string; message: string; stack: string };
+const errorForLog = (error: unknown): PinoError => serialiseError(error) as PinoError;
+
+/**
+ * The logger options for Fastify (pino): JSON lines, redacted.
+ *
+ * `err` is written by `serialiseError` from @clearshade/shared, not by pino's own serialiser, which
+ * copies an error's message and every field of it. A failed query's message holds the query and its
+ * parameters, and PostgreSQL's error holds the offending row: an email, a password hash. A database
+ * error is therefore logged by class, code, constraint and table only, and so is its chain of causes.
+ */
 export function loggerOptions(level: LogLevel, stream?: LogStream) {
   return {
     level,
     redact: { paths: REDACT_PATHS, censor: REDACTED },
+    serializers: { err: errorForLog },
     ...(stream === undefined ? {} : { stream }),
   };
 }

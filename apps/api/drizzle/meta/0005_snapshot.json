@@ -1,6 +1,6 @@
 {
-  "id": "95afc4c3-773f-4073-a5a8-a6f446a3a3bd",
-  "prevId": "3a63280b-53ef-4279-b3d7-bbb299e272c5",
+  "id": "7073d29b-77bf-4c50-9b3e-6fe1907e888c",
+  "prevId": "a7efa85a-dcb9-4428-b24b-0b94e58340f1",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1276,6 +1276,146 @@
       },
       "isRLSEnabled": false
     },
+    "public.events": {
+      "name": "events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigserial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "audience_org_id": {
+          "name": "audience_org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title_id": {
+          "name": "title_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "subject_id": {
+          "name": "subject_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "data": {
+          "name": "data",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "events_audience_org_id_id_idx": {
+          "name": "events_audience_org_id_id_idx",
+          "columns": [
+            {
+              "expression": "audience_org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "events_title_id_subject_id_idx": {
+          "name": "events_title_id_subject_id_idx",
+          "columns": [
+            {
+              "expression": "title_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "subject_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "events_audience_org_id_organisations_id_fk": {
+          "name": "events_audience_org_id_organisations_id_fk",
+          "tableFrom": "events",
+          "tableTo": "organisations",
+          "columnsFrom": [
+            "audience_org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "events_title_id_titles_title_id_fk": {
+          "name": "events_title_id_titles_title_id_fk",
+          "tableFrom": "events",
+          "tableTo": "titles",
+          "columnsFrom": [
+            "title_id"
+          ],
+          "columnsTo": [
+            "title_id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "events_type_format": {
+          "name": "events_type_format",
+          "value": "\"events\".\"type\" ~ '^[a-z][a-z_]*(\\.[a-z][a-z_]*)+$'"
+        },
+        "events_subject_id_length": {
+          "name": "events_subject_id_length",
+          "value": "char_length(\"events\".\"subject_id\") BETWEEN 1 AND 128"
+        },
+        "events_data_is_object": {
+          "name": "events_data_is_object",
+          "value": "jsonb_typeof(\"events\".\"data\") = 'object'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.financing_requests": {
       "name": "financing_requests",
       "schema": "",
@@ -1906,6 +2046,122 @@
       },
       "isRLSEnabled": false
     },
+    "public.registry_state": {
+      "name": "registry_state",
+      "schema": "",
+      "columns": {
+        "network": {
+          "name": "network",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "policy_id": {
+          "name": "policy_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "utxo_tx_hash": {
+          "name": "utxo_tx_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "utxo_index": {
+          "name": "utxo_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "datum": {
+          "name": "datum",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "datum_version": {
+          "name": "datum_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "block_hash": {
+          "name": "block_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "block_height": {
+          "name": "block_height",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slot": {
+          "name": "slot",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "undecodable_utxo": {
+          "name": "undecodable_utxo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "registry_state_network": {
+          "name": "registry_state_network",
+          "value": "\"registry_state\".\"network\" IN ('preprod', 'devnet')"
+        },
+        "registry_state_policy_id_format": {
+          "name": "registry_state_policy_id_format",
+          "value": "\"registry_state\".\"policy_id\" ~ '^[0-9a-f]{56}$'"
+        },
+        "registry_state_utxo_tx_hash_format": {
+          "name": "registry_state_utxo_tx_hash_format",
+          "value": "\"registry_state\".\"utxo_tx_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "registry_state_utxo_index_not_negative": {
+          "name": "registry_state_utxo_index_not_negative",
+          "value": "\"registry_state\".\"utxo_index\" >= 0"
+        },
+        "registry_state_block_hash_format": {
+          "name": "registry_state_block_hash_format",
+          "value": "\"registry_state\".\"block_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "registry_state_datum_is_object": {
+          "name": "registry_state_datum_is_object",
+          "value": "jsonb_typeof(\"registry_state\".\"datum\") = 'object'"
+        },
+        "registry_state_undecodable_utxo_format": {
+          "name": "registry_state_undecodable_utxo_format",
+          "value": "\"registry_state\".\"undecodable_utxo\" ~ '^[0-9a-f]{64}#[0-9]{1,5}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.sessions": {
       "name": "sessions",
       "schema": "",
@@ -2108,6 +2364,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "block_height": {
+          "name": "block_height",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tx_index": {
+          "name": "tx_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "block_time": {
           "name": "block_time",
           "type": "timestamp with time zone",
@@ -2272,6 +2540,18 @@
         "slot": {
           "name": "slot",
           "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "block_height": {
+          "name": "block_height",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "datum": {
+          "name": "datum",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -2916,7 +3196,8 @@
         "active",
         "pledged",
         "listed",
-        "surrendered"
+        "surrendered",
+        "invalid_datum"
       ]
     },
     "public.transaction_status": {

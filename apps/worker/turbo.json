@@ -1,0 +1,15 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../api/test/db/harness.ts",
+        "../../deployments/**",
+        "../../contracts/cardano/plutus.json"
+      ],
+      "env": ["DATABASE_URL"]
+    }
+  }
+}

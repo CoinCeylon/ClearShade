@@ -39,6 +39,7 @@ import { CustodyRefusal } from "./refusal.js";
 import { sign, type SignRequest, type Witness } from "./sign.js";
 import { strictTxDecoder } from "./tx-decoder.js";
 
+export { addressToHex } from "./address.js";
 export { CustodyRefusal, type RefusalCode } from "./refusal.js";
 export { REFUSALS, type PolicyRefusal } from "./policy.js";
 export { seedCustodyKeys, SEED_CUSTODY_KEYS } from "./seed.js";
@@ -95,6 +96,18 @@ export type Custody = {
 };
 
 const isWrapper = (value: CustodyOptions["masterKey"]): value is KeyWrapper => "wrap" in value;
+
+/**
+ * The organisation a custody key belongs to, by the key's hash, or undefined. Reads the key hash
+ * and the organisation and nothing else: the event feed uses it to find whom a holder's events are for.
+ */
+export async function organisationOfKeyHash(db: Db, keyHash: string): Promise<string | undefined> {
+  const [row] = await db
+    .select({ organisationId: custodyKeys.organisationId })
+    .from(custodyKeys)
+    .where(eq(custodyKeys.keyHash, keyHash));
+  return row?.organisationId;
+}
 
 /**
  * The key hash of an organisation's key, or undefined. A key hash is public (it is what the chain

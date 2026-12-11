@@ -55,6 +55,7 @@ import {
   findCheck,
   findListing,
   isDocumentType,
+  bankView,
   listBanks,
   listChecks,
   listDocuments,
@@ -299,7 +300,7 @@ export function GET(request: NextRequest): NextResponse {
     }
     return notFound();
   }
-  if (path === "/v1/banks") return NextResponse.json(listBanks(query.get("purpose")));
+  if (path === "/v1/banks") return NextResponse.json(listBanks(query.get("purpose")).map(bankView));
   if (path === "/v1/me/wallet") return NextResponse.json(linkedWallet(viewer));
   if (path === "/v1/events") {
     const limit = Number.parseInt(query.get("limit") ?? "10", 10) || 10;

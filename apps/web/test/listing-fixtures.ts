@@ -29,6 +29,6 @@ export const bankConfirmed = (overrides: Record<string, unknown> = {}) =>
     settlement: "bank_confirmed",
     price: undefined,
     termsHash: TERMS_HASH,
-    buyerBank: BANK_C,
+    buyerBank: { id: BANK_C.id, name: "Bank C (Hamburg)" },
     ...overrides,
   });

@@ -137,7 +137,7 @@ describe("the status page of a sale settled through the bank", () => {
 
     const facts = within(await screen.findByRole("region", { name: `Bill ${BANK_BILL}` }));
     expect(facts.getByText(BANK_TITLE)).toBeVisible();
-    expect(facts.getByText("Through your bank: Bank C")).toBeVisible();
+    expect(facts.getByText("Through your bank: Bank C (Hamburg)")).toBeVisible();
     // The price and the terms are with the banks, and are labelled as not on a chain.
     const terms = within(facts.getByText("Held by the banks").parentElement!);
     expect(terms.getByText("Off-chain")).toBeVisible();

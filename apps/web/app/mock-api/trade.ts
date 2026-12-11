@@ -177,7 +177,37 @@ export function listChecks(viewer: Viewer, titleId: string | null) {
   return { items: newestFirst(rows) };
 }
 
+/**
+ * The terms of a bank-confirmed sale of an unpledged title, as the API takes them (#43): exactly
+ * these four members, with no lender's share because there is no lender.
+ */
+function isModeATerms(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const terms = value as Record<string, unknown>;
+  const names = Object.keys(terms).sort().join(",");
+  return (
+    names === "currency,lender_amount,price,remittance_account" &&
+    Number.isInteger(terms.price) &&
+    (terms.price as number) >= 1 &&
+    terms.lender_amount === 0 &&
+    typeof terms.currency === "string" &&
+    /^[A-Z]{3}$/.test(terms.currency) &&
+    typeof terms.remittance_account === "string" &&
+    terms.remittance_account.length >= 1 &&
+    terms.remittance_account.length <= 64
+  );
+}
+
 /* Banks and financing requests */
+
+/**
+ * A bank as the API names it (#43): its organisation's ID and its display name, which carries the
+ * city. No key, no address, and no field of its own for the city.
+ */
+export const bankView = (bank: Bank): { id: string; name: string } => ({
+  id: bank.id,
+  name: `${bank.name} (${bank.city})`,
+});
 
 export function listBanks(purpose: string | null): Bank[] {
   if (purpose === "settlement") return [BANKS.c];
@@ -314,7 +344,7 @@ function listingView(title: StoredTitle, listing: StoredListing, now: number) {
     },
     ...(listing.buyerBank
       ? {
-          buyerBank: { id: listing.buyerBank.id, name: listing.buyerBank.name, city: listing.buyerBank.city },
+          buyerBank: bankView(listing.buyerBank),
         }
       : {}),
     ...(listing.price ? { price: listing.price } : {}),
@@ -420,8 +450,11 @@ export function createListing(
     if (title.pledged && body.terms !== undefined)
       return refuse("invalid", "The terms of a pledged title's sale are not sent to the platform.");
     if (!title.pledged) {
-      if (typeof body.terms !== "object" || body.terms === null)
-        return refuse("invalid", "The terms are required for a title that is not pledged.");
+      if (!isModeATerms(body.terms))
+        return refuse(
+          "invalid",
+          "The terms of a title that is not pledged: price, lender_amount 0, currency and remittance_account.",
+        );
       listing.termsHash = fakeHash(`${listing.id}:terms`);
     }
   } else {

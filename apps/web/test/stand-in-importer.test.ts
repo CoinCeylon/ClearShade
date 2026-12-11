@@ -12,7 +12,7 @@ import {
 import { findTransaction, listTitles, resetStore, store } from "@/app/mock-api/store";
 import { cancelListing, createListing, listBanks, listOwnListings } from "@/app/mock-api/trade";
 import { linkWallet, walletChallenge } from "@/app/mock-api/wallet";
-import { BuyTransactionSchema, OfferSchema } from "@/lib/api/offers";
+import { buyBody, BuyTransactionSchema, OfferSchema } from "@/lib/api/offers";
 import { bytesToHex, decodeCbor, hexToBytes } from "@/lib/cardano/cbor";
 import { plutusJson } from "@/lib/cardano/plutus-data";
 import { decodeTransaction } from "@/lib/cardano/tx";
@@ -174,11 +174,25 @@ describe("offers", () => {
     expect(mine).toBeDefined();
     const bank = listBanks("settlement")[0];
     expect(bank).toBeDefined();
+    // Terms in any other shape are refused, as the API refuses them.
+    for (const terms of [
+      { amount: "48000", currency: "USD" },
+      { price: 4_800_000, lender_amount: 1, currency: "USD", remittance_account: "TEST-ACCOUNT-0001" },
+    ])
+      expect(
+        createListing(EXPORTER, mine!.id, {
+          settlement: "bank_confirmed",
+          buyerKeyHash: PAYMENT_KEY,
+          buyerBankOrganisationId: bank!.id,
+          terms,
+          expiresAt: Date.now() + 5 * 24 * 3_600_000,
+        }),
+      ).toMatchObject({ ok: false, reason: "invalid" });
     const listed = createListing(EXPORTER, mine!.id, {
       settlement: "bank_confirmed",
       buyerKeyHash: PAYMENT_KEY,
       buyerBankOrganisationId: bank!.id,
-      terms: { amount: "48000", currency: "USD" },
+      terms: { price: 4_800_000, lender_amount: 0, currency: "USD", remittance_account: "TEST-ACCOUNT-0001" },
       expiresAt: Date.now() + 5 * 24 * 3_600_000,
     });
     expect(listed).toMatchObject({ ok: true });
@@ -192,6 +206,8 @@ describe("offers", () => {
       first = offered();
     }
     expect(first).toMatchObject({ settlement: "bank_confirmed", status: "open" });
+    // The buyer's bank as the API names it: an ID and a display name, and no member of its own for the city.
+    expect(first?.buyerBank).toEqual({ id: bank!.id, name: "Bank C (Hamburg)" });
     expect(first).not.toHaveProperty("paymentConfirmedAt");
     expect(first).not.toHaveProperty("price");
 
@@ -235,13 +251,38 @@ describe("the chain record", () => {
   });
 });
 
+describe("the Buy request", () => {
+  it("sends the change address and at most 50 other addresses, and nothing else a wallet connection holds", () => {
+    const connection = {
+      changeAddress: TEST_ADDRESS,
+      usedAddresses: Array.from({ length: 60 }, () => TEST_ADDRESS),
+      keyHash: "ab".repeat(28),
+      utxos: ["82825820"],
+      collateral: ["82825820"],
+    };
+    const body = buyBody(connection);
+    expect(Object.keys(body)).toEqual(["changeAddress", "usedAddresses"]);
+    expect(body.usedAddresses).toHaveLength(50);
+    // The stand-in takes it, as the API does; and builds without any other address at all.
+    link();
+    expect(buildBuy(IMPORTER, swap().id, body)).toMatchObject({ ok: true });
+  });
+
+  it("builds from the change address alone: the other addresses are optional, as in the API", () => {
+    link();
+    expect(buildBuy(IMPORTER, swap().id, { changeAddress: TEST_ADDRESS })).toMatchObject({ ok: true });
+  });
+});
+
 describe("the Buy transaction", () => {
   it("builds a Buy that the importer's own check lets through, with the listing's amounts", () => {
     link();
     const offer = swap();
     const answer = build(offer.id);
     expect(BuyTransactionSchema.safeParse(answer).success).toBe(true);
-    expect(answer.summary).toEqual({ lenderAmount: "35000", sellerAmount: "15000" });
+    // As the API: the transaction, its hash and when it ends. What it pays is in its bytes.
+    expect(Object.keys(answer).sort()).toEqual(["transactionId", "txHash", "unsignedTx", "validTo"]);
+    expect(answer.txHash).toMatch(/^[0-9a-f]{64}$/);
 
     const { summary } = checkBuyTx(answer.unsignedTx, expectationFor(offer.titleId));
     expect(summary).toMatchObject({ price: 50_000n, lenderAmount: 35_000n, sellerAmount: 15_000n });
@@ -289,9 +330,12 @@ describe("the Buy transaction", () => {
       "a used address that is not an address",
       { changeAddress: TEST_ADDRESS, usedAddresses: ["addr_test1nope"] },
     ],
+    // The wallet's outputs and collateral are never taken from the caller: the API refuses them too.
+    ["a body that carries the wallet's outputs", { ...WALLET, utxos: ["82825820"] }],
+    ["a body that carries collateral", { ...WALLET, collateral: ["82825820"] }],
     [
       "too many used addresses",
-      { changeAddress: TEST_ADDRESS, usedAddresses: Array.from({ length: 101 }, () => TEST_ADDRESS) },
+      { changeAddress: TEST_ADDRESS, usedAddresses: Array.from({ length: 51 }, () => TEST_ADDRESS) },
     ],
   ])("refuses %s", (_, body) => {
     link();

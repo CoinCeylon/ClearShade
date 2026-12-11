@@ -10,7 +10,7 @@ import {
   type GroundedDocument,
 } from "@clearshade/shared";
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { AiCheckRetry, mapLimit, MAX_PDF_BYTES, runAiCheck } from "../../src/checks/ai-check.job.js";
 import { ModelCallError } from "../../src/checks/extract.js";
@@ -19,12 +19,7 @@ import { OFF_PAGE_FIGURE, OFF_PAGE_LINE, TINY_LINE, WHITE_LINE } from "../../scr
 import { InMemoryPageVisibilityCache, visibilityVersion } from "../../src/checks/page-cache.js";
 import { CheckNotFound } from "../../src/checks/store.js";
 import { WITHHELD_MARK } from "../../src/checks/text-layer.js";
-import {
-  DEFAULT_VISIBILITY,
-  readPageVisibility,
-  VisibilityError,
-  type PageVisibility,
-} from "../../src/checks/visibility.js";
+import { DEFAULT_VISIBILITY, VisibilityError, type PageVisibility } from "../../src/checks/visibility.js";
 import {
   answer,
   CHECK_ID,
@@ -33,10 +28,25 @@ import {
   FakeModel,
   MODEL,
   pdf,
-  setUp,
+  setUp as setUpWithTheBudget,
   titleFor,
 } from "./extraction-fixtures.js";
 import { TEST_KEY } from "./fixtures.js";
+import { paintUnhurried as readPageVisibility, SLOW_MACHINE_MS } from "./slow-machine.js";
+
+// Most tests here paint the pages of four documents, and the CI runner paints slowly: see slow-machine.ts.
+vi.setConfig({ testTimeout: SLOW_MACHINE_MS, hookTimeout: SLOW_MACHINE_MS });
+
+/**
+ * A check with everything the job needs. Its pages are painted with a budget no machine runs out of:
+ * the tests here are about what the job does with a page, not about how fast this machine paints one.
+ * The tests of a page that takes too long give a painter of their own.
+ */
+const setUp: typeof setUpWithTheBudget = (files, model) => {
+  const made = setUpWithTheBudget(files, model);
+  made.deps.paintPage = readPageVisibility;
+  return made;
+};
 
 /* No model is called in this file: every answer comes from the hand-written stand-ins. */
 
@@ -897,6 +907,32 @@ describe("a value quoted from text that cannot be seen (issue #60)", () => {
     );
     expect(painted).toEqual({ invoice: 1, packing_list: 1, bill_of_lading: 2, lc_terms: 1 });
     expect(log.every((entry) => entry.event !== "ai-check.document" || !entry.hiddenText)).toBe(true);
+  });
+});
+
+describe("the painter, when none is given (issue #60)", () => {
+  it("is the real one, with the budget of two seconds of processor time for a page", async () => {
+    const { deps, store, log } = setUpWithTheBudget(consistentFiles(), consistentModel());
+    expect(deps.paintPage).toBeUndefined();
+    expect(await runAiCheck(deps, { checkId: CHECK_ID })).toMatchObject({ status: "completed" });
+    const check = await completed(store);
+    // On a machine that paints a page within its budget every page is painted, and nothing is hidden.
+    // On one that does not, the document goes to a person and says nothing about hidden text. Either
+    // way the pages were really painted or really refused: no document is passed unlooked at.
+    const pages = { invoice: 1, packing_list: 1, bill_of_lading: 2, lc_terms: 1 } as const;
+    for (const document of check.extraction.documents) {
+      const entry = log.find(
+        (candidate) => candidate.event === "ai-check.document" && candidate.docType === document.type,
+      );
+      if (document.status === "extracted") {
+        expect(entry, document.type).toMatchObject({ paintedPages: pages[document.type] });
+        expect(document.hiddenText, document.type).toEqual({ found: false, pages: [], snippets: [] });
+      } else {
+        expect(document.status, document.type).toBe("needs_human_review");
+        expect(entry, document.type).toMatchObject({ note: "pages_not_painted" });
+        expect("hiddenText" in document, document.type).toBe(false);
+      }
+    }
   });
 });
 

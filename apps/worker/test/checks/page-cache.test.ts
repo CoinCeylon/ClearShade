@@ -8,8 +8,9 @@ import {
   type PageCacheKey,
 } from "../../src/checks/page-cache.js";
 import { WITHHELD_MARK } from "../../src/checks/text-layer.js";
-import { DEFAULT_VISIBILITY, readPageVisibility, type PageVisibility } from "../../src/checks/visibility.js";
+import { DEFAULT_VISIBILITY, type PageVisibility } from "../../src/checks/visibility.js";
 import { pdf } from "./extraction-fixtures.js";
+import { paintUnhurried as readPageVisibility, SLOW_MACHINE_MS } from "./slow-machine.js";
 
 const H = WITHHELD_MARK;
 
@@ -39,22 +40,27 @@ describe("a cached page is checked before it is used", () => {
     });
   });
 
-  it("what painting really reports passes the check, for every page of every fixture", async () => {
-    for (const [name, pages] of [
-      ["invoice.pdf", 1],
-      ["bill-of-lading.pdf", 2],
-      ["invoice-white-text.pdf", 1],
-      ["invoice-tiny-text.pdf", 1],
-      ["invoice-off-page.pdf", 1],
-      ["bill-of-lading-ocr.pdf", 2],
-      ["bill-of-lading-scanned.pdf", 2],
-    ] as const)
-      for (let number = 1; number <= pages; number++) {
-        const painted = await readPageVisibility(pdf(name), number);
-        expect(checkedPage(painted), `${name} page ${number}`).toEqual(painted);
-        expect(checkedPage(stored(painted)), `${name} page ${number}, stored`).toEqual(painted);
-      }
-  });
+  // Eleven pages are painted here, on a runner that may be slow: see slow-machine.ts.
+  it(
+    "what painting really reports passes the check, for every page of every fixture",
+    { timeout: SLOW_MACHINE_MS },
+    async () => {
+      for (const [name, pages] of [
+        ["invoice.pdf", 1],
+        ["bill-of-lading.pdf", 2],
+        ["invoice-white-text.pdf", 1],
+        ["invoice-tiny-text.pdf", 1],
+        ["invoice-off-page.pdf", 1],
+        ["bill-of-lading-ocr.pdf", 2],
+        ["bill-of-lading-scanned.pdf", 2],
+      ] as const)
+        for (let number = 1; number <= pages; number++) {
+          const painted = await readPageVisibility(pdf(name), number);
+          expect(checkedPage(painted), `${name} page ${number}`).toEqual(painted);
+          expect(checkedPage(stored(painted)), `${name} page ${number}, stored`).toEqual(painted);
+        }
+    },
+  );
 
   const change = (edit: (value: PageVisibility) => unknown): unknown => edit(page());
   it.each<[string, unknown]>([

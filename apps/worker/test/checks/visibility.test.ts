@@ -16,7 +16,7 @@ import {
 import { contrastRatio } from "../../src/checks/contrast.js";
 import { normaliseText, readTextLayer } from "../../src/checks/text-layer.js";
 import {
-  analysePageVisibility,
+  analysePageVisibility as analyseWithinTheBudget,
   classify,
   DEFAULT_VISIBILITY,
   fontSizeOf,
@@ -25,7 +25,6 @@ import {
   itemBox,
   outsideFraction,
   processorTimeMs,
-  readPageVisibility,
   VisibilityError,
   type Box,
   type ItemVisibility,
@@ -33,6 +32,15 @@ import {
   type VisibilityConfig,
 } from "../../src/checks/visibility.js";
 import { pdf } from "./extraction-fixtures.js";
+import {
+  analyseUnhurried as analysePageVisibility,
+  paintUnhurried as readPageVisibility,
+  SLOW_MACHINE_MS,
+} from "./slow-machine.js";
+
+// See slow-machine.ts: the CI runner paints far more slowly than a laptop. Every test here paints with
+// a budget no machine runs out of, except those under "the time a page may take", which set the clock.
+vi.setConfig({ testTimeout: SLOW_MACHINE_MS, hookTimeout: SLOW_MACHINE_MS });
 
 /** A canvas of one colour, RGBA, with some pixels painted another grey. */
 function canvas(
@@ -683,7 +691,7 @@ describe("the time a page may take", () => {
   };
   const run = async (readings: number[], budget?: number) => {
     const timer = clock(...readings);
-    const result = await analysePageVisibility(pdf("invoice.pdf"), 1, {
+    const result = await analyseWithinTheBudget(pdf("invoice.pdf"), 1, {
       now: timer.now,
       ...(budget === undefined ? {} : { config: { pageBudgetMs: budget } }),
     }).then(
@@ -716,8 +724,13 @@ describe("the time a page may take", () => {
     expect(await run([0, 500], 500)).toMatchObject({ result: "11 runs" });
   });
 
-  it("with no clock given, an ordinary page is within the budget", async () => {
-    expect(withText(await analysePageVisibility(pdf("invoice.pdf"), 1))).toHaveLength(11);
+  it("with no clock given, the processor's own clock is used, and a page within its budget is painted", async () => {
+    // Twenty times the budget: an ordinary page fits that on the slowest runner (see slow-machine.ts).
+    // That it fits the budget itself on this laptop is in visibility.perf.test.ts.
+    const budget = 20 * DEFAULT_VISIBILITY.pageBudgetMs;
+    expect(
+      withText(await analyseWithinTheBudget(pdf("invoice.pdf"), 1, { config: { pageBudgetMs: budget } })),
+    ).toHaveLength(11);
   });
 
   describe("the clock, when none is given", () => {
@@ -746,7 +759,7 @@ describe("the time a page may take", () => {
       expect(readings.mock.calls.length).toBeGreaterThanOrEqual(4);
       // With a clock given, the processor time is not read at all.
       readings.mockClear();
-      await analysePageVisibility(pdf("invoice.pdf"), 1, { now: () => 0 });
+      await analyseWithinTheBudget(pdf("invoice.pdf"), 1, { now: () => 0 });
       expect(readings).not.toHaveBeenCalled();
     });
 

@@ -188,11 +188,15 @@ The runtime role can insert into `events` and read it, and cannot update or dele
 `policyAssets`, `scriptUtxos`, `assetTxs`, `txUtxos` and `tx`. The worker imports it as
 `@clearshade/api/chain`; custody's two reads are built from it in `src/chain/custody-reader.ts`.
 
-`src/chain/koios.ts` implements it over Koios's REST interface. **It has never been run against
-Koios.** It was written from Koios's published interface and is tested only against hand-written
-answers in `test/chain/koios-hand-written/` (see the README there). Before it is used on Preprod,
-each endpoint's field names must be checked against a real answer. No test opens a connection: the
-HTTP client is passed in.
+`src/chain/koios.ts` implements it over Koios's REST interface. It was written from Koios's
+published interface and is tested against hand-written answers in `test/chain/koios-hand-written/`
+(see the README there). No test opens a connection: the HTTP client is passed in.
+
+**Each of its reads was run once against Preprod, by hand, on 11 December 2026**, on the deployed
+title validator. The field names held and the datums decoded. One fault was found and corrected:
+`tx_info` sends an inline datum's bytes only when the request sets `_bytecode: true`. Paging past
+1,000 rows and the retries have not been seen against Koios, and the worker's indexer has not run
+against it.
 
 ## Custody (demo)
 

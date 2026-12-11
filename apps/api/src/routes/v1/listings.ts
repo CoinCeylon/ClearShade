@@ -20,7 +20,7 @@
  */
 import { Hex32, KeyHash, ModeATerms, TitleId } from "@clearshade/shared";
 import type { FastifyPluginCallbackZod } from "fastify-type-provider-zod";
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 
 import { audit } from "../../auth/audit.js";
@@ -591,7 +591,7 @@ export const listingRoutes: FastifyPluginCallbackZod = (app, _options, done) => 
       schema: {
         tags: ["Listings"],
         summary:
-          "The caller's listings: its own (`seller=me`), the offers to its key (`buyer=`), or a bank's.",
+          "The caller's listings: its own (`seller=me`), the offers to its key (`buyer=`), or, to a bank's node, the proposals that wait for its approval.",
         security: [{ session: [] }, { apiKey: [] }],
         querystring: ListQuery,
         response: { 200: Listings, ...problemResponses(400, 401, 403) },
@@ -602,13 +602,16 @@ export const listingRoutes: FastifyPluginCallbackZod = (app, _options, done) => 
       if (principal.kind === "public") throw notFound();
       const organisationId = principal.organisationId;
       if (principal.kind === "api_key") {
-        // A bank's node: the listings of titles pledged to it, and the sales it confirms as the buyer's bank.
+        // A bank's node: the proposals that wait for its approval as the lender, and nothing that is
+        // over. Its node takes every listing it is given here as one to approve. A sale it confirms
+        // as the buyer's bank it reads by ID.
         const rows = await db
           .select()
           .from(listings)
-          .where(or(eq(listings.lenderOrgId, organisationId), eq(listings.buyerBankOrgId, organisationId)))
+          .where(eq(listings.lenderOrgId, organisationId))
           .orderBy(desc(listings.createdAt));
-        return { listings: await Promise.all(rows.map((row) => bankView(row))) };
+        const views = await Promise.all(rows.map((row) => bankView(row)));
+        return { listings: views.filter((item) => ["awaiting_lender", "failed"].includes(item.status)) };
       }
       const { buyer, titleId } = request.query;
       if (buyer !== undefined) {

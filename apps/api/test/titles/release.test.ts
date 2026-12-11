@@ -108,9 +108,17 @@ describe.skipIf(!found.ok)("releasing a bank-confirmed sale: the bank asks first
   });
 
   it("shows the buyer's bank the sale it confirms, and keeps every amount away from the platform", async () => {
-    expect(await nodeB().getListings()).toMatchObject([
-      { id: listingId, titleId: scene.titleId, mode: "bank_confirmed", buyerBank: BUYER_BANK_KEY.keyHash },
-    ]);
+    // By its ID: the list a node reads holds only what waits for its approval as a lender.
+    expect((await scene.get(scene.bankB(), `/v1/listings/${listingId}`)).json()).toMatchObject({
+      id: listingId,
+      titleId: scene.titleId,
+      settlement: "bank_confirmed",
+      status: "open",
+      termsHash: TERMS_HASH,
+    });
+    expect(await nodeB().getListings()).toEqual([]);
+    // Approved and on Cardano: it no longer waits for Bank A either.
+    expect(await nodeA().getListings()).toEqual([]);
     // Acceptance criterion 5, as a question to the database: no Mode A amount of a pledged title.
     const amounts = await scene.world.seeded.database.admin.query(
       `select 1 from listings

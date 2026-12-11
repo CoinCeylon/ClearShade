@@ -28,12 +28,12 @@ export async function pledgeOnChain(
   const confirmations = await deps.chain.confirmations(current.txHash);
   if (confirmations === null) return null;
   if (confirmations < CONFIRMATIONS_NEEDED)
-    return { to: "wait", seconds: POLL_SECONDS, detail: { confirmations } };
+    return { to: "wait", seconds: POLL_SECONDS, data: { confirmations }, detail: { confirmations } };
   const explorerUrl = deps.cardano?.explorerTxUrl.replace("{hash}", current.txHash) ?? "";
   return {
     to: "step",
     step: 11,
-    data: { pledgeTx: { txHash: current.txHash, explorerUrl } },
+    data: { pledgeTx: { txHash: current.txHash, explorerUrl }, confirmations },
     detail: { pledge: "confirmed", cardanoTx: current.txHash, explorerUrl, confirmations },
   };
 }

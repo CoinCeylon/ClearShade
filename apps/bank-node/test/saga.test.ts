@@ -1,6 +1,6 @@
 import { ProofServerUnavailable } from "@clearshade/midnight";
 import { hex, normaliseBlNumber } from "@clearshade/shared";
-import { beforeAll, beforeEach, expect, it } from "vitest";
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { decodeTx } from "../src/chain/tx-decode.js";
 import { PlatformProblem, PlatformUnavailable } from "../src/platform/client.js";
@@ -21,6 +21,10 @@ import {
   type SagaWorld,
 } from "./saga-world.js";
 import { witnessesOf } from "./tx.js";
+
+// Each test here runs a whole case through the saga on a real database: up to two seconds on a
+// laptop, and the CI runner is 6 to 20 times slower.
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 /** TEST VALUES: a loan as an officer would approve it. */
 const LOAN: LoanApproval = {
@@ -43,7 +47,7 @@ describeWithDatabase("the financing saga", () => {
   beforeEach(async () => {
     // A clean set of cases for every test. The audit log is append-only and stays.
     await database.pool.query(
-      "truncate saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+      "truncate chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
     );
     world = await sagaWorld(database.db);
   });
@@ -390,7 +394,7 @@ describeWithDatabase("the financing saga", () => {
   it("rejects a request with no report, a report about another title, and a title that is not there", async () => {
     expect(await refusedAtVerify(() => undefined, { report: null })).toBe("report_missing");
     await database.pool.query(
-      "truncate saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+      "truncate chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
     );
     world = await sagaWorld(database.db);
     expect(
@@ -399,12 +403,12 @@ describeWithDatabase("the financing saga", () => {
       }),
     ).toBe("report_for_another_title");
     await database.pool.query(
-      "truncate saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+      "truncate chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
     );
     world = await sagaWorld(database.db);
     expect(await refusedAtVerify(() => world.chain.setTitle(TITLE_ID, null))).toBe("title_not_found");
     await database.pool.query(
-      "truncate saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+      "truncate chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
     );
     world = await sagaWorld(database.db);
     expect(await refusedAtVerify(() => world.chain.titles.set(TITLE_ID, "not_a_title"))).toBe(
@@ -425,7 +429,7 @@ describeWithDatabase("the financing saga", () => {
 
     // Bank B's node: the same shipment, its own database rows, the same registry.
     await database.pool.query(
-      "truncate saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+      "truncate chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
     );
     const registry = world.midnight;
     world = await sagaWorld(database.db);

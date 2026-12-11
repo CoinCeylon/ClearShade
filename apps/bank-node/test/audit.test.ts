@@ -28,9 +28,12 @@ describeWithDatabase("the bank database", () => {
     );
     expect(tables.rows.map((row) => row.table_name)).toEqual([
       "audit_log",
+      "chain_txs",
       "claims",
       "event_cursor",
+      "idempotency_keys",
       "inbox",
+      "listings",
       "loans",
       "officer_sessions",
       "officers",
@@ -44,7 +47,7 @@ describeWithDatabase("the bank database", () => {
     const tables = (Object.values(schema) as unknown[]).filter((value): value is PgTable =>
       is(value, PgTable),
     );
-    expect(tables).toHaveLength(10);
+    expect(tables).toHaveLength(13);
     for (const table of tables) {
       const { name, columns } = getTableConfig(table);
       const found = await database.pool.query<{ column_name: string }>(

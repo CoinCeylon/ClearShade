@@ -21,14 +21,22 @@ import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from "fas
 
 import type { Audit } from "./audit.js";
 import type { Config } from "./config.js";
+import type { ConsoleDeps } from "./console/context.js";
 import { registerConsoleHost } from "./console-host.js";
 import type { Db } from "./db/client.js";
 import { healthPlugin, type Readiness } from "./health.js";
+import { guardPlugin } from "./http/guard.js";
+import { openApiPlugin } from "./http/openapi.js";
 import { clientErrorHandler, frameworkErrorHandler, problemDetailsPlugin } from "./http/problem-details.js";
 import { genReqId, requestIdPlugin } from "./http/request-id.js";
 import { secretGuardPlugin } from "./http/secret-guard.js";
 import { loggerOptions, type LogStream } from "./logging.js";
 import { authRoutes, type AuthOptions } from "./routes/auth.js";
+import { bookingRoutes } from "./routes/booking.js";
+import { demoRoutes } from "./routes/demo.js";
+import { financingRoutes } from "./routes/financing.js";
+import { loanRoutes } from "./routes/loans.js";
+import { salesRoutes } from "./routes/sales.js";
 import type { Scrubber } from "./scrubber.js";
 
 /** JSON bodies up to 1 MiB. */
@@ -48,6 +56,8 @@ export type AppDeps = {
   midnight?: { stop(): Promise<void> };
   /** The saga loop (#31), stopped first when the app closes: no step starts on a closing node. */
   saga?: { stop(): Promise<void> };
+  /** What the console's routes work with (#39). Left out, the node has sign-in and health only. */
+  console?: ConsoleDeps;
   /** Where log lines go. Left out, they go to stdout. */
   logStream?: LogStream;
   /** Time each readiness check is given. Left out, 2 seconds. */
@@ -83,8 +93,12 @@ export async function buildApp(config: Config, deps: AppDeps) {
   app.decorate("deps", deps);
 
   await app.register(requestIdPlugin);
+  // Before any route, so that every route is in the OpenAPI document.
+  await app.register(openApiPlugin);
   await app.register(problemDetailsPlugin, { notFound: config.CONSOLE_DIST === undefined });
   await app.register(cookie);
+  // Sessions, roles, the CSRF check, idempotency keys and audit rows, for every route under /api.
+  await app.register(guardPlugin);
 
   if (config.CONSOLE_DIST === undefined) {
     // The API alone returns JSON, never a page: its policy allows nothing at all.
@@ -109,6 +123,19 @@ export async function buildApp(config: Config, deps: AppDeps) {
     ...(deps.readinessTimeoutMs === undefined ? {} : { timeoutMs: deps.readinessTimeoutMs }),
   });
   await app.register(authRoutes, { prefix: "/api", ...deps.auth });
+  if (deps.console !== undefined) {
+    const routes = { prefix: "/api", console: deps.console };
+    await app.register(financingRoutes, routes);
+    await app.register(loanRoutes, routes);
+    await app.register(salesRoutes, routes);
+    await app.register(demoRoutes, routes);
+    if (deps.console.loanSystemKey !== undefined)
+      await app.register(bookingRoutes, { ...routes, key: deps.console.loanSystemKey });
+    // The API's own description, for a signed-in officer.
+    app.get("/api/docs", { config: { access: "officer" }, schema: { hide: true } }, (_request, reply) =>
+      reply.header("cache-control", "no-store").send(app.swagger()),
+    );
+  }
 
   // Last, so that it sees every body after the other hooks have run.
   await app.register(secretGuardPlugin, { scrubber: deps.scrubber });

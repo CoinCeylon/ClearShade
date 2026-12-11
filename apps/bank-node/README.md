@@ -9,9 +9,9 @@ Design: [DESIGN §9](../../docs/DESIGN.md#9-bank-node), [§4.3](../../docs/DESIG
 [§6.3](../../docs/DESIGN.md#63-private-state-and-witnesses-per-bank-in-the-bank-node) and
 [§12.2](../../docs/DESIGN.md#122-keys).
 
-This package is the base (#30): configuration, database, key manager, Midnight client, platform
-client, officer sign-in and health. The financing saga and the signing policy (#31), the console's
-endpoints, roles and CSRF (#39) and reconciliation (#40) are built on it.
+This package holds the base (#30): configuration, database, key manager, Midnight client, platform
+client, officer sign-in and health; the financing saga and the signing policy (#31); and the API
+the console calls, with roles and the CSRF check (#39). Reconciliation (#40) is built on it.
 
 ## Run one bank
 
@@ -124,8 +124,9 @@ is limited to 5 attempts per email in 15 minutes and 30 per address in 5 minutes
 Open each console on its own host name (`http://bank-a.localhost:4101`), never on plain
 `localhost`: browsers do not keep cookies apart by port.
 
-Roles on routes and the CSRF check come with #39. Until then the only routes that change anything
-are sign-in and sign-out.
+`GET /api/me` gives the signed-in officer the CSRF token of the session. Every request under `/api`
+that is not a `GET` must send it back in `x-csrf-token`, sign-out included; without it the answer
+is `403 csrf-failed` and nothing is done. Sign-in is the one exception: there is no session yet.
 
 ## The financing saga
 
@@ -188,6 +189,48 @@ title is always found by its policy token.
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `FEE_SPONSOR_ADDRESS` | The platform's fee sponsor. Without it, and until the title contract is in `deployments/preprod.json`, the node lends against the claim alone |
 | `ENFORCE_ROUNDING`    | `week` (default): `enforceable_after` is rounded up to a week. `hour` is taken only with `DEMO_MODE=true`                                     |
+
+## The console API
+
+Everything the console (`apps/bank-console`) calls is under `/api` on the bank's own node, and
+described in [`openapi.json`](openapi.json) (OpenAPI 3.1; a signed-in officer also gets it from
+`GET /api/docs`). After a change to a route, write the file again; a test fails while it is stale:
+
+```sh
+pnpm --filter @clearshade/bank-node openapi
+```
+
+Every route under `/api` declares who may call it, and the node does not start with one that does
+not:
+
+| Access        | Who                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------- |
+| `public`      | Anyone: the console's configuration, sign-in, sign-out, `GET /api/me`, and Bank C's demo faucet         |
+| `officer`     | A signed-in officer: the inbox, due diligence, the portfolio, claims, listings, sagas                   |
+| `approver`    | A signed-in officer with the role `approver`: every decision and every transaction the bank signs       |
+| `peer`        | Another bank's node, by an HMAC-SHA-256 under the secret the two banks share (`PEER_SECRETS_FILE`)      |
+| `loan_system` | The bank's own loan system, by its API key (`LOAN_SYSTEM_API_KEY_FILE`). Without the key, no such route |
+
+- **Audit.** Every call that is not a `GET` writes one audit row, with the officer, the route
+  pattern, the status and the transaction hash when there is one. The row never holds a body.
+- **Idempotency.** A decision or a signature is sent with an `Idempotency-Key`. The same key from
+  the same officer with the same body gets the first answer again and does nothing twice; with
+  another body it is refused (`409 idempotency-key-reused`).
+- **Signing.** A transaction the platform built is decoded and checked against the bank's own
+  records by the signing policy before the bank's key touches it. A refusal is a `409` that names
+  the checks that failed, and nothing is signed. There is no demo setting that passes `Enforce`
+  before `enforceable_after`.
+- **What stays here.** Amounts, clients, tenor and terms are in the bank's database and in answers
+  to the bank's own officers. The platform is sent the title, the one-time key, the claim
+  commitment and, for a bank-confirmed sale, the hash of the terms; for an atomic swap it is sent
+  the bank's share of the price, which the listing on chain shows to everyone. The terms of a
+  bank-confirmed sale go from the lender's node to the importer's bank's node. That bank's officers
+  see the price, the share and the account to pay, never the loan or the client, and no screen
+  names the bank that lent. The member secret, claim secrets, nonces, key derivation paths and the
+  pepper are in no answer at all.
+- **Not built yet.** `POST /api/loans/{id}/release-pledge` and `POST /api/claims/{id}/renew` answer
+  `501`: the platform does not build a `ReleasePledge` transaction yet, and the registry contract
+  has no circuit that renews a claim.
 
 ## Tests
 

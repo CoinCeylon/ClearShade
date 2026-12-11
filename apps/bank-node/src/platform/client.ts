@@ -53,6 +53,25 @@ export const REQUEST_BODIES = {
     /** A code only: the platform is never told why in words. */
     reasonCode: z.enum(["already_financed", "declined", "unverified"]),
   }),
+  /**
+   * The lender's approval of a listing. Mode B: its share, in tUSD-D base units, which Cardano
+   * shows by design. Mode A: the hash of the terms and nothing else.
+   */
+  listingApproval: z.union([
+    z.strictObject({ lenderAmount: z.number().int().nonnegative() }),
+    z.strictObject({ termsHash: hex(32) }),
+  ]),
+  /** The key that will hold the title after Enforce: a one-time key hash. */
+  enforce: z.strictObject({ newHolder: hex(28) }),
+  /** Mode A: blake2b-256 of the importer's bank's own payment reference. */
+  release: z.strictObject({ paymentRef: hex(32) }),
+  /** The demo faucet: test tUSD-D for an importer's wallet. A token quantity, not a loan amount. */
+  tusdMint: z.strictObject({
+    recipient: z.string().regex(/^addr_test1[02-9ac-hj-np-z]{50,110}$/),
+    quantity: z.number().int().positive(),
+  }),
+  /** Burning a repayment where it was paid: the one-time key hash that holds it (#40). */
+  tusdBurn: z.strictObject({ holder: hex(28) }),
 } as const;
 
 export type PledgeTransactionRequest = z.infer<typeof REQUEST_BODIES.pledgeTransaction>;
@@ -78,6 +97,22 @@ export const PendingTransaction = z.looseObject({
 export type PendingTransaction = z.infer<typeof PendingTransaction>;
 
 const BlLookup = z.looseObject({ titleId: z.string().min(1).nullable() });
+
+/** A proposed or open sale of a title, as the platform lists it. All of it is public on Cardano. */
+export const PlatformListing = z.looseObject({
+  id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/),
+  titleId: hex(32),
+  mode: z.enum(["atomic_swap", "bank_confirmed"]),
+  buyer: hex(28),
+  /** POSIX milliseconds. */
+  expiresAt: z.number().int().positive(),
+  /** Mode B: the price in tUSD-D base units. */
+  price: z.number().int().positive().optional(),
+  /** Mode A: the importer's bank's key hash. */
+  buyerBank: hex(28).optional(),
+});
+export type PlatformListing = z.infer<typeof PlatformListing>;
+const Listings = z.looseObject({ listings: z.array(PlatformListing) });
 
 /** A problem document the platform answered with (RFC 9457). */
 export class PlatformProblem extends Error {
@@ -112,7 +147,7 @@ export class PlatformUnavailable extends Error {
 /** A part of the API that is designed (DESIGN §8.2) and that #39 wires up. */
 export class NotBuiltYet extends Error {
   constructor(what: string) {
-    super(`${what} is not built yet: the console API (#39) fills it in`);
+    super(`${what} is not built yet: it needs the builder (#38) and the platform endpoint (#43)`);
     this.name = "NotBuiltYet";
   }
 }
@@ -333,32 +368,136 @@ export function createPlatformClient(options: PlatformClientOptions) {
       });
     },
 
-    /* Designed in DESIGN §8.2; #39 fills these in. None takes an amount, a client or terms. */
+    /* The endpoints of #43, as DESIGN §8.2 lists them. None takes an amount of a loan, a client or terms. */
 
-    /** POST /v1/listings/{id}/approve: the lender approves a listing of a pledged title. */
-    approveListing(listingId: string): Promise<never> {
-      id.parse(listingId);
-      return Promise.reject(new NotBuiltYet("Approving a listing"));
+    /** GET /v1/listings: open listings and proposals. */
+    async getListings(call_: CallOptions = {}) {
+      return Listings.parse(await call({ method: "GET", path: "/v1/listings", ...call_ })).listings;
     },
+
+    /** POST /v1/listings/{id}/approve: the lender approves; the platform builds the List transaction. */
+    async approveListing(
+      listingId: string,
+      approval: z.infer<typeof REQUEST_BODIES.listingApproval>,
+      idempotencyKey: string,
+      call_: CallOptions = {},
+    ) {
+      return PendingTransaction.parse(
+        await call({
+          method: "POST",
+          path: `/v1/listings/${segment(listingId)}/approve`,
+          body: REQUEST_BODIES.listingApproval.parse(approval),
+          idempotencyKey,
+          ...call_,
+        }),
+      );
+    },
+
     /** POST /v1/listings/{id}/cancel: build the CancelListing transaction. */
-    cancelListing(listingId: string): Promise<never> {
-      id.parse(listingId);
-      return Promise.reject(new NotBuiltYet("Cancelling a listing"));
+    async cancelListing(listingId: string, idempotencyKey: string, call_: CallOptions = {}) {
+      return PendingTransaction.parse(
+        await call({
+          method: "POST",
+          path: `/v1/listings/${segment(listingId)}/cancel`,
+          idempotencyKey,
+          ...call_,
+        }),
+      );
     },
+
     /** POST /v1/titles/{id}/enforce-transactions: build the Enforce transaction. */
-    requestEnforceTransaction(titleId: string): Promise<never> {
-      id.parse(titleId);
-      return Promise.reject(new NotBuiltYet("Enforcing a pledge"));
+    async requestEnforceTransaction(
+      titleId: string,
+      request: z.infer<typeof REQUEST_BODIES.enforce>,
+      idempotencyKey: string,
+      call_: CallOptions = {},
+    ) {
+      return PendingTransaction.parse(
+        await call({
+          method: "POST",
+          path: `/v1/titles/${segment(titleId)}/enforce-transactions`,
+          body: REQUEST_BODIES.enforce.parse(request),
+          idempotencyKey,
+          ...call_,
+        }),
+      );
     },
-    /** POST /v1/titles/{id}/release-pledge-transactions: build the ReleasePledge transaction. */
+
+    /** POST /v1/listings/{id}/release-transaction: build the Mode A ConfirmRelease transaction. */
+    async requestReleaseTransaction(
+      listingId: string,
+      request: z.infer<typeof REQUEST_BODIES.release>,
+      idempotencyKey: string,
+      call_: CallOptions = {},
+    ) {
+      return PendingTransaction.parse(
+        await call({
+          method: "POST",
+          path: `/v1/listings/${segment(listingId)}/release-transaction`,
+          body: REQUEST_BODIES.release.parse(request),
+          idempotencyKey,
+          ...call_,
+        }),
+      );
+    },
+
+    /** GET /v1/listings/{id}/release-transaction: the ConfirmRelease the importer's bank asked for, or null. */
+    async getReleaseTransaction(listingId: string, call_: CallOptions = {}) {
+      try {
+        return PendingTransaction.parse(
+          await call({
+            method: "GET",
+            path: `/v1/listings/${segment(listingId)}/release-transaction`,
+            ...call_,
+          }),
+        );
+      } catch (error) {
+        if (error instanceof PlatformProblem && error.status === 404) return null;
+        throw error;
+      }
+    },
+
+    /** POST /v1/demo/tusd-mint-transactions: build a mint of test tUSD-D (demo mode only). */
+    async requestTusdMintTransaction(
+      request: z.infer<typeof REQUEST_BODIES.tusdMint>,
+      idempotencyKey: string,
+      call_: CallOptions = {},
+    ) {
+      return PendingTransaction.parse(
+        await call({
+          method: "POST",
+          path: "/v1/demo/tusd-mint-transactions",
+          body: REQUEST_BODIES.tusdMint.parse(request),
+          idempotencyKey,
+          ...call_,
+        }),
+      );
+    },
+
+    /** POST /v1/deposit/burn-transactions: build the in-place burn of a repayment (#40). */
+    async requestTusdBurnTransaction(
+      request: z.infer<typeof REQUEST_BODIES.tusdBurn>,
+      idempotencyKey: string,
+      call_: CallOptions = {},
+    ) {
+      return PendingTransaction.parse(
+        await call({
+          method: "POST",
+          path: "/v1/deposit/burn-transactions",
+          body: REQUEST_BODIES.tusdBurn.parse(request),
+          idempotencyKey,
+          ...call_,
+        }),
+      );
+    },
+
+    /**
+     * POST /v1/titles/{id}/release-pledge-transactions: early repayment. The builder (#38) and
+     * the endpoint (#43) are not there yet.
+     */
     requestReleasePledgeTransaction(titleId: string): Promise<never> {
       id.parse(titleId);
       return Promise.reject(new NotBuiltYet("Releasing a pledge"));
-    },
-    /** POST /v1/listings/{id}/release-transaction: build the Mode A ConfirmRelease transaction. */
-    requestReleaseTransaction(listingId: string): Promise<never> {
-      id.parse(listingId);
-      return Promise.reject(new NotBuiltYet("The Mode A release"));
     },
   };
 }

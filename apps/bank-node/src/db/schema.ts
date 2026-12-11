@@ -175,6 +175,10 @@ export const inbox = pgTable("inbox", {
   reportHash: bytea("report_hash"),
   reportSignature: bytea("report_signature"),
   holderKeyHash: text("holder_key_hash"),
+  /** The client's name as the exporter shared it, for the officer's inbox. Never sent anywhere. */
+  exporter: text("exporter"),
+  /** The due-diligence report as it stood when the officer decided (#39). Public facts only. */
+  diligence: jsonb("diligence"),
   status: inboxStatus("status").notNull().default("received"),
   receivedAt: at("received_at").notNull().defaultNow(),
 });
@@ -241,4 +245,94 @@ export const auditLog = pgTable(
     requestId: text("request_id"),
   },
   (table) => [index("audit_log_at").on(table.at)],
+);
+
+/**
+ * A Cardano transaction this node checked and signed, other than a saga's Pledge (#39): which
+ * action it was, its ID, and the last slot it is valid in. Written before the witness is sent.
+ */
+export const chainTxs = pgTable(
+  "chain_txs",
+  {
+    id: id(),
+    /** list, cancel_listing, cancel_for_enforce, enforce, confirm_release, tusd_mint. */
+    kind: text("kind").notNull(),
+    loanId: uuid("loan_id").references(() => loans.id),
+    listingId: uuid("listing_id"),
+    platformTxId: text("platform_tx_id").notNull(),
+    txHash: text("tx_hash").notNull(),
+    ttlSlot: bigint("ttl_slot", { mode: "number" }).notNull(),
+    /** signed, submitted, confirmed, expired. */
+    status: text("status").notNull(),
+    confirmations: integer("confirmations").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: at("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("chain_txs_loan_id").on(table.loanId),
+    index("chain_txs_listing_id").on(table.listingId),
+    check("chain_txs_hash", sql`${table.txHash} ~ '^[0-9a-f]{64}$'`),
+  ],
+);
+
+/**
+ * A sale of a title this bank takes part in (#39): as the lender whose pledge is on the title,
+ * or as the importer's bank of a bank-confirmed (Mode A) sale. Mode A terms and their salt stay
+ * here and in the other bank's node; the platform and Cardano get the hash alone.
+ */
+export const listings = pgTable(
+  "listings",
+  {
+    id: id(),
+    /** The platform's ID of the listing. */
+    platformListingId: text("platform_listing_id").notNull().unique(),
+    /** lender or importer_bank. */
+    role: text("role").notNull(),
+    /** Set for the lender only. An importer's bank never learns the loan. */
+    loanId: uuid("loan_id").references(() => loans.id),
+    titleId: text("title_id").notNull(),
+    /** atomic_swap or bank_confirmed. */
+    mode: text("mode").notNull(),
+    buyer: text("buyer").notNull(),
+    /** Mode A: the importer's bank's Cardano key hash. Public on Cardano once listed. */
+    buyerBank: text("buyer_bank"),
+    /** POSIX milliseconds. */
+    expiresAt: bigint("expires_at", { mode: "bigint" }).notNull(),
+    /** Mode B: tUSD-D base units, public on Cardano by design. */
+    price: bigint("price", { mode: "bigint" }),
+    lenderAmount: bigint("lender_amount", { mode: "bigint" }),
+    /** Mode A: the agreed terms (`ModeATerms`). Never sent to the platform. */
+    terms: jsonb("terms"),
+    termsSalt: bytea("terms_salt"),
+    termsHash: text("terms_hash"),
+    /** Importer's bank: blake2b-256 of its own payment reference. The reference itself is not kept. */
+    paymentRef: text("payment_ref"),
+    /** Importer's bank: which peer node sent the terms. Never shown on a screen. */
+    peerId: text("peer_id"),
+    /** awaiting_approval, listing, listed, cancelling, cancelled, releasing, released, expired. */
+    state: text("state").notNull(),
+    createdAt: createdAt(),
+    updatedAt: at("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    check("listings_role", sql`${table.role} in ('lender', 'importer_bank')`),
+    check("listings_mode", sql`${table.mode} in ('atomic_swap', 'bank_confirmed')`),
+    // An importer's bank holds no loan for the sale; a lender always does.
+    check("listings_loan_for_lender", sql`(${table.role} = 'lender') = (${table.loanId} is not null)`),
+  ],
+);
+
+/** An officer's action, by its Idempotency-Key: the same action sent again gets the same answer. */
+export const idempotencyKeys = pgTable(
+  "idempotency_keys",
+  {
+    officerId: text("officer_id").notNull(),
+    key: text("key").notNull(),
+    /** The method and route pattern the key was first used on. */
+    route: text("route").notNull(),
+    status: integer("status").notNull(),
+    body: jsonb("body"),
+    createdAt: createdAt(),
+  },
+  (table) => [uniqueIndex("idempotency_keys_officer_key").on(table.officerId, table.key)],
 );

@@ -20,3 +20,6 @@ apps/api/drizzle/meta
 
 # written by drizzle-kit generate (#30) in its own layout
 apps/bank-node/drizzle/meta
+
+# written by pnpm --filter @clearshade/bank-node openapi (#39) in its own layout; a test compares it with the routes
+apps/bank-node/openapi.json

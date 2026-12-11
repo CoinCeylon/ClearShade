@@ -28,7 +28,8 @@
     "db:migrate": "tsx src/cli/migrate.ts",
     "keys:init": "tsx src/cli/keys-init.ts",
     "seed": "tsx src/cli/seed.ts",
-    "saga:approve": "tsx src/cli/saga-approve.ts"
+    "saga:approve": "tsx src/cli/saga-approve.ts",
+    "openapi": "tsx src/cli/openapi.ts"
   },
   "dependencies": {
     "@clearshade/cardano": "workspace:*",
@@ -38,6 +39,7 @@
     "@fastify/cookie": "11.1.5",
     "@fastify/helmet": "13.2.1",
     "@fastify/static": "11.0.0",
+    "@fastify/swagger": "9.9.6",
     "@meshsdk/core": "1.9.2",
     "argon2": "0.45.2",
     "drizzle-orm": "0.45.4",

@@ -270,17 +270,21 @@ export class FakePlatform {
   /** What happens when the witness arrives. By default the transaction lands, unconfirmed. */
   onWitness: ((txHash: string) => void) | undefined;
   /** Thrown by the next call of that name, once. */
-  failNext: Partial<Record<"requestPledgeTransaction" | "postWitness" | "blLookup" | "getEvents", Error>> =
-    {};
+  failNext: Partial<Record<string, Error>> = {};
+  /** Every body this platform was sent, by call: what a platform request log would hold. */
+  readonly received: { call: string; id: string; body: unknown; idempotencyKey: string }[] = [];
   /** The transactions this platform built, by its own ID. */
-  readonly built = new Map<string, { cbor: string; txHash: string }>();
+  readonly built = new Map<
+    string,
+    { cbor: string; txHash: string; after?: { titleId: string; datum: TitleDatum } }
+  >();
 
   constructor(
-    private readonly chain: FakeCardanoChain,
-    private readonly clock: FakeClock,
+    protected readonly chain: FakeCardanoChain,
+    protected readonly clock: FakeClock,
   ) {}
 
-  private fail(name: keyof FakePlatform["failNext"]): void {
+  protected fail(name: string): void {
     const error = this.failNext[name];
     if (error) {
       delete this.failNext[name];
@@ -307,6 +311,7 @@ export class FakePlatform {
     idempotencyKey: string,
   ): Promise<PendingTransaction> => {
     this.pledgeRequests.push({ titleId, request, idempotencyKey });
+    this.received.push({ call: "requestPledgeTransaction", id: titleId, body: request, idempotencyKey });
     this.fail("requestPledgeTransaction");
     const title = await this.chain.titleByToken(titleId);
     if (title === null) throw new PlatformProblem(404, { title: "No such title" });
@@ -337,6 +342,7 @@ export class FakePlatform {
   ): Promise<PendingTransaction> => {
     this.fail("postWitness");
     this.witnesses.push({ transactionId, witness, idempotencyKey });
+    this.received.push({ call: "postWitness", id: transactionId, body: { witness }, idempotencyKey });
     this.onWitness?.(transactionId);
     return Promise.resolve({ id: transactionId, status: "submitted" });
   };
@@ -347,6 +353,12 @@ export class FakePlatform {
     idempotencyKey: string,
   ): Promise<void> => {
     this.declines.push({ requestId, reasonCode, idempotencyKey });
+    this.received.push({
+      call: "declineFinancingRequest",
+      id: requestId,
+      body: { reasonCode },
+      idempotencyKey,
+    });
     return Promise.resolve();
   };
 }
@@ -446,18 +458,22 @@ export function countingRandom(): (bytes: number) => Uint8Array {
   };
 }
 
+/** Makes the fake platform of a world. The console tests give one that knows more endpoints. */
+export type PlatformFactory = (chain: FakeCardanoChain, clock: FakeClock) => FakePlatform;
+
 export async function sagaWorld(
   db: Db,
-  options: { cardano?: CardanoSettings | null } = {},
+  options: { cardano?: CardanoSettings | null; bank?: "bank-a" | "bank-c"; platform?: PlatformFactory } = {},
 ): Promise<SagaWorld> {
   const clock = new FakeClock();
   const chain = new FakeCardanoChain(clock);
-  const platform = new FakePlatform(chain, clock);
+  const platform = options.platform ? options.platform(chain, clock) : new FakePlatform(chain, clock);
   const coreBanking = new FakeCoreBanking();
   const scrubber = createScrubber();
   const audit = createAudit(db, scrubber);
-  const secrets = loadSecrets(loadConfigFor(writeSecretFiles()), scrubber);
-  const keys = createKeyManager({ bankId: "bank-a", secrets, db, audit });
+  const bank = options.bank ?? "bank-a";
+  const secrets = loadSecrets(loadConfigFor(writeSecretFiles({ bankC: bank === "bank-c" }), bank), scrubber);
+  const keys = createKeyManager({ bankId: bank, secrets, db, audit });
   const midnight = await fakeMidnight(Uint8Array.from(Buffer.from(TEST_SECRETS.memberSecret, "hex")));
   // The simulated chain's clock and the node's clock tell the same time.
   midnight.simulated.clock.seconds = BigInt(Math.floor(clock.now() / 1000));

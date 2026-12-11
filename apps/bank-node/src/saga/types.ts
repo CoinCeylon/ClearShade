@@ -68,7 +68,11 @@ export type SagaData = {
   /** POSIX milliseconds, as a decimal string. Claim-and-pledge loans only. */
   enforceableAfter?: string;
   oneTimeKey?: { accountIndex: number; keyHash: string };
-  claimTx?: { txId: string; explorerUrl: string };
+  claimTx?: { txId: string; explorerUrl: string; txHash?: string };
+  /** The `releaseClaim` transaction, when the saga gave its claim up (step 10). */
+  releaseTx?: { txId: string; txHash: string };
+  /** How many blocks were on top of the pledge when the saga last looked. */
+  confirmations?: number;
   /** The Pledge transaction the platform built for this attempt, unsigned. */
   pledge?: { attempt: number; platformTxId: string; cbor: string };
   /** Every transaction this saga decided to sign, newest last. */

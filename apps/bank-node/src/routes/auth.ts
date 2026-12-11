@@ -12,21 +12,16 @@
  * the answer nor the time taken says whether an email belongs to an officer.
  */
 import { sql } from "drizzle-orm";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 
 import { hashPassword, verifyPassword } from "../auth/passwords.js";
 import { createRateLimiter } from "../auth/rate-limit.js";
-import {
-  createSessions,
-  sessionCookieName,
-  sessionCookieOptions,
-  type Officer,
-  type Session,
-} from "../auth/sessions.js";
+import type { Officer } from "../auth/sessions.js";
 import { officers } from "../db/schema.js";
-import { rateLimited, unauthenticated } from "../http/errors.js";
+import { ProblemError, rateLimited, unauthenticated } from "../http/errors.js";
+import { CSRF_HEADER, sameSecret } from "../http/guard.js";
 
 const SignInBody = z.strictObject({
   email: z.email().max(254),
@@ -47,20 +42,11 @@ export type AuthOptions = {
   now?: () => number;
 };
 
-declare module "fastify" {
-  interface FastifyInstance {
-    /** The session of this request's cookie, or a 401 problem. For routes that need an officer. */
-    requireSession(request: FastifyRequest): Promise<Session>;
-  }
-}
-
 export async function authRoutes(instance: FastifyInstance, options: AuthOptions): Promise<void> {
   const app = instance.withTypeProvider<ZodTypeProvider>();
-  const { config, deps } = app;
-  const production = config.NODE_ENV === "production";
-  const cookieName = sessionCookieName(config.BANK_ID, production);
-  const cookieOptions = sessionCookieOptions(production);
-  const sessions = createSessions(deps.db, config.sessionSecret);
+  const { deps } = app;
+  const sessions = app.officerSessions;
+  const { name: cookieName, options: cookieOptions } = app.sessionCookie;
   const verify = options.verifyPassword ?? verifyPassword;
   const byAddress = createRateLimiter({
     ...SIGN_IN_LIMITS.perAddress,
@@ -80,13 +66,10 @@ export async function authRoutes(instance: FastifyInstance, options: AuthOptions
     return { officer, csrfToken };
   };
 
-  app.decorate("requireSession", async (request: FastifyRequest) => {
-    const session = await sessions.find(request.cookies[cookieName]);
-    if (session === null) throw unauthenticated();
-    return session;
-  });
+  // These two write their own audit rows, with the officer and never the password.
+  const own = { access: "public", audit: false } as const;
 
-  app.post("/auth/sign-in", { schema: { body: SignInBody } }, async (request, reply) => {
+  app.post("/auth/sign-in", { config: own, schema: { body: SignInBody } }, async (request, reply) => {
     const email = request.body.email.trim().toLowerCase();
 
     // The address first: an address over its limit cannot use up an officer's attempts.
@@ -122,6 +105,9 @@ export async function authRoutes(instance: FastifyInstance, options: AuthOptions
       throw unauthenticated(SIGN_IN_FAILED);
     }
 
+    // A new session for every sign-in. One the browser still held is ended, so a session that
+    // was open before the sign-in (on a shared machine, or planted) is worth nothing after it.
+    await sessions.revoke(request.cookies[cookieName]);
     const { token, csrfToken } = await sessions.create(officer.id);
     await deps.audit({
       actor: officer.id,
@@ -138,8 +124,11 @@ export async function authRoutes(instance: FastifyInstance, options: AuthOptions
     );
   });
 
-  app.post("/auth/sign-out", async (request, reply) => {
+  app.post("/auth/sign-out", { config: own }, async (request, reply) => {
     const session = await sessions.find(request.cookies[cookieName]);
+    // Another site must not be able to sign an officer out: with a session, the token is needed.
+    if (session !== null && !sameSecret(request.headers[CSRF_HEADER], session.csrfToken))
+      throw new ProblemError("csrf-failed", { detail: "This page is out of date. Reload it and try again." });
     await sessions.revoke(request.cookies[cookieName]);
     if (session !== null)
       await deps.audit({
@@ -152,7 +141,8 @@ export async function authRoutes(instance: FastifyInstance, options: AuthOptions
     return reply.header("cache-control", "no-store").code(204).send();
   });
 
-  app.get("/me", async (request, reply) => {
+  app.get("/me", { config: { access: "public" } }, async (request, reply) => {
+    // Public, so that "nobody is signed in" is a plain 401 from this handler.
     const session = await app.requireSession(request);
     return answer(reply, session.officer, session.csrfToken);
   });

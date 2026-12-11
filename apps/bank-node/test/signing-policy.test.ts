@@ -673,7 +673,18 @@ describe("the policy as a whole", () => {
   });
 
   it("has a test that produces every refusal it can give", () => {
-    expect([...produced].sort()).toEqual((Object.keys(REFUSALS) as RefusalCode[]).sort());
+    // The five that no Pledge can get belong to the later actions and to the token moves;
+    // title-actions.test.ts produces each of them.
+    const later: RefusalCode[] = [
+      "wrong_title_status",
+      "valid_past_expiry",
+      "starts_before_enforceable_after",
+      "wrong_mint",
+      "wrong_recipient_output",
+    ];
+    expect([...produced].sort()).toEqual(
+      (Object.keys(REFUSALS) as RefusalCode[]).filter((code) => !later.includes(code)).sort(),
+    );
   });
 
   it("takes no option that could switch a check off", () => {

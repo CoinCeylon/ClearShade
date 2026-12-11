@@ -38,11 +38,21 @@ async function main(): Promise<void> {
     onIdleError: (code) => app.log.warn({ code }, "idle database connection failed"),
   });
   const db = createDb(pool);
+  // The on-chain actions (#32): the builders, the fee sponsor and custody. Loaded only when the
+  // fee sponsor's key file and the custody master key are both configured; without them the
+  // endpoints that build or sign a transaction answer 503.
+  const missing = [
+    ...(config.FEE_SPONSOR_SKEY_FILE === undefined ? ["FEE_SPONSOR_SKEY_FILE"] : []),
+    ...(config.CUSTODY_MASTER_KEY === undefined ? ["CUSTODY_MASTER_KEY"] : []),
+  ];
+  const titleActions =
+    missing.length === 0 ? await (await import("./titles/wire.js")).wireTitleActions(config, db) : undefined;
   const app = await buildApp(config, {
     pool,
     db,
     readiness: createReadinessChecks(config, pool),
     documentFiles: directoryDocumentFiles(documentStoreFolder(config.DOCUMENT_STORE_DIR)),
+    ...(titleActions === undefined ? {} : { titleActions }),
     // The worker's queue (pg-boss, in the same database). It connects at the first check, and is
     // closed with the app.
     checkQueue: pgBossCheckQueue({
@@ -70,6 +80,12 @@ async function main(): Promise<void> {
   };
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
+
+  if (titleActions === undefined)
+    app.log.warn(
+      { missing },
+      "on-chain actions are not configured: issuing, transferring and pledging answer 503",
+    );
 
   // Before listening: a hook cannot be added to a server that has started.
   startMaintenance(app);

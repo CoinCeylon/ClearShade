@@ -6,10 +6,13 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 
 import { apiKeyRoutes } from "./api-keys.js";
 import { authRoutes } from "./auth.js";
+import { bankRoutes } from "./bank.js";
 import { checkRoutes } from "./checks.js";
 import { documentRoutes } from "./documents.js";
 import { eventRoutes } from "./events.js";
 import { pingRoutes } from "./ping.js";
+import { titleRoutes } from "./titles.js";
+import { transactionRoutes } from "./transactions.js";
 
 export const v1Routes: FastifyPluginAsyncZod = async (app) => {
   await app.register(pingRoutes);
@@ -18,4 +21,7 @@ export const v1Routes: FastifyPluginAsyncZod = async (app) => {
   await app.register(documentRoutes);
   await app.register(checkRoutes);
   await app.register(eventRoutes);
+  await app.register(titleRoutes);
+  await app.register(transactionRoutes);
+  await app.register(bankRoutes);
 };

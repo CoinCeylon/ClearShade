@@ -65,21 +65,34 @@ const BY_TYPE: Record<ProblemSlug, Entry> = {
     message: "Some of the four documents are missing. Upload them, then start the check again.",
     retry: "never",
   },
-};
-
-/**
- * Problem types that later API issues name (#32) and `@clearshade/shared` does not list yet. Move
- * each one into `BY_TYPE` when its slug is added to the shared list.
- */
-const BY_OTHER_TYPE: Record<string, Entry> = {
-  "urn:clearshade:problem:carrier-not-in-registry": {
+  "carrier-not-in-registry": {
     message:
       "Your carrier key is not in the consortium registry, so no title can be issued with it. Ask the consortium admin to add it.",
     retry: "never",
   },
-  "urn:clearshade:problem:sponsor-pool-exhausted": {
+  "sponsor-pool-exhausted": {
     message: "The platform is busy sending other transactions. Nothing was changed. Try again in a minute.",
     retry: "safe",
+  },
+  "title-state": {
+    message: "The title is not in a state that allows this. Reload to see where it stands now.",
+    retry: "never",
+  },
+  "script-evaluation-failed": {
+    message: "The title's rules on Cardano do not allow this. Nothing was changed.",
+    retry: "never",
+  },
+  "transaction-not-signable": {
+    message: "This transaction is no longer waiting for a signature. Reload to see its state.",
+    retry: "never",
+  },
+  "transaction-expired": {
+    message: "This transaction ran out of time before it was signed. Start the action again.",
+    retry: "never",
+  },
+  "invalid-witness": {
+    message: "That signature does not belong to this transaction. Sign it again with the right wallet.",
+    retry: "never",
   },
 };
 
@@ -133,7 +146,7 @@ export function explainProblem(problem: Problem, retryAfterSeconds?: number): Ex
   const slug = SLUG_BY_TYPE.get(problem.type);
   const serverFault = problem.status >= 500;
   const entry =
-    (slug ? BY_TYPE[slug] : BY_OTHER_TYPE[problem.type]) ??
+    (slug ? BY_TYPE[slug] : undefined) ??
     BY_STATUS[problem.status] ??
     (serverFault ? SERVER_FAULT : BY_STATUS[400]!);
 

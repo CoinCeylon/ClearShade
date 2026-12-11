@@ -674,6 +674,25 @@ export const transactions = pgTable(
     blockHash: text("block_hash"),
     error: text("error"),
     createdByOrg: uuid("created_by_org").references(() => organisations.id, { onDelete: "set null" }),
+    /**
+     * Who signs, and how (#32): `[{ keyHash, role, source, intentId? }]`. `source` is `custody` (the
+     * platform holds the key and signs for an approved intent), `external` (the witness is sent to
+     * the witness endpoint) or `sponsor` (the fee sponsor, which signs last).
+     */
+    signers: jsonb("signers")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    /** The fee sponsor's outputs this transaction spends or puts up as collateral: `<tx hash>#<index>`. Reserved while the row is not final. */
+    sponsorInputs: text("sponsor_inputs")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    /** `invalid_before`, when the transaction has one. */
+    validFromSlot: bigint("valid_from_slot", { mode: "bigint" }),
+    /** Every change of status, in order: `[{ from, to, event, at }]`. */
+    history: jsonb("history")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -907,5 +926,42 @@ export const registryState = pgTable(
       "registry_state_undecodable_utxo_format",
       sql`${table.undecodableUtxo} ~ '^[0-9a-f]{64}#[0-9]{1,5}$'`,
     ),
+  ],
+);
+
+/**
+ * A holder asking the carrier to take a title back (#32, step 11). The holder's call makes the
+ * row; the carrier's approval builds the Surrender transaction and names it here.
+ */
+export const surrenderRequests = pgTable(
+  "surrender_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    titleId: text("title_id")
+      .notNull()
+      .references(() => titles.titleId, { onDelete: "cascade" }),
+    /** The holder's organisation, and the person who asked. */
+    requestedByOrg: uuid("requested_by_org")
+      .notNull()
+      .references(() => organisations.id, { onDelete: "restrict" }),
+    requestedByUser: uuid("requested_by_user")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    /** `requested`, then `approved` once the carrier has built the transaction, or `withdrawn`. */
+    status: text("status").notNull().default("requested"),
+    approvedByUser: uuid("approved_by_user").references(() => users.id, { onDelete: "restrict" }),
+    approvedAt: timestamptz("approved_at"),
+    /** The Surrender transaction the approval built. */
+    transactionId: uuid("transaction_id").references(() => transactions.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("surrender_requests_title_id_idx").on(table.titleId),
+    check("surrender_requests_status_known", sql`${table.status} IN ('requested', 'approved', 'withdrawn')`),
+    // One open request for a title at a time.
+    uniqueIndex("surrender_requests_one_open_per_title")
+      .on(table.titleId)
+      .where(sql`${table.status} = 'requested'`),
   ],
 );

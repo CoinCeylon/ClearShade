@@ -48,7 +48,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
-      - run: pnpm turbo run typecheck lint build
+      # Build first, then typecheck: in apps/web the typecheck writes the route types to .next/types and
+      # reads them, and the build clears .next when it starts. In one turbo run the two overlapped, and
+      # the build removed the types under the typecheck (pull request 114, first run).
+      - run: pnpm turbo run build
+      - run: pnpm turbo run typecheck lint
       # A test's default limit is vitest's five seconds, which is a laptop's figure: this runner takes
       # 6 to 20 times as long for the same test (measured on runs of #95 to #103), and dozens of sound
       # tests sit at 3 to 5 seconds here. The default is 30 seconds on the runner only. A test that sets

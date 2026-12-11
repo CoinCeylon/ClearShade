@@ -499,21 +499,17 @@ describeWithDatabase("financing from the console", () => {
     expect(audited.rowCount).toBe(0);
   });
 
-  it("answers 501 for what is not built yet: early repayment and renewal", async () => {
+  it("answers 501 for what is not built yet: early repayment", async () => {
     const booked = await bookedLoan(world);
-    const claims = await get<{ items: { id: string }[] }>("/api/claims");
-    for (const [path, body] of [
-      [`/api/loans/${booked.loanId}/release-pledge`, {}],
-      [
-        `/api/claims/${claims.items[0]?.id}/renew`,
-        { expiresAt: new Date(world.clock.now() + 86_400_000).toISOString() },
-      ],
-    ] as const) {
-      const response = await world.call(world.approver, "POST", path, body);
-      expect(response.statusCode, path).toBe(501);
-      expect(response.headers["content-type"]).toBe("application/problem+json; charset=utf-8");
-      expect(response.json()).toMatchObject({ status: 501, title: "Not built yet" });
-    }
+    const response = await world.call(
+      world.approver,
+      "POST",
+      `/api/loans/${booked.loanId}/release-pledge`,
+      {},
+    );
+    expect(response.statusCode).toBe(501);
+    expect(response.headers["content-type"]).toBe("application/problem+json; charset=utf-8");
+    expect(response.json()).toMatchObject({ status: 501, title: "Not built yet" });
     expect(world.midnight.calls.releaseClaim).toBe(0);
   });
 });

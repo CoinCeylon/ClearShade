@@ -14,6 +14,7 @@ import { addressHex } from "../src/chain/address.js";
 import type { Peer } from "../src/console/context.js";
 import { tick } from "../src/console/flow.js";
 import { PEER_MAX_AGE_MS, peerSignature } from "../src/console/peers.js";
+import { MidnightNotReady } from "../src/midnight/client.js";
 import type { Fetch } from "../src/platform/client.js";
 import { MAX_MINT } from "../src/routes/demo.js";
 import { shipmentKeyOf } from "../src/saga/cases.js";
@@ -480,6 +481,132 @@ describeWithDatabase("the lender's listings, enforcement and claims", () => {
     expect(await loanState(booked.loanId)).toMatchObject({ claimState: "released" });
     expectProblem(await release(), 409, "conflict");
     expect(world.midnight.calls.releaseClaim).toBe(1);
+  });
+
+  it("renews a claim from the console: the registry moves the expiry, in whole weeks and within the cap", async () => {
+    const WEEK_S = 7n * 86_400n;
+    const booked = await bookedLoan(world);
+    const id = await claimId();
+    const renew = (expiresAt: string, who = world.approver) =>
+      world.call(who, "POST", `/api/claims/${id}/renew`, { expiresAt });
+    type ClaimView = { id: string; expiresAt: string; lifetimeCapAt: string; lastRenewedAt: string | null };
+    const shown = async () => (await read<{ items: ClaimView[] }>(world, "/api/claims")).items[0];
+    const [row] = await rows<{ key: Buffer; expires_at: string }>("select key, expires_at from claims");
+    if (row === undefined) throw new Error("there is no claim");
+    const onRegistry = async () => (await world.deps.midnight.reader.readClaim(row.key))?.expiresAt;
+    const before = BigInt(row.expires_at);
+    const isoOf = (seconds: bigint) => new Date(Number(seconds) * 1000).toISOString();
+    expect(await onRegistry()).toBe(before);
+    expect((await shown())?.lastRenewedAt).toBeNull();
+
+    // An officer who is not an approver may not; and a date that is not one is refused.
+    expectProblem(await renew(isoOf(before + WEEK_S), world.officer), 403, "forbidden");
+    expectProblem(await renew("next month"), 400, "validation-error");
+    // Not after the present expiry, or past the claim's one year: refused before anything is sent.
+    expect(expectProblem(await renew(isoOf(before)), 409, "conflict").detail).toMatch(
+      /after the present expiry/,
+    );
+    expect(expectProblem(await renew(isoOf(before - WEEK_S)), 409, "conflict").detail).toMatch(
+      /after the present expiry/,
+    );
+    const cap = Date.parse((await shown())?.lifetimeCapAt ?? "") / 1000;
+    expect(expectProblem(await renew(isoOf(BigInt(cap) + 1n)), 409, "conflict").detail).toMatch(
+      /one year at most/,
+    );
+    expect(world.midnight.calls.renewClaim).toBe(0);
+    expect(await onRegistry()).toBe(before);
+
+    // Ten days on, as an approver: the node rounds up to a whole week, and says what it asked for.
+    const asked = before + 10n * 86_400n;
+    const renewed = await renew(isoOf(asked));
+    expect(renewed.statusCode).toBe(200);
+    const result = renewed.json<{ txHash: string; expiresAt: string }>();
+    const after = BigInt(Date.parse(result.expiresAt) / 1000);
+    expect(after).toBeGreaterThanOrEqual(asked);
+    expect(after - asked).toBeLessThan(WEEK_S);
+    expect(after % WEEK_S).toBe(0n);
+    expect(result.txHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(Object.keys(result).sort()).toEqual(["expiresAt", "txHash"]);
+    expect(world.midnight.calls.renewClaim).toBe(1);
+    // The registry, the node's record and the console agree.
+    expect(await onRegistry()).toBe(after);
+    expect(await rows("select expires_at, status from claims")).toEqual([
+      { expires_at: after.toString(), status: "registered" },
+    ]);
+    expect(await shown()).toMatchObject({ expiresAt: result.expiresAt });
+    expect((await shown())?.lastRenewedAt).not.toBeNull();
+    const detail = await read<{ loan: { claimExpiresAt: string }; timeline: { kind: string }[] }>(
+      world,
+      `/api/loans/${booked.loanId}`,
+    );
+    expect(detail.loan.claimExpiresAt).toBe(result.expiresAt);
+    expect(detail.timeline.map((event) => event.kind)).toContain("claim_renewed");
+    // Recorded under the approver, with the loan and the transaction and nothing else.
+    const audit = await rows<{ actor: string; subject: string; detail: Record<string, unknown> }>(
+      `select actor, subject, detail from audit_log where action = 'claim.renewed' and subject = '${id}'`,
+    );
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.actor).not.toBe("system");
+    expect(audit[0]?.subject).toBe(id);
+    expect(Object.keys(audit[0]?.detail ?? {}).sort()).toEqual(["loanId", "midnightTx"]);
+
+    // The wallet is still syncing: nothing is changed, and the answer says to come back.
+    world.midnight.failures.renewClaim.push(new MidnightNotReady("syncing"));
+    expectProblem(await renew(isoOf(after + WEEK_S)), 503, "dependency-unavailable");
+    expect(await onRegistry()).toBe(after);
+    expect(await rows("select expires_at from claims")).toEqual([{ expires_at: after.toString() }]);
+
+    // To the cap itself, which falls between weeks: accepted as it is, and nothing later exists.
+    const capped = await renew(isoOf(BigInt(cap)));
+    expect(capped.statusCode).toBe(200);
+    expect(capped.json<{ expiresAt: string }>().expiresAt).toBe(isoOf(BigInt(cap)));
+    expect(await onRegistry()).toBe(BigInt(cap));
+    expectProblem(await renew(isoOf(BigInt(cap) + 1n)), 409, "conflict");
+
+    // A claim that no one has: 404.
+    expectProblem(
+      await world.call(world.approver, "POST", "/api/claims/3f0a9d52-7c1e-4b8a-9d2f-6e5c4b3a2f10/renew", {
+        expiresAt: isoOf(after + WEEK_S),
+      }),
+      404,
+      "not-found",
+    );
+  });
+
+  it("does not renew a claim that has expired, or one whose loan is over", async () => {
+    const booked = await bookedLoan(world);
+    const id = await claimId();
+    const [row] = await rows<{ key: Buffer; expires_at: string }>("select key, expires_at from claims");
+    if (row === undefined) throw new Error("there is no claim");
+    const expiresAt = BigInt(row.expires_at);
+    const later = new Date(Number(expiresAt + 14n * 86_400n) * 1000).toISOString();
+    const renew = () => world.call(world.approver, "POST", `/api/claims/${id}/renew`, { expiresAt: later });
+
+    // The registry cannot be read: nothing is assumed about the claim.
+    const reader = world.deps.midnight.reader;
+    world.deps.midnight.reader = { ...reader, readClaim: () => Promise.reject(new Error("indexer down")) };
+    expectProblem(await renew(), 503, "dependency-unavailable");
+    world.deps.midnight.reader = reader;
+
+    // The registry's own time has reached the expiry: the key is free, and renewing is over.
+    const now = world.midnight.simulated.clock.seconds;
+    world.midnight.simulated.clock.seconds = expiresAt;
+    expect(expectProblem(await renew(), 409, "conflict").detail).toMatch(/has expired in the registry/);
+    world.midnight.simulated.clock.seconds = now;
+    expect(world.midnight.calls.renewClaim).toBe(0);
+
+    // The loan is taken on default and its claim released: there is nothing left to renew.
+    reachEnforcementDate(world, booked);
+    await act(world, `/api/loans/${booked.loanId}/enforce`);
+    await landed(world);
+    expect((await act(world, `/api/claims/${id}/release`)).statusCode).toBe(200);
+    expect(expectProblem(await renew(), 409, "conflict").detail).toMatch(/has been released/);
+
+    // A loan that is repaid while its claim still stands: the claim is released, not renewed.
+    await database.pool.query("update claims set status = 'registered'");
+    await database.pool.query("update loans set status = 'repaid'");
+    expect(expectProblem(await renew(), 409, "conflict").detail).toMatch(/loan of this claim is closed/);
+    expect(world.midnight.calls.renewClaim).toBe(0);
   });
 
   it("books and closes a claim-only loan for the bank's own loan system", async () => {

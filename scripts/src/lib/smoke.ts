@@ -532,7 +532,7 @@ async function chainTime(env: SmokeEnv): Promise<bigint> {
 }
 
 /** The hash of a public key: what a transaction's required signer is named by. */
-const keyHashOf = (publicKey: string): string =>
+export const keyHashOf = (publicKey: string): string =>
   String(core.Ed25519PublicKey.fromHex(core.Ed25519PublicKeyHex(publicKey)).hash().hex());
 
 /**

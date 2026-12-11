@@ -12,16 +12,15 @@ import { PARTY_KEYS, type Parties, type PartyName, type SmokeParty } from "./smo
 
 type Chain = IFetcher & ISubmitter;
 
-/** The wallet of a mnemonic at one account index, as a party that can sign. */
-export async function partyFromMnemonic(
-  words: string[],
-  account: number,
-  chain?: Chain,
-): Promise<SmokeParty> {
+/** What a Mesh wallet is opened from: a mnemonic here; the tests give key bytes made from a constant. */
+export type WalletKey = ConstructorParameters<typeof MeshWallet>[0]["key"];
+
+/** The wallet of one key at one account index, as a party that can sign. */
+export async function partyFromKey(key: WalletKey, account: number, chain?: Chain): Promise<SmokeParty> {
   const wallet = new MeshWallet({
     networkId: 0,
     ...(chain ? { fetcher: chain, submitter: chain } : {}),
-    key: { type: "mnemonic", words },
+    key,
     accountIndex: account,
   });
   await wallet.init();
@@ -45,7 +44,7 @@ export async function openParties(network: Network, chain: Chain): Promise<Parti
     (typeof PARTY_KEYS)[PartyName],
   ][]) {
     const key = readKey(network, role);
-    const party = await partyFromMnemonic(key.mnemonic.split(" "), account, chain);
+    const party = await partyFromKey({ type: "mnemonic", words: key.mnemonic.split(" ") }, account, chain);
     if (account === 0 && (party.address !== key.address || party.keyHash !== key.keyHash))
       throw new Error(`${keyPath(network, role)} does not match the wallet its mnemonic opens`);
     if (account !== 0 && party.keyHash === key.keyHash)

@@ -28,12 +28,36 @@ import type { Expected } from "./policy.js";
 import type { ChainReader, DatumCodec, OutRef } from "./ports.js";
 import { CustodyRefusal } from "./refusal.js";
 
-export const INTENT_TTL_MS = 15 * 60 * 1000;
-export const PLEDGE_VALIDITY_MS = 10 * 60 * 1000;
-const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
 const WEEK_MS = 7 * 24 * HOUR_MS;
 
 export type IntentAction = (typeof custodyIntents.$inferSelect)["action"];
+
+/** How long an intent lives when nothing says otherwise. */
+export const INTENT_TTL_MS = 15 * MINUTE_MS;
+export const PLEDGE_VALIDITY_MS = 10 * MINUTE_MS;
+
+/**
+ * How long an intent lives, by action: the one place that says so. Custody never signs a
+ * transaction that outlives its intent, so this is also the longest any transaction custody signs
+ * may stay valid. It is not a setting and no caller can pass it.
+ *
+ *   - Fifteen minutes for what one party's custody key and the fee sponsor finish by themselves.
+ *   - Ten minutes for a Pledge, so that a signed pledge cannot land after the bank gave up.
+ *   - Two hours for a ConfirmRelease, the builder's own window: the buyer's bank, and for a pledged
+ *     title the lender, each sign from their own node, and people decide before they do.
+ */
+export const INTENT_LIFETIME_MS: Readonly<Record<IntentAction, number>> = Object.freeze({
+  issue: INTENT_TTL_MS,
+  transfer: INTENT_TTL_MS,
+  pledge: PLEDGE_VALIDITY_MS,
+  list: INTENT_TTL_MS,
+  cancel_listing: INTENT_TTL_MS,
+  confirm_release: 2 * HOUR_MS,
+  request_surrender: INTENT_TTL_MS,
+  approve_surrender: INTENT_TTL_MS,
+});
 export type IntentRow = typeof custodyIntents.$inferSelect;
 
 const HASH32 = /^[0-9a-f]{64}$/;
@@ -300,7 +324,7 @@ export async function createIntent(
     }
   }
 
-  const expiresAt = new Date(now.getTime() + INTENT_TTL_MS);
+  const expiresAt = new Date(now.getTime() + INTENT_LIFETIME_MS[request.action]);
   // The transaction may not outlive the intent, nor the action's own deadline.
   let maxValidToMs = BigInt(expiresAt.getTime());
   if (plan.deadlineMs !== undefined && plan.deadlineMs < maxValidToMs) maxValidToMs = plan.deadlineMs;
@@ -387,7 +411,7 @@ export async function createPledgeIntent(
     mintRedeemer: null,
   };
   // A pledge's transaction ends within 10 minutes, so a signed pledge cannot land after the bank gave up.
-  const expiresAt = new Date(now.getTime() + PLEDGE_VALIDITY_MS);
+  const expiresAt = new Date(now.getTime() + INTENT_LIFETIME_MS.pledge);
   const expected = wellFormed(() => toExpected(context, plan, BigInt(expiresAt.getTime())));
 
   const [row] = await db

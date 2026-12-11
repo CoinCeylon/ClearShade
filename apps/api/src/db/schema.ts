@@ -646,6 +646,12 @@ export const listings = pgTable(
     modeATerms: jsonb("mode_a_terms"),
     termsSalt: text("terms_salt"),
     fundsConfirmedAt: timestamptz("funds_confirmed_at"),
+    /** The seller's member who said the money had arrived: the approval custody signs the release against. */
+    fundsConfirmedByUser: uuid("funds_confirmed_by_user").references(() => users.id, {
+      onDelete: "restrict",
+    }),
+    /** The hash of the bank's payment reference the release under way names. Never its preimage. */
+    releasePaymentRef: text("release_payment_ref"),
     /** The List, the Buy, the CancelListing and the ConfirmRelease built for this listing. */
     transactionId: uuid("transaction_id").references((): AnyPgColumn => transactions.id, {
       onDelete: "set null",

@@ -33,6 +33,7 @@ import {
   type ChainReader,
   type Custody,
 } from "../../src/custody/index.js";
+import { INTENT_LIFETIME_MS } from "../../src/custody/intents.js";
 import { decodeTransaction } from "../../src/custody/tx-decoder.js";
 import { EMAIL, seededDatabase, type Seeded } from "../auth/harness.js";
 import { findTestDatabase } from "../db/harness.js";
@@ -532,6 +533,76 @@ describe.skipIf(!found.ok)("custody signs what the real builders build", () => {
           ),
         ).toBe("unexpected-redeemer");
       }
+    });
+
+    it("an intent lives as long as its action allows, from one table: two hours for a release, never for anything else", async () => {
+      const MINUTE = 60_000;
+      // The whole table, pinned: a change to it is a change to what custody will sign.
+      expect(INTENT_LIFETIME_MS).toEqual({
+        issue: 15 * MINUTE,
+        transfer: 15 * MINUTE,
+        pledge: 10 * MINUTE,
+        list: 15 * MINUTE,
+        cancel_listing: 15 * MINUTE,
+        confirm_release: 120 * MINUTE,
+        request_surrender: 15 * MINUTE,
+        approve_surrender: 15 * MINUTE,
+      });
+      expect(Object.isFrozen(INTENT_LIFETIME_MS)).toBe(true);
+
+      const paymentRef = "9a".repeat(32);
+      const listed = (): TitleDatum => ({
+        ...active(),
+        status: { kind: "Listed", pledge: pledgeOf(), terms: bankConfirmed },
+      });
+      // The builder's own window for a ConfirmRelease is two hours. Custody signs it as it is.
+      const { built, custody } = sceneWith(listed());
+      const release = await buildConfirmRelease(built.ctx, { titleId: TITLE_ID, paymentRef });
+      expect(release.validity.toSlot - TIP).toBe(7200);
+      // A caller cannot ask for more: a lifetime it passes is not read.
+      const request = { ...exporter(), action: "confirm_release" as const, titleId: TITLE_ID, paymentRef };
+      const intent = await custody.createIntent({
+        ...request,
+        lifetimeMs: 24 * 60 * MINUTE,
+      } as typeof request);
+      expect(intent.expiresAt.getTime()).toBe(NOW.getTime() + 120 * MINUTE);
+      expectWitness(
+        await custody.sign({ txCbor: release.unsignedTx, intentId: intent.intentId, keyHash: holderKey }),
+        release,
+        holderKey,
+      );
+
+      // A release that could land a minute after its intent has ended is refused.
+      const longer = await buildConfirmRelease(
+        { ...built.ctx, validityWindows: { confirmRelease: 121 * MINUTE } },
+        { titleId: TITLE_ID, paymentRef },
+      );
+      const second = await custody.createIntent(request);
+      expect(
+        await refusal(
+          custody.sign({ txCbor: longer.unsignedTx, intentId: second.intentId, keyHash: holderKey }),
+        ),
+      ).toBe("validity-too-long");
+
+      // Two hours are for a release only: a transfer that long is still refused.
+      const plain = scene({ registry: registry(), title: titleUtxo(active()) });
+      const transfer = await buildTransfer(
+        { ...plain.ctx, validityWindows: { transfer: 120 * MINUTE } },
+        { titleId: TITLE_ID, newHolder: NEW_HOLDER },
+      );
+      const plainCustody = custodyOn(plain);
+      const moving = await plainCustody.createIntent({
+        ...exporter(),
+        action: "transfer",
+        titleId: TITLE_ID,
+        newHolder: NEW_HOLDER,
+      });
+      expect(moving.expiresAt.getTime()).toBe(NOW.getTime() + 15 * MINUTE);
+      expect(
+        await refusal(
+          plainCustody.sign({ txCbor: transfer.unsignedTx, intentId: moving.intentId, keyHash: holderKey }),
+        ),
+      ).toBe("validity-too-long");
     });
 
     it("Surrender: the holder's key and the carrier's key each sign the builder's burn, for their own intent", async () => {

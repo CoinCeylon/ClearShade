@@ -125,6 +125,7 @@ const ListingView = z.strictObject({
   expiresAt: z.iso.datetime(),
   transactionId: z.string().optional(),
   buyTransactionId: z.string().optional(),
+  fundsConfirmedAt: z.iso.datetime().optional(),
   releaseTransactionId: z.string().optional(),
 });
 
@@ -164,6 +165,10 @@ const Withdrawn = z
 const Cancellation = PendingTransaction.extend({ transactionId: z.uuid() }).describe(
   "The CancelListing. `transactionId` repeats `id`, under the name the portals read.",
 );
+
+const FundsConfirmed = z
+  .strictObject({ fundsConfirmedAt: z.iso.datetime() })
+  .describe("When the seller said the money had arrived.");
 
 type Role = "seller" | "buyer" | "lender" | "buyer_bank";
 
@@ -205,7 +210,8 @@ export const listingRoutes: FastifyPluginCallbackZod = (app, _options, done) => 
     // Not seen on Cardano yet: still on its way.
     if (at === -1) return "pending";
     const after = history.slice(at + 1).map((event) => event.kind);
-    if (after.includes("sold")) return "sold";
+    // Paid for in tUSD-D, or released by the banks: either way the title went to the buyer.
+    if (after.includes("sold") || after.includes("released")) return "sold";
     if (after.length > 0) return "cancelled";
     return listing.expiresAt <= BigInt(app.now().getTime()) ? "expired" : "open";
   }
@@ -247,6 +253,9 @@ export const listingRoutes: FastifyPluginCallbackZod = (app, _options, done) => 
         ? {}
         : { transactionId: listing.cancelTransactionId ?? listing.transactionId }),
       ...(listing.buyTransactionId === null ? {} : { buyTransactionId: listing.buyTransactionId }),
+      ...(listing.fundsConfirmedAt === null
+        ? {}
+        : { fundsConfirmedAt: listing.fundsConfirmedAt.toISOString() }),
       ...(listing.releaseTransactionId === null
         ? {}
         : { releaseTransactionId: listing.releaseTransactionId }),
@@ -458,6 +467,106 @@ export const listingRoutes: FastifyPluginCallbackZod = (app, _options, done) => 
           await audit(request, "listing.cancel", target, "denied", { reason: error.slug });
         throw error;
       }
+    },
+  );
+
+  app.post(
+    "/listings/:id/confirm-funds",
+    {
+      config: { permission: "listing:create", idempotent: true },
+      schema: {
+        tags: ["Listings"],
+        summary: "Say that the money of a bank-confirmed sale has arrived. The seller only.",
+        description:
+          "This is the approval the platform's custody signs the release against: without it the holder's key does not sign, whoever asks. It builds no transaction. If the buyer's bank has already asked for the release, custody signs that one now.",
+        security: [{ session: [] }],
+        params: IdParams,
+        body: z.strictObject({ confirmed: z.literal(true) }).describe("Said in so many words."),
+        response: { 200: FundsConfirmed, ...problemResponses(400, 401, 403, 404, 409, 422, 503) },
+      },
+    },
+    async (request) => {
+      const principal = request.principal;
+      if (principal.kind !== "user") throw notFound("No listing has this ID.");
+      const target = { type: "listing", id: request.params.id };
+      try {
+        const { fundsConfirmedAt } = await actions().confirmFunds({
+          organisationId: principal.organisationId,
+          userId: principal.userId,
+          listingId: request.params.id,
+          requestId: request.id,
+        });
+        await audit(request, "listing.confirm-funds", target, "success");
+        return { fundsConfirmedAt: fundsConfirmedAt.toISOString() };
+      } catch (error) {
+        if (error instanceof ProblemError)
+          await audit(request, "listing.confirm-funds", target, "denied", { reason: error.slug });
+        throw error;
+      }
+    },
+  );
+
+  app.post(
+    "/listings/:id/release-transaction",
+    {
+      config: { permission: "tx:build-release", idempotent: true },
+      schema: {
+        tags: ["Listings"],
+        summary: "Build the release of a bank-confirmed sale. The buyer's bank's node only.",
+        description:
+          "`paymentRef` is the blake2b-256 hash of the bank's payment reference; the reference itself never reaches the platform. Three keys sign: the buyer's bank's, from its node; the holder's, in custody, only once its member has confirmed the funds; and for a pledged title the lender's one-time key, from its node, which is told by `release.signature_requested`. The transaction is valid for `RELEASE_WINDOW_MINUTES` (120 at most) and never past the listing's end; when it lapses the node asks for a new one.",
+        security: [{ apiKey: [] }],
+        params: IdParams,
+        body: z
+          .strictObject({ paymentRef: Hex32.describe("The hash of the payment reference, 32 bytes.") })
+          .describe("What the release names on Cardano."),
+        response: { 201: PendingTransaction, ...problemResponses(400, 401, 403, 404, 409, 422, 503) },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.principal;
+      if (principal.kind !== "api_key") throw new ProblemError("forbidden");
+      const titleActions = actions();
+      const target = { type: "listing", id: request.params.id };
+      try {
+        const row = await titleActions.release({
+          bankOrganisationId: principal.organisationId,
+          listingId: request.params.id,
+          paymentRef: request.body.paymentRef,
+          requestId: request.id,
+        });
+        await audit(request, "release-transaction.request", target, "success", { transactionId: row.id });
+        return await reply.code(201).send(presentTransaction(row, titleActions.slotToDate));
+      } catch (error) {
+        if (error instanceof ProblemError)
+          await audit(request, "release-transaction.request", target, "denied", { reason: error.slug });
+        throw error;
+      }
+    },
+  );
+
+  app.get(
+    "/listings/:id/release-transaction",
+    {
+      config: { permission: "tx:read" },
+      schema: {
+        tags: ["Listings"],
+        summary: "The release under way for a listing, to the two banks that sign it.",
+        security: [{ apiKey: [] }],
+        params: IdParams,
+        response: { 200: PendingTransaction, ...problemResponses(400, 401, 403, 404, 503) },
+      },
+    },
+    async (request) => {
+      const principal = request.principal;
+      if (principal.kind !== "api_key") throw notFound("No release is under way for this listing.");
+      const titleActions = actions();
+      const row = await titleActions.findRelease({
+        bankOrganisationId: principal.organisationId,
+        listingId: request.params.id,
+      });
+      if (row === undefined) throw notFound("No release is under way for this listing.");
+      return presentTransaction(row, titleActions.slotToDate);
     },
   );
 

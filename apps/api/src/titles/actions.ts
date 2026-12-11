@@ -57,6 +57,7 @@ import { aiChecks, financingRequests, organisations, titles, transactions } from
 import { ProblemError } from "../errors.js";
 import { pickOutputs, SponsorError, type FeeSponsor } from "../sponsor/sponsor.js";
 import { createLenderActions } from "./lender-actions.js";
+import { createReleaseActions } from "./release-actions.js";
 import { createSaleActions } from "./sale-actions.js";
 import {
   createTransaction,
@@ -103,6 +104,11 @@ export type TitleActionDeps = {
   sponsor: FeeSponsor;
   custody: Custody;
   demoMode: boolean;
+  /**
+   * How long a ConfirmRelease stays valid: the builder's two hours unless set shorter. Custody
+   * refuses one that outlives its two-hour intent, whatever is set here.
+   */
+  releaseWindowMs?: number;
   now: () => Date;
   random: (size: number) => Uint8Array;
 };
@@ -283,10 +289,12 @@ export function createTitleActions(deps: TitleActionDeps) {
   const saleDeps = { ...deps, transactions: transactionDeps, exclusive, reserveAndBuild, holderKeyOf };
   const sale = createSaleActions(saleDeps);
   const lender = createLenderActions(saleDeps);
+  const release = createReleaseActions(saleDeps);
 
   return {
     ...sale,
     ...lender,
+    ...release,
     transactions: transactionDeps,
 
     /** When a slot begins, as a date; undefined for a slot the network's clock cannot place. */

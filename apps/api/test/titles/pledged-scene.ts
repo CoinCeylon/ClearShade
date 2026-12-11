@@ -33,8 +33,8 @@ export const REPORT_HASH = "4e".repeat(32);
 
 export type PledgedScene = Awaited<ReturnType<typeof pledgedScene>>;
 
-export async function pledgedScene(url: string) {
-  const world: World = await titleWorld(url);
+export async function pledgedScene(url: string, options: Parameters<typeof titleWorld>[1] = {}) {
+  const world: World = await titleWorld(url, options);
   await warmUpBuilders();
   const carrier = await signIn(world.app, EMAIL.carrier);
   const exporter = await signIn(world.app, EMAIL.exporter);

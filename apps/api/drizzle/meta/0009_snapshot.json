@@ -1,5 +1,5 @@
 {
-  "id": "2b867bdf-657d-44bd-a017-755606e251ec",
+  "id": "37594a29-4b4c-4346-8d16-738981b8efaa",
   "prevId": "b3f2c5aa-bf60-4b7b-b9ff-3d3f66755ea0",
   "version": "7",
   "dialect": "postgresql",
@@ -1802,6 +1802,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "funds_confirmed_by_user": {
+          "name": "funds_confirmed_by_user",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "release_payment_ref": {
+          "name": "release_payment_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "transaction_id": {
           "name": "transaction_id",
           "type": "uuid",
@@ -1960,6 +1972,19 @@
           "tableTo": "organisations",
           "columnsFrom": [
             "lender_org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "listings_funds_confirmed_by_user_users_id_fk": {
+          "name": "listings_funds_confirmed_by_user_users_id_fk",
+          "tableFrom": "listings",
+          "tableTo": "users",
+          "columnsFrom": [
+            "funds_confirmed_by_user"
           ],
           "columnsTo": [
             "id"

@@ -142,6 +142,8 @@ const EXPECTED: Record<string, string[]> = {
     "mode_a_terms",
     "terms_salt",
     "funds_confirmed_at",
+    "funds_confirmed_by_user",
+    "release_payment_ref",
     "transaction_id",
     "buy_transaction_id",
     "cancel_transaction_id",

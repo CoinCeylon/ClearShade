@@ -18,6 +18,8 @@ ALTER TABLE "listings" ADD COLUMN "pledged" boolean DEFAULT false NOT NULL;--> s
 ALTER TABLE "listings" ADD COLUMN "mode_a_terms" jsonb;--> statement-breakpoint
 ALTER TABLE "listings" ADD COLUMN "terms_salt" text;--> statement-breakpoint
 ALTER TABLE "listings" ADD COLUMN "funds_confirmed_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "listings" ADD COLUMN "funds_confirmed_by_user" uuid;--> statement-breakpoint
+ALTER TABLE "listings" ADD COLUMN "release_payment_ref" text;--> statement-breakpoint
 ALTER TABLE "listings" ADD COLUMN "transaction_id" uuid;--> statement-breakpoint
 ALTER TABLE "listings" ADD COLUMN "buy_transaction_id" uuid;--> statement-breakpoint
 ALTER TABLE "listings" ADD COLUMN "cancel_transaction_id" uuid;--> statement-breakpoint
@@ -30,6 +32,7 @@ ALTER TABLE "listings" ADD CONSTRAINT "listings_created_by_user_users_id_fk" FOR
 ALTER TABLE "listings" ADD CONSTRAINT "listings_buyer_org_id_organisations_id_fk" FOREIGN KEY ("buyer_org_id") REFERENCES "public"."organisations"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "listings" ADD CONSTRAINT "listings_buyer_bank_org_id_organisations_id_fk" FOREIGN KEY ("buyer_bank_org_id") REFERENCES "public"."organisations"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "listings" ADD CONSTRAINT "listings_lender_org_id_organisations_id_fk" FOREIGN KEY ("lender_org_id") REFERENCES "public"."organisations"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "listings" ADD CONSTRAINT "listings_funds_confirmed_by_user_users_id_fk" FOREIGN KEY ("funds_confirmed_by_user") REFERENCES "public"."users"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "listings" ADD CONSTRAINT "listings_transaction_id_transactions_id_fk" FOREIGN KEY ("transaction_id") REFERENCES "public"."transactions"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "listings" ADD CONSTRAINT "listings_buy_transaction_id_transactions_id_fk" FOREIGN KEY ("buy_transaction_id") REFERENCES "public"."transactions"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "listings" ADD CONSTRAINT "listings_cancel_transaction_id_transactions_id_fk" FOREIGN KEY ("cancel_transaction_id") REFERENCES "public"."transactions"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint

@@ -123,7 +123,14 @@ export const POOL = { fee: 16, collateral: 16 };
 
 export async function titleWorld(
   url: string,
-  options: { deps?: Partial<AppDeps>; env?: Record<string, string> } = {},
+  options: {
+    deps?: Partial<AppDeps>;
+    env?: Record<string, string>;
+    /** Key hashes the registry of this chain lists as banks, besides the fixture's own. */
+    banks?: string[];
+    /** How long a ConfirmRelease stays valid; the builder's two hours when left out. */
+    releaseWindowMs?: number;
+  } = {},
 ): Promise<World> {
   const seeded = await seededDatabase(url);
   const admin = seeded.database.admin;
@@ -168,7 +175,13 @@ export async function titleWorld(
     await custody.generateKey({ organisationId: org["demo-tea-exports"] ?? "", purpose: "holder" })
   ).keyHash;
   // The registry of this chain lists the carrier's custody key under the code of its organisation.
-  chain.utxos.push(registryUtxo({ ...registryDatum, carriers: [{ keyHash: carrierKey, code: "DEMO" }] }));
+  chain.utxos.push(
+    registryUtxo({
+      ...registryDatum,
+      carriers: [{ keyHash: carrierKey, code: "DEMO" }],
+      banks: [...registryDatum.banks, ...(options.banks ?? [])],
+    }),
+  );
 
   const sponsor: World["sponsor"] = {
     address: sponsorAddress,
@@ -188,6 +201,7 @@ export async function titleWorld(
     sponsor,
     custody,
     demoMode: false,
+    ...(options.releaseWindowMs === undefined ? {} : { releaseWindowMs: options.releaseWindowMs }),
     now,
     random,
   });

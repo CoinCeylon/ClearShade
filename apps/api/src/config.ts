@@ -90,6 +90,9 @@ const Variables = z.object({
   // The fee sponsor's key file (#32): the path only. The file is read once at start and its
   // content never leaves the signer. Optional: without it no transaction is built or signed.
   FEE_SPONSOR_SKEY_FILE: z.string().min(1).max(1024).optional(),
+  // How long a Mode A release (ConfirmRelease) stays valid while the banks sign it (#43). At most
+  // 120: custody signs no release that outlives its two-hour intent, and that limit is not a setting.
+  RELEASE_WINDOW_MINUTES: z.coerce.number().int().min(5).max(120).default(120),
   // The AI checker's Ed25519 PUBLIC key, served at GET /v1/checker-key for display (#42). The secret
   // half is the worker's alone: the API has no variable for it.
   CHECKER_PUBLIC_KEY: z
@@ -144,6 +147,7 @@ const EXPECTED: Record<ConfigKey, string> = {
   COOKIE_SECURE: "true or false, and true when NODE_ENV is production",
   CUSTODY_MASTER_KEY: "exactly 32 random bytes in base64 (openssl rand -base64 32), or left out",
   CUSTODY_MASTER_KEY_VERSION: "a whole number from 1",
+  RELEASE_WINDOW_MINUTES: "a whole number of minutes from 5 to 120",
   DOCUMENT_STORE_DIR: "a folder path",
   DOCUMENT_ENCRYPTION_KEY:
     "exactly 32 random bytes in base64 (openssl rand -base64 32), not the custody master key, or left out",

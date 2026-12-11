@@ -318,6 +318,16 @@ async function finaliseNow(
     const witnesses: Witnesses = { ...witnessesOfRow(row) };
     if (signers.some((signer) => signer.source === "external" && witnesses[signer.keyHash] === undefined))
       return row;
+    // A custody key signs for an approval. Where none has been given yet, the transaction waits.
+    if (
+      signers.some(
+        (signer) =>
+          signer.source === "custody" &&
+          signer.intentId === undefined &&
+          witnesses[signer.keyHash] === undefined,
+      )
+    )
+      return row;
 
     const fail = async (current: TransactionRow, reason: string) =>
       move(tx, current, "rejected", now(), { error: reason });
@@ -405,6 +415,33 @@ async function finaliseNow(
 
     row = await move(tx, row, "allWitnessed", now(), { witnesses });
     return row;
+  });
+}
+
+/**
+ * Records the approval a custody signer was waiting for: the intent its signature will be checked
+ * against. Only for a transaction that is still unsigned, and only where no intent was named.
+ * Returns whether a signer was waiting.
+ */
+export async function approveCustodySigner(
+  db: Db,
+  transactionId: string,
+  keyHash: string,
+  intentId: string,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const row = await lock(tx, transactionId);
+    if (row === undefined || row.status !== "built") return false;
+    const signers = signersOfRow(row);
+    const waiting = signers.find(
+      (signer) => signer.source === "custody" && signer.keyHash === keyHash && signer.intentId === undefined,
+    );
+    if (waiting === undefined) return false;
+    await tx
+      .update(transactions)
+      .set({ signers: signers.map((signer) => (signer === waiting ? { ...signer, intentId } : signer)) })
+      .where(eq(transactions.id, transactionId));
+    return true;
   });
 }
 

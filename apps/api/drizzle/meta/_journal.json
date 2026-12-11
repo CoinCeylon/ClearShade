@@ -78,6 +78,13 @@
       "when": 1796994700082,
       "tag": "0010_bank_registry_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797010379157,
+      "tag": "0011_careless_whistler",
+      "breakpoints": true
     }
   ]
 }

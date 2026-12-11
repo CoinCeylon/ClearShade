@@ -245,6 +245,23 @@ describe("the worker's configuration", () => {
       pollSeconds: 30,
       confirmationDepth: 5,
     });
+    expect(loadConfig(env).custodyMasterKey).toBeUndefined();
+    expect(loadConfig(env).demoMode).toBe(false);
+  });
+
+  it("reads a webhook key as 32 bytes and never prints a wrong one", () => {
+    const key = Buffer.alloc(32, 7).toString("base64");
+    expect(loadConfig({ ...env, CUSTODY_MASTER_KEY: key, DEMO_MODE: "true" }).custodyMasterKey?.length).toBe(
+      32,
+    );
+    expect(loadConfig({ ...env, CUSTODY_MASTER_KEY: key, DEMO_MODE: "true" }).demoMode).toBe(true);
+    const wrong = "not-a-webhook-key";
+    expect(() => loadConfig({ ...env, CUSTODY_MASTER_KEY: wrong })).toThrow(ConfigError);
+    try {
+      loadConfig({ ...env, CUSTODY_MASTER_KEY: wrong });
+    } catch (error) {
+      expect((error as Error).message).not.toContain(wrong);
+    }
   });
 
   it("names what is wrong and never prints a value", () => {

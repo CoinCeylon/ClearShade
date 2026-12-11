@@ -89,6 +89,9 @@ async function main(): Promise<void> {
     pollSeconds: config.pollSeconds,
     rollbackWindowBlocks: config.rollbackWindowBlocks,
     ...(aiCheck === undefined ? {} : { aiCheck }),
+    ...(config.custodyMasterKey === undefined
+      ? {}
+      : { webhooks: { masterKey: config.custodyMasterKey, demoMode: config.demoMode } }),
     health: { port: config.healthPort, host: config.healthHost },
   });
 

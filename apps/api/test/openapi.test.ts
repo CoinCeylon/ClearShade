@@ -46,6 +46,7 @@ describe("OpenAPI", () => {
       .flatMap(([path, methods]) => Object.keys(methods).map((method) => `${method.toUpperCase()} ${path}`))
       .sort();
     expect(operations).toEqual([
+      "DELETE /v1/webhook-endpoints/{id}",
       "GET /healthz",
       "GET /readyz",
       "GET /v1/admin/audit-log",
@@ -72,6 +73,7 @@ describe("OpenAPI", () => {
       "GET /v1/titles/{id}",
       "GET /v1/titles/{id}/documents",
       "GET /v1/transactions/{id}",
+      "GET /v1/webhook-endpoints",
       "POST /v1/api-keys",
       "POST /v1/api-keys/{id}/revoke",
       "POST /v1/auth/sign-in",
@@ -96,6 +98,8 @@ describe("OpenAPI", () => {
       "POST /v1/titles/{id}/surrender-transaction",
       "POST /v1/titles/{id}/transfer",
       "POST /v1/transactions/{id}/witnesses",
+      "POST /v1/webhook-endpoints",
+      "POST /v1/webhook-endpoints/{id}/rotate-secret",
     ]);
   });
 

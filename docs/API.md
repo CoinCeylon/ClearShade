@@ -31,7 +31,7 @@ These are the decisions of DESIGN [§8.1](DESIGN.md#81-api-style). They hold for
 | Pagination | Cursor-based |
 | Rate limits | Per key and per IP address. Stricter on sign-in and on document upload |
 | Errors | RFC 9457 problem details, `application/problem+json`, each with a stable `type` URI. A client decides on `type` and `status`, never on the wording |
-| Events | A cursor-based event feed, `GET /v1/events`, that bank nodes and simulators poll: title issued, pledged, listed, sold, surrendered; check completed; financing request received. Signed webhooks are a stretch goal and are not built |
+| Events | A cursor-based event feed, `GET /v1/events`, that bank nodes and simulators poll: title issued, pledged, listed, sold, surrendered; check completed; financing request received. An organisation can also register a signed webhook; the feed stays the source of truth |
 | Validation | Request and response shapes are zod schemas shared with the web app |
 
 Resource names follow the style of the DCSA electronic bill of lading API, so that carriers recognise them. The API is DCSA-inspired. It is **not** DCSA-certified.
@@ -109,7 +109,7 @@ Served by the platform. Called by the web app, by bank nodes with their API keys
 
 <!-- BEGIN GENERATED: platform -->
 
-From `docs/openapi/platform.json`: ClearShade platform API 0.1.0, OpenAPI 3.1.0. 50 operations.
+From `docs/openapi/platform.json`: ClearShade platform API 0.1.0, OpenAPI 3.1.0. 54 operations.
 
 ### Health
 
@@ -427,6 +427,75 @@ The event feed of the caller's organisation, cursor-based. Bank nodes and simula
 | 401 | Sign-in is required. | `ProblemDetails` (`application/problem+json`) |
 | 403 | The caller may not do this. | `ProblemDetails` (`application/problem+json`) |
 | 500 | The API failed. Quote `requestId` when reporting it. | `ProblemDetails` (`application/problem+json`) |
+
+#### `GET /v1/webhook-endpoints`
+
+The caller's webhook endpoints. The secret is not included.
+
+- **Who may call:** `session`; or `apiKey`
+- **Request body:** —
+
+| Status | Meaning | Body |
+| --- | --- | --- |
+| 200 | The caller's webhook endpoints. No secret. | object (`application/json`) |
+| 401 | Sign-in is required. | `ProblemDetails` (`application/problem+json`) |
+| 403 | The caller may not do this. | `ProblemDetails` (`application/problem+json`) |
+| 500 | The API failed. Quote `requestId` when reporting it. | `ProblemDetails` (`application/problem+json`) |
+
+#### `POST /v1/webhook-endpoints`
+
+Register a webhook. The secret is in this answer and nowhere else.
+
+- **Who may call:** `session`; or `apiKey`
+- **Request body:** object (`application/json`)
+
+| Status | Meaning | Body |
+| --- | --- | --- |
+| 201 | The endpoint, and its secret. The secret is not stored where a later read can return it. | object (`application/json`) |
+| 400 | The request is not valid: `errors` lists each field. | `ProblemDetails` (`application/problem+json`) |
+| 401 | Sign-in is required. | `ProblemDetails` (`application/problem+json`) |
+| 403 | The caller may not do this. | `ProblemDetails` (`application/problem+json`) |
+| 500 | The API failed. Quote `requestId` when reporting it. | `ProblemDetails` (`application/problem+json`) |
+| 503 | A service the API depends on is not available. | `ProblemDetails` (`application/problem+json`) |
+
+#### `DELETE /v1/webhook-endpoints/{id}`
+
+Remove a webhook endpoint. Deliveries that were waiting are dropped with it.
+
+- **Who may call:** `session`; or `apiKey`
+- **Request body:** —
+
+| Parameter | In | Required | Type | Note |
+| --- | --- | --- | --- | --- |
+| `id` | path | yes | string (uuid) |  |
+
+| Status | Meaning | Body |
+| --- | --- | --- |
+| 204 | Removed. No body. | — |
+| 401 | Sign-in is required. | `ProblemDetails` (`application/problem+json`) |
+| 403 | The caller may not do this. | `ProblemDetails` (`application/problem+json`) |
+| 404 | Nothing has this address or ID. | `ProblemDetails` (`application/problem+json`) |
+| 500 | The API failed. Quote `requestId` when reporting it. | `ProblemDetails` (`application/problem+json`) |
+
+#### `POST /v1/webhook-endpoints/{id}/rotate-secret`
+
+Replace the secret. The previous one still verifies for 24 hours.
+
+- **Who may call:** `session`; or `apiKey`
+- **Request body:** —
+
+| Parameter | In | Required | Type | Note |
+| --- | --- | --- | --- | --- |
+| `id` | path | yes | string (uuid) |  |
+
+| Status | Meaning | Body |
+| --- | --- | --- |
+| 200 | The endpoint, and its secret. The secret is not stored where a later read can return it. | object (`application/json`) |
+| 401 | Sign-in is required. | `ProblemDetails` (`application/problem+json`) |
+| 403 | The caller may not do this. | `ProblemDetails` (`application/problem+json`) |
+| 404 | Nothing has this address or ID. | `ProblemDetails` (`application/problem+json`) |
+| 500 | The API failed. Quote `requestId` when reporting it. | `ProblemDetails` (`application/problem+json`) |
+| 503 | A service the API depends on is not available. | `ProblemDetails` (`application/problem+json`) |
 
 ### Titles
 

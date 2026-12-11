@@ -216,7 +216,7 @@ As of 11 December 2026. "Done" means it is on the main branch and its tests pass
 | Cardano contracts | Done. Registry, title and tUSD-D are tested and [deployed on Preprod](#demo-on-the-test-networks). The validators are frozen |
 | Midnight financing registry | Done. Deployed on Preview with the three banks; register, refusal and release were smoked. Renewal on Preview was not part of that smoke |
 | Web app and bank console | Done against the platform API and each bank node. With no API URL set, the web app still answers itself so the screens can be shown offline |
-| API, worker and bank nodes | Done. The worker confirms a Pledge by marking the financing request it was built for |
+| API, worker and bank nodes | Done. The worker confirms a Pledge by marking the financing request it was built for. An organisation can register a signed webhook; bank nodes still poll the feed |
 | AI document check | Done. Rules decide; hidden text is reported beside the signed report |
 | Security review | Done ([review](docs/SECURITY-REVIEW.md)) |
 | Final run on the test networks | Not run as one demo. The [demo transactions](#demo-on-the-test-networks) stay empty until that run |

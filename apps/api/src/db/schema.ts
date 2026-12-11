@@ -1096,3 +1096,63 @@ export const organisationWallets = pgTable(
     ),
   ],
 );
+
+/**
+ * Where an organisation wants a copy of its own events pushed (issue #58). Optional: the feed
+ * stays the way bank nodes read events. The secret is sealed; the table never holds it in the clear.
+ */
+export const webhookEndpoints = pgTable(
+  "webhook_endpoints",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organisationId: uuid("organisation_id")
+      .notNull()
+      .references(() => organisations.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    /** Empty means every event type. Otherwise only the named ones. */
+    eventTypes: text("event_types")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    secretCiphertext: bytea("secret_ciphertext").notNull(),
+    secretWrappedKey: bytea("secret_wrapped_key").notNull(),
+    /** The previous secret, still used for signing until `previous_until`. */
+    previousCiphertext: bytea("previous_ciphertext"),
+    previousWrappedKey: bytea("previous_wrapped_key"),
+    previousUntil: timestamptz("previous_until"),
+    active: boolean("active").notNull().default(true),
+    disabledReason: text("disabled_reason"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("webhook_endpoints_organisation_id_idx").on(table.organisationId),
+    check("webhook_endpoints_url_length", sql`char_length(${table.url}) BETWEEN 8 AND 500`),
+  ],
+);
+
+/** One delivery of one event to one endpoint. Written in the same transaction as the event. */
+export const webhookOutbox = pgTable(
+  "webhook_outbox",
+  {
+    id: bigserial("id", { mode: "bigint" }).primaryKey(),
+    eventId: bigint("event_id", { mode: "bigint" })
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    endpointId: uuid("endpoint_id")
+      .notNull()
+      .references(() => webhookEndpoints.id, { onDelete: "cascade" }),
+    status: text("status").notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamptz("next_attempt_at").notNull().defaultNow(),
+    lastStatus: integer("last_status"),
+    lastError: text("last_error"),
+    deliveredAt: timestamptz("delivered_at"),
+  },
+  (table) => [
+    uniqueIndex("webhook_outbox_event_endpoint_key").on(table.eventId, table.endpointId),
+    index("webhook_outbox_due_idx").on(table.status, table.nextAttemptAt),
+    check("webhook_outbox_status_known", sql`${table.status} IN ('pending', 'delivered', 'dead')`),
+    check("webhook_outbox_attempts_range", sql`${table.attempts} BETWEEN 0 AND 10`),
+    check("webhook_outbox_last_error_length", sql`char_length(${table.lastError}) BETWEEN 1 AND 40`),
+  ],
+);

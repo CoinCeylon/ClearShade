@@ -5,6 +5,7 @@ export * from "./bytes.js";
 export * from "./canonical-json.js";
 export * from "./commitments.js";
 export * from "./hash.js";
+export * from "./webhooks.js";
 export * from "./normalise.js";
 export * from "./shipment-key.js";
 export * from "./time.js";

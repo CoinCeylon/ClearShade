@@ -12,3 +12,5 @@ export { installJobQueue, JOB_QUEUE_SCHEMA, RUNTIME_QUEUE_OPTIONS } from "./job-
 export { and, eq, inArray, isNull, sql } from "drizzle-orm";
 /** Marks a financing request pledged once the Pledge built for it is confirmed (#43). */
 export { markRequestPledged } from "../financing/status.js";
+/** Sends due webhook deliveries. The worker calls this; the feed still works with none (#58). */
+export { deliverDueWebhooks } from "../webhooks/deliver.js";

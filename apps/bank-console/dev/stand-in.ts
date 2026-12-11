@@ -20,6 +20,7 @@ import { z } from "zod";
 import { registerFinancing, type FinancingContext, type SharedRegistry } from "./stand-in-financing.ts";
 import { createLoanBook, registerLoans } from "./stand-in-loans.ts";
 import { registerSales } from "./stand-in-sales.ts";
+import { problemBody } from "./stand-in-tx.ts";
 
 /** The three banks of the demo. Fictional names, on addresses that exist only on this machine. */
 export const STAND_IN_BANKS = {
@@ -90,12 +91,13 @@ type Session = { csrfToken: string; expiresAt: number };
 
 const digest = (text: string) => createHash("sha256").update(text).digest();
 
-function problem(reply: FastifyReply, status: number, title: string, headers: Record<string, string> = {}) {
+function problem(reply: FastifyReply, status: number, reason: string, headers: Record<string, string> = {}) {
   return reply
     .code(status)
     .headers(headers)
+    .header("cache-control", "no-store")
     .type("application/problem+json")
-    .send({ type: "about:blank", title, status });
+    .send(problemBody(status, reason));
 }
 
 /** One cookie name per bank, so three consoles open in one browser never read each other's. */

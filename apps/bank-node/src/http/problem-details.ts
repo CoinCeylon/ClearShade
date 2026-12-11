@@ -82,6 +82,9 @@ export function problemFor(error: unknown): { problem: ProblemDetails; headers: 
 
   if (hasZodFastifySchemaValidationErrors(error)) {
     const context = (error as { validationContext?: string }).validationContext;
+    // An ID in the path that cannot be one names nothing: the same answer as a well-formed ID
+    // that names nothing. The console shows its "not found" page for both.
+    if (context === "params") return { problem: problemOf("not-found"), headers: {} };
     const errors: FieldError[] = error.validation.map((issue) => ({
       path: fieldPath(context, issue.instancePath),
       message: issue.message ?? "Not valid",

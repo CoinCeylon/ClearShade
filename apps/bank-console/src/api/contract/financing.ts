@@ -67,6 +67,9 @@ export type CheckId = (typeof CHECK_IDS)[number];
 export const CHECK_RESULTS = ["pass", "fail", "unknown"] as const;
 export type CheckResult = (typeof CHECK_RESULTS)[number];
 
+/** A registry carrier code: 2 to 10 letters or digits (packages/shared, `normaliseCarrierCode`). */
+export const CarrierCode = z.string().regex(/^[A-Z0-9]{2,10}$/);
+
 export const CheckSchema = z.object({
   id: z.enum(CHECK_IDS),
   result: z.enum(CHECK_RESULTS),
@@ -74,10 +77,7 @@ export const CheckSchema = z.object({
   /** The Cardano block the title was read at. */
   blockHeight: z.number().int().nonnegative().optional(),
   /** The carrier's code in the consortium registry. */
-  carrierCode: z
-    .string()
-    .regex(/^[A-Z0-9]{2,8}$/)
-    .optional(),
+  carrierCode: CarrierCode.optional(),
   reportHash: Hash.optional(),
   checkerKey: Hash.optional(),
 });
@@ -105,7 +105,13 @@ export type DueDiligence = z.infer<typeof DueDiligenceSchema>;
 export const COLLATERAL_METHODS = ["claim_and_pledge", "claim_only"] as const;
 export type CollateralMethod = (typeof COLLATERAL_METHODS)[number];
 
+/** The currencies an officer can approve a loan in from the console. */
 export const LOAN_CURRENCIES = ["USD", "EUR", "LKR"] as const;
+/**
+ * The currency of a loan the console shows: any ISO 4217 code. A loan booked by the bank's own
+ * loan system (#65) can be in a currency the approval form does not offer, and must still show.
+ */
+export const CurrencyCode = z.string().regex(/^[A-Z]{3}$/);
 
 /** The body of an approval: the fields of #39, and the collateral method added by #65. */
 export const ApprovalSchema = z.object({

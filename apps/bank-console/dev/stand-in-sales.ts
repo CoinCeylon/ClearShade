@@ -14,7 +14,7 @@ import { z } from "zod";
 
 import type { FinancingContext, ModeARecord, SharedRegistry } from "./stand-in-financing.ts";
 import { isListed, isRepaid, type LoanBook, type LoanRecord, type SaleRecord } from "./stand-in-loans.ts";
-import { confirmedAt, signedAt, txAt, type StandInTx } from "./stand-in-tx.ts";
+import { confirmedAt, problemBody, signedAt, txAt, type StandInTx } from "./stand-in-tx.ts";
 
 /** How long the exporter takes to sign: a listing, and a release. */
 export const STAND_IN_HOLDER_SIGNS_MS = { listing: 2_000, release: 3_000 } as const;
@@ -47,8 +47,12 @@ export function registerSales(
 ): void {
   const { bankId, now, officer, registry, book, bankNames } = context;
   const iso = (ms: number) => new Date(ms).toISOString();
-  const problem = (reply: FastifyReply, status: number, title: string) =>
-    reply.code(status).type("application/problem+json").send({ type: "about:blank", title, status });
+  const problem = (reply: FastifyReply, status: number, reason: string) =>
+    reply
+      .code(status)
+      .header("cache-control", "no-store")
+      .type("application/problem+json")
+      .send(problemBody(status, reason));
   const send = (reply: FastifyReply, body: unknown) => reply.header("cache-control", "no-store").send(body);
   type WithId = { Params: { id: string } };
 

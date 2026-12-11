@@ -1,8 +1,18 @@
 import { z } from "zod";
 
 import { api, post, withSignal } from "../client.js";
-import { COLLATERAL_METHODS, Hash, Id, LOAN_CURRENCIES, RegistryResultSchema, Time } from "./financing.js";
+import {
+  CarrierCode,
+  COLLATERAL_METHODS,
+  CurrencyCode,
+  Hash,
+  Id,
+  RegistryResultSchema,
+  Time,
+} from "./financing.js";
 import { TxStateSchema } from "./tx.js";
+
+export { CarrierCode };
 
 /*
  * The bank's loans, its claims in the financing registry, the reconciliation alerts, and the
@@ -36,7 +46,7 @@ export const LoanSchema = z.object({
   titleId: Hash.nullable(),
   titleState: z.enum(TITLE_STATES).nullable(),
   amount: z.string().regex(/^\d{1,12}(\.\d{2})?$/),
-  currency: z.enum(LOAN_CURRENCIES),
+  currency: CurrencyCode,
   tenorDays: z.number().int().min(1).max(365),
   /** From when the lender may enforce on Cardano. Null for a claim-only loan. */
   enforceableAfter: Time.nullable(),
@@ -97,9 +107,6 @@ export const LoanDetailSchema = z.object({
   enforcement: EnforcementSchema.nullish(),
 });
 export type LoanDetail = z.infer<typeof LoanDetailSchema>;
-
-/** A registry carrier code: 2 to 10 letters or digits (packages/shared, `normaliseCarrierCode`). */
-export const CarrierCode = z.string().regex(/^[A-Z0-9]{2,10}$/);
 
 export const ShipmentQuerySchema = z.object({
   carrierCode: CarrierCode,

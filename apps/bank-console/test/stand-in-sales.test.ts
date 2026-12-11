@@ -116,7 +116,8 @@ const claim = async (node: Node, loanId: string) =>
   ClaimsSchema.parse((await node.call("GET", "/api/claims")).json()).items.find(
     (one) => one.loanId === loanId,
   );
-const title = (answer: { json: <T>() => T }) => answer.json<{ title: string }>().title;
+/** Why the stand-in refused: the `detail` of its problem document, as on the real node. */
+const title = (answer: { json: <T>() => T }) => answer.json<{ detail: string }>().detail;
 
 describe("the stand-in's transactions", () => {
   it("are built, signed, sent and confirmed by the clock", () => {

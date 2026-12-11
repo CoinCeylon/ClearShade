@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { api, post, withSignal } from "../client.js";
-import { Hash, Id, LOAN_CURRENCIES, Time } from "./financing.js";
+import { CurrencyCode, Hash, Id, LOAN_CURRENCIES, Time } from "./financing.js";
 import { TxStateSchema } from "./tx.js";
 
 /*
@@ -43,7 +43,7 @@ export const ListingSchema = z.object({
   price: Money.nullable(),
   /** What is still owed on the loan. Private to the bank. */
   outstanding: Money,
-  loanCurrency: z.enum(LOAN_CURRENCIES),
+  loanCurrency: CurrencyCode,
   /** Mode A: the importer's bank, by its name in the consortium registry. */
   buyerBank: z.string().min(1).max(120).nullable(),
   /** The bank's share, once approved. Mode B: public on Cardano. Mode A: only inside the terms. */

@@ -12,6 +12,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { roundUpToWeek } from "@clearshade/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
+import { problemBody } from "./stand-in-tx.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -230,8 +231,12 @@ export function registerFinancing(app: FastifyInstance, context: FinancingContex
   const requests = seed(bankId, now());
   const iso = (ms: number) => new Date(ms).toISOString();
 
-  const problem = (reply: FastifyReply, status: number, title: string) =>
-    reply.code(status).type("application/problem+json").send({ type: "about:blank", title, status });
+  const problem = (reply: FastifyReply, status: number, reason: string) =>
+    reply
+      .code(status)
+      .header("cache-control", "no-store")
+      .type("application/problem+json")
+      .send(problemBody(status, reason));
 
   function sagaOf(record: SagaRecord, shipment: string) {
     const at = now();

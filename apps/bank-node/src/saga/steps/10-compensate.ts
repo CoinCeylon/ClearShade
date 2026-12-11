@@ -49,6 +49,7 @@ export const compensate: Step = async (deps, saga): Promise<Transition> => {
   }
 
   // Nothing of this saga can land any more. Is there a claim to give up?
+  let releaseTx: { txId: string; txHash: string } | undefined;
   if (claim !== null && claim.status !== "released") {
     const seen = await claimOnChain(deps, claim);
     if (seen.state === "ours") {
@@ -63,6 +64,7 @@ export const compensate: Step = async (deps, saga): Promise<Transition> => {
           },
           "compensation",
         );
+        releaseTx = { txId: tx.txId, txHash: tx.txHash };
         deps.log.info({ sagaId: saga.id, midnightTx: tx.txId }, "claim released as compensation");
       } catch (error) {
         if (error instanceof ReleaseRefused) {
@@ -87,5 +89,10 @@ export const compensate: Step = async (deps, saga): Promise<Transition> => {
 
   if (claim !== null) await closeLoan(deps, claim.loanId);
   await declineAtPlatform(deps, saga, "declined");
-  return { to: "done", state: "compensated", detail: { compensated: code } };
+  return {
+    to: "done",
+    state: "compensated",
+    ...(releaseTx ? { data: { releaseTx } } : {}),
+    detail: { compensated: code },
+  };
 };

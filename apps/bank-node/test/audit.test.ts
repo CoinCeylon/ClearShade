@@ -27,14 +27,19 @@ describeWithDatabase("the bank database", () => {
       "select table_name from information_schema.tables where table_schema = 'public' order by table_name",
     );
     expect(tables.rows.map((row) => row.table_name)).toEqual([
+      "alerts",
       "audit_log",
+      "chain_txs",
       "claims",
       "event_cursor",
+      "idempotency_keys",
       "inbox",
+      "listings",
       "loans",
       "officer_sessions",
       "officers",
       "one_time_keys",
+      "reconciliation_runs",
       "saga_events",
       "sagas",
     ]);
@@ -44,7 +49,7 @@ describeWithDatabase("the bank database", () => {
     const tables = (Object.values(schema) as unknown[]).filter((value): value is PgTable =>
       is(value, PgTable),
     );
-    expect(tables).toHaveLength(10);
+    expect(tables).toHaveLength(15);
     for (const table of tables) {
       const { name, columns } = getTableConfig(table);
       const found = await database.pool.query<{ column_name: string }>(

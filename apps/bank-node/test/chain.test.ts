@@ -9,7 +9,7 @@ import {
   type KoiosFetch,
 } from "../src/chain/cardano-reader.js";
 import { CborError, decodeCbor } from "../src/chain/cbor.js";
-import { decodeTx, TxDecodeError } from "../src/chain/tx-decode.js";
+import { decodeTx, MAX_TX_BYTES, TxDecodeError } from "../src/chain/tx-decode.js";
 import { oneTimeKeyHash, signWithOneTimeRoot, txHashOf } from "../src/keys/derive.js";
 import { TEST_SECRETS } from "./helpers.js";
 import {
@@ -109,7 +109,9 @@ describe("the CBOR reader", () => {
 
   it("refuses an item nested deeper than a transaction ever is", () => {
     expect(() => read(`${"81".repeat(200)}00`)).toThrow("nests too deeply");
-    expect(read(`${"81".repeat(20)}00`).type).toBe("array");
+    // 32 levels, as custody's reader (apps/api) allows; one more is refused.
+    expect(() => read(`${"81".repeat(33)}00`)).toThrow("nests too deeply");
+    expect(read(`${"81".repeat(32)}00`).type).toBe("array");
   });
 });
 
@@ -276,6 +278,57 @@ describe("the transaction decoder", () => {
       ]),
     ],
     [
+      "a required signer named twice",
+      body([
+        [0, INPUTS],
+        [1, OUTPUTS],
+        [2, 1],
+        [14, [fromHex("11".repeat(28)), fromHex("11".repeat(28))]],
+      ]),
+    ],
+    [
+      "a zero quantity of a token in an output",
+      body([
+        [0, INPUTS],
+        [
+          1,
+          [
+            new Map<Cbor, Cbor>([
+              [0, fromHex(SPONSOR_ADDRESS)],
+              [
+                1,
+                [
+                  1,
+                  new Map<Cbor, Cbor>([
+                    [fromHex("ab".repeat(28)), new Map<Cbor, Cbor>([[fromHex("aa"), 0]])],
+                  ]),
+                ],
+              ],
+            ]),
+          ],
+        ],
+        [2, 1],
+      ]),
+    ],
+    [
+      "a zero quantity in the mint",
+      body([
+        [0, INPUTS],
+        [1, OUTPUTS],
+        [2, 1],
+        [9, new Map<Cbor, Cbor>([[fromHex("ab".repeat(28)), new Map<Cbor, Cbor>([[fromHex("aa"), 0]])]])],
+      ]),
+    ],
+    [
+      "an old-style output whose datum hash is not 32 bytes",
+      body([
+        [0, INPUTS],
+        [1, [[fromHex(SPONSOR_ADDRESS), 1, fromHex("11".repeat(31))]]],
+        [2, 1],
+      ]),
+    ],
+    ["a transaction larger than the ledger takes", "00".repeat(70_000)],
+    [
       "a required signer of 32 bytes",
       body([
         [0, INPUTS],
@@ -344,6 +397,35 @@ describe("the transaction decoder", () => {
     ],
   ])("refuses %s", (_what, cbor) => {
     expect(() => decodeTx(cbor)).toThrow(TxDecodeError);
+  });
+
+  it("counts a mint, withdrawal or certificate field that is present and empty", () => {
+    const empty = decodeTx(
+      body([
+        [0, INPUTS],
+        [1, OUTPUTS],
+        [2, 1],
+        [4, []],
+        [5, new Map<Cbor, Cbor>()],
+        [9, new Map<Cbor, Cbor>()],
+      ]),
+    );
+    expect(empty).toMatchObject({ certificates: 1, withdrawals: 1, mintPresent: true });
+    expect(empty.mint.size).toBe(0);
+    expect(
+      decodeTx(
+        body([
+          [0, INPUTS],
+          [1, OUTPUTS],
+          [2, 1],
+        ]),
+      ),
+    ).toMatchObject({ certificates: 0, withdrawals: 0, mintPresent: false });
+  });
+
+  it("says a transaction that is too large is too large, before reading it", () => {
+    expect(() => decodeTx("00".repeat(70_000))).toThrow("too large");
+    expect(MAX_TX_BYTES).toBe(65_536);
   });
 
   it("refuses a body that names a field twice: tools could disagree on which one counts", () => {

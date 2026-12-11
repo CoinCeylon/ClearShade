@@ -58,6 +58,8 @@ export type DecodedTx = {
   withdrawals: number;
   /** Policy ID and asset name to quantity, for every minted or burnt asset. */
   mint: Map<string, bigint>;
+  /** The body has a mint field at all, even an empty one. */
+  mintPresent: boolean;
   collateral: OutRef[];
   collateralReturn: TxOutput | undefined;
   totalCollateral: bigint | undefined;
@@ -143,6 +145,8 @@ function multiasset(item: CborItem, what: string, signed: boolean): Map<string, 
         quantity.type === "uint" || (signed && quantity.type === "nint")
           ? quantity.value
           : fail(`a quantity in ${what} is not an integer`);
+      // The ledger takes no zero quantity; a reader that let one pass could count it as a token.
+      if (amount === 0n) fail(`a quantity in ${what} is zero`);
       assets.set(unit, amount);
     }
   }
@@ -161,7 +165,8 @@ function output(item: CborItem): TxOutput {
   if (item.type === "array") {
     if (item.items.length < 2 || item.items.length > 3)
       return fail("an output has the wrong number of parts");
-    const [address, amount] = item.items as [CborItem, CborItem];
+    const [address, amount, datumHash] = item.items as [CborItem, CborItem, CborItem | undefined];
+    if (datumHash !== undefined) bytesOf(datumHash, "an output's datum hash", 32);
     return {
       address: hex(bytesOf(address, "an output's address")),
       ...value(amount, "an output's amount"),
@@ -241,9 +246,17 @@ function redeemers(bytes: Uint8Array, item: CborItem | undefined): TxRedeemer[] 
 /** Every body field the ledger defines in the Conway era. Anything else is refused. */
 const BODY_FIELDS = new Set([0, 1, 2, 3, 4, 5, 7, 8, 9, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
 
+/** Larger than any transaction the ledger takes (16 KiB on Preprod), with room to spare. */
+export const MAX_TX_BYTES = 65_536;
+
+/** How many entries a field has. An empty field that is present still counts as one. */
+const presentCount = (entries: number): number => Math.max(1, entries);
+
 /** Decodes a transaction given as CBOR in hexadecimal. Throws `TxDecodeError`. */
 export function decodeTx(cborHex: string): DecodedTx {
-  if (!/^(?:[0-9a-f]{2})+$/.test(cborHex)) return fail("the transaction is not lower-case hexadecimal");
+  if (typeof cborHex !== "string" || !/^(?:[0-9a-f]{2})+$/.test(cborHex))
+    return fail("the transaction is not lower-case hexadecimal");
+  if (cborHex.length / 2 > MAX_TX_BYTES) return fail("the transaction is too large");
   const bytes = Uint8Array.from(Buffer.from(cborHex, "hex"));
   let root: CborItem;
   try {
@@ -280,6 +293,12 @@ export function decodeTx(cborHex: string): DecodedTx {
   const network = body.get(15);
   const signers = body.get(14);
 
+  const requiredSigners =
+    signers === undefined
+      ? []
+      : list(signers, "the required signers").map((item) => hex(bytesOf(item, "a required signer", 28)));
+  if (new Set(requiredSigners).size !== requiredSigners.length) fail("a required signer is named twice");
+
   const witnesses = fields(witnessItem, "the witness set");
   for (const key of witnesses.keys()) if (key > 7) fail(`the witness set has an unknown field ${key}`);
   const vkeys = witnesses.get(0);
@@ -291,22 +310,21 @@ export function decodeTx(cborHex: string): DecodedTx {
     fee: uint(feeItem, "the fee"),
     ttl: ttl === undefined ? undefined : small(ttl, "the upper bound"),
     validityStart: start === undefined ? undefined : small(start, "the lower bound"),
-    certificates: certificates === undefined ? 0 : list(certificates, "the certificates").length,
+    certificates:
+      certificates === undefined ? 0 : presentCount(list(certificates, "the certificates").length),
     withdrawals:
       withdrawals === undefined
         ? 0
         : withdrawals.type === "map"
-          ? withdrawals.entries.length
+          ? presentCount(withdrawals.entries.length)
           : fail("the withdrawals are not a map"),
     mint: mint === undefined ? new Map<string, bigint>() : multiasset(mint, "the mint", true),
+    mintPresent: mint !== undefined,
     collateral: outRefs(body.get(13), "the collateral"),
     collateralReturn: collateralReturn === undefined ? undefined : output(collateralReturn),
     totalCollateral:
       totalCollateral === undefined ? undefined : uint(totalCollateral, "the total collateral"),
-    requiredSigners:
-      signers === undefined
-        ? []
-        : list(signers, "the required signers").map((item) => hex(bytesOf(item, "a required signer", 28))),
+    requiredSigners,
     referenceInputs: outRefs(body.get(18), "the reference inputs"),
     networkId: network === undefined ? undefined : small(network, "the network ID"),
     governance: body.has(19) || body.has(20) || body.has(21) || body.has(22),

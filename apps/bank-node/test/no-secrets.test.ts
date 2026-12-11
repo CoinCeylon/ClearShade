@@ -84,30 +84,35 @@ describeWithDatabase("responses_and_logs_never_contain_secrets", () => {
 
     // Routes that do what no route may do, in every way a secret could get out.
     const { app } = node;
-    app.get("/api/test/throws", () => {
+    // Every route under /api says who may call it (#39); these are open to anyone.
+    const OPEN = { config: { access: "public" } } as const;
+    app.get("/api/test/throws", OPEN, () => {
       throw new Error(
         `could not sign with root ${TEST_SECRETS.oneTimeRoot} and pepper ${TEST_SECRETS.pepper}`,
       );
     });
-    app.get("/api/test/throws-problem", () => {
+    app.get("/api/test/throws-problem", OPEN, () => {
       throw new ProblemError("conflict", {
         detail: `claim secret ${CLAIM_SECRET.toString("hex")} is in use`,
       });
     });
-    app.get("/api/test/throws-cause", () => {
+    app.get("/api/test/throws-cause", OPEN, () => {
       throw new Error("wrapper", { cause: new Error(`inner ${TEST_SECRETS.platformApiKey}`) });
     });
-    app.get("/api/test/returns", () => ({ ok: true, leaked: Buffer.from(values.pepper).toString("base64") }));
-    app.get("/api/test/returns-text", (_request, reply) =>
+    app.get("/api/test/returns", OPEN, () => ({
+      ok: true,
+      leaked: Buffer.from(values.pepper).toString("base64"),
+    }));
+    app.get("/api/test/returns-text", OPEN, (_request, reply) =>
       reply.type("text/plain").send(`nonce=${NONCE.toString("hex").toUpperCase()}`),
     );
-    app.get("/api/test/returns-buffer", (_request, reply) =>
+    app.get("/api/test/returns-buffer", OPEN, (_request, reply) =>
       reply.type("application/octet-stream").send(Buffer.from(`seed ${TEST_SECRETS.walletSeed}`)),
     );
-    app.get("/api/test/header", (_request, reply) =>
+    app.get("/api/test/header", OPEN, (_request, reply) =>
       reply.header("x-debug", TEST_SECRETS.privateStatePassword).send({ ok: true }),
     );
-    app.get("/api/test/logs", (request) => {
+    app.get("/api/test/logs", OPEN, (request) => {
       // By field name, by an unlisted name, nested, inside a message, and the whole object.
       request.log.info({ seed: values.walletSeed, memberSecret: values.memberSecret }, "named fields");
       request.log.info(
@@ -178,6 +183,11 @@ describeWithDatabase("responses_and_logs_never_contain_secrets", () => {
       headers: { "content-type": "application/json" },
     });
     await send({ method: "POST", url: "/api/auth/sign-out", headers: { cookie } });
+    await send({
+      method: "POST",
+      url: "/api/auth/sign-out",
+      headers: { cookie, "x-csrf-token": signedIn.json<{ csrfToken: string }>().csrfToken },
+    });
     await send({ method: "GET", url: `/api/nothing-here?seed=${TEST_SECRETS.walletSeed}` });
     await send({ method: "GET", url: `/api/%E0%A4%A?x=${TEST_SECRETS.pepper}` });
     await send({

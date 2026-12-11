@@ -309,3 +309,131 @@ export function pledgeFixture(
     },
   };
 }
+
+/* ---------------------------------------------------------------------------------------------- */
+/* Other title actions, and the token mint and burn (#39, #40)                                    */
+/* ---------------------------------------------------------------------------------------------- */
+
+/** The output that holds the tUSD-D script, and the token itself. TEST VALUES. */
+export const DEPOSIT_SCRIPT_REF: OutRef = { txHash: "dd".repeat(32), outputIndex: 0 };
+export const DEPOSIT_UNIT = `${"de".repeat(28)}745553442d44`;
+/** An importer's wallet, on a test network. */
+export const IMPORTER_ADDRESS = `60${"1b".repeat(28)}`;
+
+/**
+ * The transaction a correct builder would make for any action on a title: the title comes back
+ * to its address with `datumAfter`, the redeemer is `redeemer`, and `signers` must sign.
+ */
+export function titleTxModel(input: {
+  title: TitleUtxo;
+  /** The title output's datum, as CBOR in hexadecimal. */
+  datumAfter: string;
+  /** The redeemer's data, as CBOR in hexadecimal. */
+  redeemer: string;
+  signers: string[];
+  nowMs: number;
+  /** The first slot the transaction is valid in (Enforce). */
+  validityStart?: number;
+}): TxModel {
+  const { title } = input;
+  const inputs = [title.ref, SPONSOR_REF].sort((a, b) =>
+    a.txHash === b.txHash ? a.outputIndex - b.outputIndex : a.txHash < b.txHash ? -1 : 1,
+  );
+  return {
+    inputs,
+    outputs: [
+      {
+        address: title.address,
+        lovelace: title.lovelace,
+        assets: new Map([[TITLE_UNIT, 1n]]),
+        datum: input.datumAfter,
+      },
+      { address: SPONSOR_ADDRESS, lovelace: 49_500_000n },
+    ],
+    fee: 500_000n,
+    ttl: slotAt(input.nowMs + 9 * 60_000),
+    ...(input.validityStart === undefined ? {} : { validityStart: input.validityStart }),
+    collateral: [COLLATERAL_REF],
+    collateralReturn: { address: SPONSOR_ADDRESS, lovelace: 4_000_000n },
+    totalCollateral: 1_000_000n,
+    requiredSigners: input.signers,
+    referenceInputs: [SCRIPT_REF, REGISTRY_REF],
+    networkId: 0,
+    redeemers: [{ tag: 0, index: inputs.findIndex((ref) => ref === title.ref), data: input.redeemer }],
+  };
+}
+
+/** The facts every check is given about a transaction of the fixture world. */
+export function spendFacts(title: TitleUtxo, nowMs = NOW_MS) {
+  return {
+    nowMs,
+    slotConfig: SLOT_CONFIG,
+    title,
+    titleUnit: TITLE_UNIT,
+    feeSponsorAddress: SPONSOR_ADDRESS,
+    resolved: new Map<string, ChainUtxo>([
+      [refKey(title.ref), title],
+      [refKey(SPONSOR_REF), sponsorUtxo(SPONSOR_REF, 50_000_000n)],
+      [refKey(COLLATERAL_REF), sponsorUtxo(COLLATERAL_REF, 5_000_000n)],
+    ]),
+    allowedReferenceInputs: [SCRIPT_REF, REGISTRY_REF],
+  };
+}
+
+/** A mint of `quantity` tUSD-D to `recipient`, signed by `signer`, paid for by the fee sponsor. */
+export function mintTxModel(input: {
+  recipient: string;
+  quantity: bigint;
+  signer: string;
+  nowMs: number;
+}): TxModel {
+  return {
+    inputs: [SPONSOR_REF],
+    outputs: [
+      { address: input.recipient, lovelace: 1_500_000n, assets: new Map([[DEPOSIT_UNIT, input.quantity]]) },
+      { address: SPONSOR_ADDRESS, lovelace: 48_000_000n },
+    ],
+    fee: 500_000n,
+    ttl: slotAt(input.nowMs + 9 * 60_000),
+    collateral: [COLLATERAL_REF],
+    collateralReturn: { address: SPONSOR_ADDRESS, lovelace: 4_000_000n },
+    totalCollateral: 1_000_000n,
+    requiredSigners: [input.signer],
+    referenceInputs: [DEPOSIT_SCRIPT_REF, REGISTRY_REF],
+    networkId: 0,
+    mint: new Map([[DEPOSIT_UNIT, input.quantity]]),
+    redeemers: [{ tag: 1, index: 0, data: "d87980" }],
+  };
+}
+
+/**
+ * The in-place burn of a repayment: the output at the one-time address that holds the tokens is
+ * spent, the tokens are burnt, and its ADA goes back to the same address.
+ */
+export function burnTxModel(input: {
+  payment: ChainUtxo;
+  quantity: bigint;
+  signer: string;
+  nowMs: number;
+}): TxModel {
+  const inputs = [input.payment.ref, SPONSOR_REF].sort((a, b) =>
+    a.txHash === b.txHash ? a.outputIndex - b.outputIndex : a.txHash < b.txHash ? -1 : 1,
+  );
+  return {
+    inputs,
+    outputs: [
+      { address: input.payment.address, lovelace: input.payment.lovelace },
+      { address: SPONSOR_ADDRESS, lovelace: 49_500_000n },
+    ],
+    fee: 500_000n,
+    ttl: slotAt(input.nowMs + 9 * 60_000),
+    collateral: [COLLATERAL_REF],
+    collateralReturn: { address: SPONSOR_ADDRESS, lovelace: 4_000_000n },
+    totalCollateral: 1_000_000n,
+    requiredSigners: [input.signer],
+    referenceInputs: [DEPOSIT_SCRIPT_REF, REGISTRY_REF],
+    networkId: 0,
+    mint: new Map([[DEPOSIT_UNIT, -input.quantity]]),
+    redeemers: [{ tag: 1, index: 0, data: "d87980" }],
+  };
+}

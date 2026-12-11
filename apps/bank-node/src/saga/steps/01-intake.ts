@@ -27,6 +27,8 @@ export const FinancingRequestEvent = z.looseObject({
   type: z.literal("financing_request.received"),
   request: FinancingRequestShared,
   /** The signed AI report: its canonical text and the checker's signature over its hash. */
+  /** The exporter's organisation, as the exporter shared it with this bank. */
+  exporter: z.string().trim().min(1).max(120).optional(),
   report: z
     .strictObject({ canonical: z.string().min(2).max(2_000_000), signature: Ed25519Signature })
     .optional(),
@@ -36,6 +38,8 @@ export const FinancingRequestEvent = z.looseObject({
 export const LoanSystemCase = z.strictObject({
   /** The bank's own reference for the case. The same reference opens the same case. */
   reference: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/),
+  /** The client, as the bank's own system names it. Stays in the bank. */
+  client: z.string().trim().min(1).max(120).optional(),
   carrierCode: z.string().transform((code, context) => {
     try {
       return normaliseCarrierCode(code);
@@ -85,6 +89,7 @@ export async function openCase(
       reportHash: fromHex(request.reportHash),
       reportSignature: report ? fromHex(report.signature) : null,
       holderKeyHash: request.holderKeyHash,
+      exporter: input.event.exporter ?? null,
       receivedAt: now,
     };
   } else {
@@ -96,6 +101,7 @@ export async function openCase(
       source: "loan_system",
       instrument: "bill_of_lading",
       carrierCode: parsed.carrierCode,
+      exporter: parsed.client ?? null,
       blNumber: parsed.blNumber,
       receivedAt: now,
     };
@@ -141,7 +147,7 @@ export async function openCase(
 
 /** Reads the event feed from the saved cursor and opens a case for each financing request. */
 export async function pollIntake(
-  deps: Pick<SagaDeps, "db" | "audit" | "clock" | "platform" | "log">,
+  deps: Pick<SagaDeps, "db" | "audit" | "clock" | "platform" | "log" | "onEvent">,
 ): Promise<number> {
   const saved = await deps.db.select({ cursor: eventCursor.cursor }).from(eventCursor);
   const cursor = saved[0]?.cursor ?? null;
@@ -171,6 +177,7 @@ export async function pollIntake(
     });
     if (parsed && !parsed.success)
       deps.log.warn({ eventId: event.id }, "a financing request event could not be read");
+    if (parsed === undefined) deps.onEvent?.(event.type);
   }
   // The feed's own cursor, when it gives one, is where the next read starts.
   const last = events.at(-1)?.id ?? cursor;

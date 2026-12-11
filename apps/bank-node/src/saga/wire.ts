@@ -36,12 +36,22 @@ const CardanoDeployment = z.looseObject({
     .looseObject({ policyId: hash28, address: testAddress, referenceScript: outRef })
     .nullable()
     .catch(null),
+  deposit: z
+    .looseObject({
+      policyId: hash28,
+      assetName: z.string().regex(/^(?:[0-9a-f]{2}){0,32}$/),
+      referenceScript: outRef,
+    })
+    .nullable()
+    .catch(null),
 });
 
 export type CardanoWiring = {
   chain: ChainReader;
   /** Null when the node cannot pledge: no title contract yet, or no fee sponsor configured. */
   settings: CardanoSettings | null;
+  /** The tUSD-D token and the output holding its script, when it is deployed. */
+  deposit: { unit: string; scriptRef: { txHash: string; outputIndex: number } } | null;
 };
 
 /** A chain that cannot be read: the registry is not deployed. Every read fails with a code. */
@@ -59,7 +69,13 @@ export function cardanoWiring(input: {
   fetch?: KoiosFetch;
 }): CardanoWiring {
   const deployment = CardanoDeployment.parse(input.deployment);
-  if (deployment.registry === null) return { chain: noChain(), settings: null };
+  if (deployment.registry === null) return { chain: noChain(), settings: null, deposit: null };
+  const deposit = deployment.deposit
+    ? {
+        unit: deployment.deposit.policyId + deployment.deposit.assetName,
+        scriptRef: deployment.deposit.referenceScript,
+      }
+    : null;
   const { title } = deployment;
 
   const chain = createCardanoReader({
@@ -73,9 +89,10 @@ export function cardanoWiring(input: {
     registryAddress: deployment.registry.address,
     ...(input.fetch ? { fetch: input.fetch } : {}),
   });
-  if (title === null || input.feeSponsorAddress === undefined) return { chain, settings: null };
+  if (title === null || input.feeSponsorAddress === undefined) return { chain, settings: null, deposit };
   return {
     chain,
+    deposit,
     settings: {
       titlePolicyId: title.policyId,
       titleAddress: addressHex(title.address),

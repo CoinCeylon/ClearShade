@@ -296,13 +296,14 @@ After a change to the `.compact` file, run step 2 again and commit `contracts/mi
 
 ### The TypeScript package and the proof server's first proof (#29)
 
-`packages/midnight` is what the scripts above, and later the bank nodes, call the registry through. It has three entries:
+`packages/midnight` is what the scripts above, and later the bank nodes, call the registry through. It has four entries:
 
 | Import | For | Needs |
 | --- | --- | --- |
 | `@clearshade/midnight` | Reading: `createClaimsReader` (`readClaim`, `checkShipment`, `latestBlockTime`), `isActive`, the network presets, the typed errors, `checkMidnight` for a health check | The indexer's URL. No wallet, no proof server, no secret. This entry cannot reach the witnesses or the private state, so the platform may import it |
 | `@clearshade/midnight/registry` | Calling: `deployRegistry`, `joinRegistry`, and a client with `registerClaim`, `releaseClaim`, `addMember` | The caller's member or admin secret and each claim secret, as arguments |
 | `@clearshade/midnight/midnight-js` | The Midnight.js 6 transport: providers, private-state store, proving and submitting | A funded wallet, the local proof server, the prover keys |
+| `@clearshade/midnight/wallet` | Opening and syncing a wallet from its seed, saving its synced state, DUST registration (`openWallet`, `openAndSync`, `walletStatus`). Shared by the scripts and the bank node | The wallet's seed. Only this entry is given one, and neither the reader nor the registry client can reach it |
 
 `@clearshade/midnight/testing` is the same registry with no network, backed by the contract simulator, for other packages' tests.
 
@@ -423,3 +424,18 @@ corepack pnpm deploy:cardano --network preprod --only title --redeploy-and-stran
 ```
 
 Never deploy the registry again: a new seed gives a new registry policy ID, which changes the parameters of tUSD-D and of the title.
+
+## 12. Three banks on one machine (#40)
+
+The demo runs Bank A, Bank B and Bank C from one image, each with its own env file (`apps/bank-node/.env.bank-<x>`), database, keys and Midnight private state. The details are in [apps/bank-node/README.md](../apps/bank-node/README.md), under "Three banks on one machine".
+
+```bash
+pnpm onboard:bank --bank a      # and b, c: prepares .keys/bank-<x>/; never overwrites or prints a secret
+pnpm infra:up && pnpm banks:up  # Docker Compose, profile "banks": 127.0.0.1:4101, 4102, 4103
+pnpm banks:dev                  # or without Docker: three node processes
+pnpm banks:down                 # stops the three; their volumes are kept
+```
+
+`pnpm onboard:bank` lists as `todo` the steps that need a network: adding the bank's leaf to the member tree on Midnight (`pnpm deploy:midnight`), adding Bank C to the registry on Cardano (`pnpm registry:update`), and the bank's platform API key. Run it again afterwards; a second run changes nothing.
+
+The three banks share the one proof server of `pnpm infra:up`, so it sees the private inputs of all three. That is acceptable only on one machine, for the demo: in production each bank runs its own.

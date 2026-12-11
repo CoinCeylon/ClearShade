@@ -24,7 +24,9 @@ export const PERMISSIONS = {
   "title:transfer": ["exporter", "importer"],
   "title:request-surrender": ["exporter", "importer"],
   "listing:create": ["exporter", "importer"],
-  "listing:cancel": ["exporter", "importer"],
+  // The holder cancels its listing; the lender's node may; and once a listing has expired anyone
+  // signed in may (DESIGN §5.4 CancelListing). Who it is this time is the endpoint's rule.
+  "listing:cancel": ["carrier", "exporter", "importer", "bank_node"],
   "listing:buy": ["importer"],
   "tx:build-pledge": ["bank_node"],
   "tx:build-enforce": ["bank_node"],
@@ -46,6 +48,14 @@ export const PERMISSIONS = {
   "tx:witness": ["exporter", "importer", "bank_node"],
   // The bank a financing request was addressed to says no, with a code (DESIGN §8.2).
   "financing:decline": ["bank_node"],
+  // Listings, to their parties: the seller, the buyer, the lender's node, the buyer's bank's node (#43).
+  "listing:read": ["exporter", "importer", "bank_node"],
+  // The lender's node approves the sale of a title pledged to it, with its share or the terms' hash.
+  "listing:approve": ["bank_node"],
+  // The organisations that can hold a title, for the portals' pickers.
+  "organisation:list": ["carrier", "exporter", "importer"],
+  // Linking an organisation's own wallet by signing with it.
+  "wallet:link": ["exporter", "importer"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -108,6 +118,9 @@ export const KEY_SCOPES = {
     "tx:read",
     "title:read",
     "financing:decline",
+    "listing:read",
+    "listing:approve",
+    "listing:cancel",
   ],
   carrier: ["title:issue", "title:approve-surrender", "events:read", "title:read", "tx:read"],
 } as const satisfies Record<Extract<Role, "bank_node" | "carrier">, readonly string[]>;

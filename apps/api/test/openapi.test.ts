@@ -54,6 +54,7 @@ describe("OpenAPI", () => {
       "GET /v1/checker-key",
       "GET /v1/checks/{id}",
       "GET /v1/events",
+      "GET /v1/organisations",
       "GET /v1/ping",
       "GET /v1/titles",
       "GET /v1/titles/{id}",

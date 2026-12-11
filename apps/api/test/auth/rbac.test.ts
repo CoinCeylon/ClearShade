@@ -31,7 +31,9 @@ const DESIGN_8_3: [Permission, Role[]][] = [
   // Transfer, list, cancel listing, request surrender: exporter (holder), importer (holder)
   ["title:transfer", ["exporter", "importer"]],
   ["listing:create", ["exporter", "importer"]],
-  ["listing:cancel", ["exporter", "importer"]],
+  // §8.3 gives cancelling to the holder and, as "cancel transactions", to the bank node; §5.4 lets
+  // anyone cancel an expired listing. One endpoint serves all three (#43).
+  ["listing:cancel", ["carrier", "exporter", "importer", "bank_node"]],
   ["title:request-surrender", ["exporter", "importer"]],
   // Buy: importer
   ["listing:buy", ["importer"]],
@@ -58,20 +60,26 @@ const DESIGN_8_3: [Permission, Role[]][] = [
   ["tx:witness", ["exporter", "importer", "bank_node"]],
   // §8.2: the addressed bank node declines a financing request with a reason code only.
   ["financing:decline", ["bank_node"]],
+  // #43. Listings are read by their parties and approved by the lender's node (§8.2); the pickers
+  // and the wallet link are not in §8.3 at all.
+  ["listing:read", ["exporter", "importer", "bank_node"]],
+  ["listing:approve", ["bank_node"]],
+  ["organisation:list", ["carrier", "exporter", "importer"]],
+  ["wallet:link", ["exporter", "importer"]],
 ];
 
 describe("the permission matrix", () => {
   it("rbac_matrix_matches_design_8_3", () => {
     expect(Object.keys(PERMISSIONS).sort()).toEqual(DESIGN_8_3.map(([permission]) => permission).sort());
     expect(ROLES).toEqual(["carrier", "exporter", "importer", "bank_node", "admin", "public"]);
-    // Every permission against every role: 25 times 6 answers, each stated above.
+    // Every permission against every role: 29 times 6 answers, each stated above.
     let checked = 0;
     for (const [permission, allowed] of DESIGN_8_3)
       for (const role of ROLES) {
         expect(roleMay(role, permission), `${role} ${permission}`).toBe(allowed.includes(role));
         checked += 1;
       }
-    expect(checked).toBe(25 * 6);
+    expect(checked).toBe(29 * 6);
   });
 
   it("gives the public nothing but verifying a title", () => {
@@ -183,6 +191,7 @@ describe("routes", () => {
       "GET /v1/checker-key public",
       "GET /v1/checks/:id check:read",
       "GET /v1/events events:read",
+      "GET /v1/organisations organisation:list",
       "GET /v1/ping public",
       "GET /v1/titles title:read",
       "GET /v1/titles/:id title:read",

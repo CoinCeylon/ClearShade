@@ -177,6 +177,8 @@ describe.skipIf(!found.ok)("the key store", () => {
       "DEFAULT_MAX_FEE_LOVELACE",
       "REFUSALS",
       "SEED_CUSTODY_KEYS",
+      // Reads a bech32 address into bytes: no key is involved (the chain reader of #33 uses it).
+      "addressToHex",
       "createCustody",
       "seedCustodyKeys",
     ]);

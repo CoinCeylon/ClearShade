@@ -181,6 +181,18 @@ reports. It does two things:
 
 The runtime role can insert into `events` and read it, and cannot update or delete (migration 0004).
 
+## Chain reader
+
+`src/chain/reader.ts` is the one interface through which the platform reads Cardano: `tip`,
+`policyAssets`, `scriptUtxos`, `assetTxs`, `txUtxos` and `tx`. The worker imports it as
+`@clearshade/api/chain`; custody's two reads are built from it in `src/chain/custody-reader.ts`.
+
+`src/chain/koios.ts` implements it over Koios's REST interface. **It has never been run against
+Koios.** It was written from Koios's published interface and is tested only against hand-written
+answers in `test/chain/koios-hand-written/` (see the README there). Before it is used on Preprod,
+each endpoint's field names must be checked against a real answer. No test opens a connection: the
+HTTP client is passed in.
+
 ## Custody (demo)
 
 `src/custody/` holds the carrier's and the exporter's Cardano keys and signs only what an approved

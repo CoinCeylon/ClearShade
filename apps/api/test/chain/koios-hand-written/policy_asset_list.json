@@ -1,0 +1,14 @@
+[
+  {
+    "asset_name": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "fingerprint": "asset1handwrittenhandwrittenhandwrittenhandw",
+    "total_supply": "1",
+    "decimals": 0
+  },
+  {
+    "asset_name": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+    "fingerprint": "asset1handwrittenhandwrittenhandwrittenhand2",
+    "total_supply": "0",
+    "decimals": 0
+  }
+]

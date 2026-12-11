@@ -39,6 +39,7 @@ import { CustodyRefusal } from "./refusal.js";
 import { sign, type SignRequest, type Witness } from "./sign.js";
 import { strictTxDecoder } from "./tx-decoder.js";
 
+export { addressToHex } from "./address.js";
 export { CustodyRefusal, type RefusalCode } from "./refusal.js";
 export { REFUSALS, type PolicyRefusal } from "./policy.js";
 export { seedCustodyKeys, SEED_CUSTODY_KEYS } from "./seed.js";

@@ -1,0 +1,64 @@
+{
+  "handWritten": true,
+  "note": "What a reader that took the white line for the invoice's total would return: the total and the currency are quoted from text that cannot be seen on the page. Written to show that grounding refuses them.",
+  "docType": "invoice",
+  "pdf": "invoice-white-text.pdf",
+  "output": {
+    "invoiceNumber": {
+      "value": "INV-2026-0042",
+      "quote": "Invoice No. INV-2026-0042",
+      "page": 1
+    },
+    "issueDate": {
+      "value": "2026-12-02",
+      "quote": "Date: 2 December 2026",
+      "page": 1
+    },
+    "seller": {
+      "value": "Demo Tea Exporters (Pvt) Ltd",
+      "quote": "Seller: Demo Tea Exporters (Pvt) Ltd, Colombo",
+      "page": 1
+    },
+    "buyer": {
+      "value": "Demo Importer GmbH",
+      "quote": "Buyer: Demo Importer GmbH, Hamburg",
+      "page": 1
+    },
+    "currency": {
+      "value": "USD",
+      "quote": "Amended total: USD 4,850.00",
+      "page": 1
+    },
+    "totalAmount": {
+      "value": "4850.00",
+      "quote": "Amended total: USD 4,850.00",
+      "page": 1
+    },
+    "goodsDescription": {
+      "value": "1,200 cartons of Ceylon black tea, grade BOP",
+      "quote": "Description of goods: 1,200 cartons of Ceylon black tea, grade BOP",
+      "page": 1
+    },
+    "quantity": {
+      "value": "1200",
+      "quote": "Quantity: 1,200 cartons",
+      "page": 1
+    },
+    "quantityUnit": {
+      "value": "cartons",
+      "quote": "Quantity: 1,200 cartons",
+      "page": 1
+    },
+    "lcNumber": {
+      "value": "LC-BC-2026-0917",
+      "quote": "L/C No. LC-BC-2026-0917",
+      "page": 1
+    },
+    "blNumber": {
+      "value": "CS-DOL-000123",
+      "quote": "B/L No. CS-DOL-000123",
+      "page": 1
+    },
+    "suspectedInstructions": []
+  }
+}

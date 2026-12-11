@@ -230,10 +230,16 @@ describe.skipIf(!found.ok)("cancelling a listing, releasing and enforcing a pled
       expectProblem(await release(scene.bankB()), 403, "forbidden");
       expectProblem(await release(scene.exporter.headers), 403, "forbidden");
 
-      const built = await release(scene.bankA());
-      expect(built.statusCode, built.body).toBe(201);
-      const pending = built.json<Pending>();
+      // The node asks through its own client: no body, the title's ID and an idempotency key.
+      const client = scene.nodeClient(scene.world.seeded.keys["bank-a/bank-node"]);
+      const pending = (await client.requestReleasePledgeTransaction(
+        scene.titleId,
+        "release-pledge:loan-1",
+      )) as unknown as Pending;
       expect(pending).toMatchObject({ status: "built", purpose: "releasePledge", titleId: scene.titleId });
+      // The same key again is the same transaction, not a second one.
+      const again = await client.requestReleasePledgeTransaction(scene.titleId, "release-pledge:loan-1");
+      expect(again.id).toBe(pending.id);
       expect(pending.requiredSigners).toEqual([
         { role: "lender", signed: false },
         { role: "feeSponsor", signed: false },

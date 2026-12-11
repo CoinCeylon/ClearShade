@@ -76,7 +76,10 @@ async function verifyTitle(deps: SagaDeps, request: InboxCase, titleId: string):
     title: { ref: title.ref, datumCbor: title.datumCbor, holder: title.datum.holder },
   };
 
-  if (request.source === "platform") {
+  // A request against the title itself comes with the salt, the holder and the signed report, and
+  // each is checked. A request against an invoice (#43) names the bill only, as the bank's own
+  // loan system does: the carrier is checked, and the title is not pledged for it.
+  if (request.source === "platform" && request.instrument !== "invoice") {
     if (request.holderKeyHash === null || request.blSalt === null) return refuse("request_incomplete");
     if (title.datum.holder !== request.holderKeyHash) return refuse("holder_mismatch");
     const commitment = blCommitment(request.blSalt, request.blNumber);

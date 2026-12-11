@@ -16,6 +16,7 @@
  */
 import { runConfirmations } from "../confirmations/confirm.js";
 import { runIndexer, type IndexerDeps } from "../indexer/run.js";
+import { runSubmit, type Submitter } from "../submit/submit.js";
 import type { Log } from "./logger.js";
 import type { JobQueue } from "./queue.js";
 
@@ -30,10 +31,16 @@ export type JobDefinition = {
 export type JobDeps = IndexerDeps & {
   confirmationDepth: number;
   pollSeconds: number;
+  /** The node signed transactions are handed to. Left out, `tx-submit` is not registered. */
+  submitter?: Submitter;
 };
+
+/** How often signed transactions are looked for: a Pledge is valid for ten minutes, so soon. */
+export const SUBMIT_EVERY_SECONDS = 5;
 
 /** Every job of the worker. See the note at the top of this file. */
 export function jobDefinitions(deps: JobDeps): JobDefinition[] {
+  const { submitter } = deps;
   return [
     {
       name: "cardano-indexer",
@@ -49,7 +56,18 @@ export function jobDefinitions(deps: JobDeps): JobDefinition[] {
         await runConfirmations(deps);
       },
     },
-    // `tx-submit` (on demand) comes with the transaction service of #32, which has `submitTransaction(id)`.
+    // `tx-submit`: every signed transaction of the platform's transaction service (#32) goes to the node.
+    ...(submitter === undefined
+      ? []
+      : [
+          {
+            name: "tx-submit",
+            everySeconds: SUBMIT_EVERY_SECONDS,
+            run: async () => {
+              await runSubmit({ db: deps.db, submitter, log: deps.log });
+            },
+          },
+        ]),
     // The AI check's job (`ai-check`, on demand) goes here.
   ];
 }

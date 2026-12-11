@@ -18,6 +18,7 @@ import { healthServer, type Readiness } from "./health.js";
 import { jobDefinitions, registerJobs, type JobDefinition } from "./jobs.js";
 import type { Log } from "./logger.js";
 import type { JobQueue } from "./queue.js";
+import type { Submitter } from "../submit/submit.js";
 
 export type WorkerOptions = {
   db: Db;
@@ -31,6 +32,8 @@ export type WorkerOptions = {
   rollbackWindowBlocks: number;
   /** Where the health server listens. Left out: no health server (tests that do not need one). */
   health?: { port: number; host: string };
+  /** The node signed transactions are handed to (`tx-submit`). Left out, nothing is submitted. */
+  submitter?: Submitter;
   /** Jobs besides the worker's own. A test adds one to watch it run. */
   extraJobs?: JobDefinition[];
 };
@@ -81,6 +84,7 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
       rollbackWindowBlocks: options.rollbackWindowBlocks,
       confirmationDepth: options.confirmationDepth,
       pollSeconds: options.pollSeconds,
+      ...(options.submitter === undefined ? {} : { submitter: options.submitter }),
       onRun: (report) => {
         lastRun = report;
       },

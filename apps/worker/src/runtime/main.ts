@@ -9,6 +9,7 @@
 import { koiosChainReader } from "@clearshade/api/chain";
 import { createDb, createPool } from "@clearshade/api/db";
 import { organisationOfKeyHash } from "@clearshade/api/events";
+import { createChainProvider, isOutage } from "@clearshade/cardano";
 
 import { loadTargets } from "../indexer/targets.js";
 import { ConfigError, loadConfig } from "./config.js";
@@ -33,8 +34,14 @@ async function main(): Promise<void> {
   const targets = loadTargets(config.network);
   const pool = createPool({ connectionString: config.databaseUrl });
   const db = createDb(pool);
+  // Submission goes through the chain provider of @clearshade/cardano (Koios on Preprod).
+  const node = createChainProvider(
+    "preprod",
+    config.koiosApiToken === undefined ? {} : { koiosToken: config.koiosApiToken },
+  );
   const worker = await startWorker({
     db,
+    submitter: { submitTx: (txCbor) => node.submitTx(txCbor), tipSlot: () => node.tipSlot(), isOutage },
     chain: koiosChainReader({
       baseUrl: config.koiosUrl,
       fetch: (url, init) => fetch(url, init),

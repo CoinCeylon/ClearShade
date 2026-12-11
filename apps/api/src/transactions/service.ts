@@ -435,12 +435,17 @@ export type SubmitOutcome = "submitted" | "failed" | "expired" | "retry" | "not-
 
 /** The node's own words about a refused transaction, kept short. They are about the transaction, not about anyone. */
 function nodeMessage(error: unknown): string {
-  const text =
-    error instanceof Error
-      ? error.message
-      : typeof error === "string"
-        ? error
-        : "the node refused the transaction";
+  let text = "the node refused the transaction";
+  if (error instanceof Error) text = error.message;
+  else if (typeof error === "string") text = error;
+  else if (typeof error === "object" && error !== null) {
+    // Some providers throw the node's answer as plain data.
+    try {
+      text = JSON.stringify(error);
+    } catch {
+      // Not writable as JSON: the fixed text stands.
+    }
+  }
   return text.replace(/\s+/g, " ").slice(0, 1000);
 }
 

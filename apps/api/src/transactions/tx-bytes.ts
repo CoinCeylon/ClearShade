@@ -198,7 +198,7 @@ export function readWitnessSet(witnessSetCbor: string): KeyWitness[] {
   const entries = witnessEntries(bytesOf(witnessSetCbor, "the witness set"));
   if (entries.some((entry) => entry.key !== 0)) throw new TxBytesError("only key witnesses may be sent");
   const [only] = entries;
-  if (only === undefined) return [];
+  if (only === undefined) throw new TxBytesError("the witness set holds no key witness");
   const found = keyWitnessesIn(only.raw.subarray(only.valueAt));
   if (found.length === 0 || found.length > 16)
     throw new TxBytesError("a witness set holds 1 to 16 key witnesses");

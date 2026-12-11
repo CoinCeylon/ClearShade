@@ -18,6 +18,10 @@
       "types": "./dist/chain/index.d.ts",
       "import": "./dist/chain/index.js"
     },
+    "./transactions": {
+      "types": "./dist/transactions/index.d.ts",
+      "import": "./dist/transactions/index.js"
+    },
     "./events": {
       "types": "./dist/events/index.d.ts",
       "import": "./dist/events/index.js"

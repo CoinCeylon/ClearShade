@@ -12,7 +12,8 @@
         "../worker/fixtures/**",
         "../worker/data/sanctions/fictional/**",
         "../../packages/cardano/test/chain-fixture.ts",
-        "../../packages/cardano/test/fixtures.ts"
+        "../../packages/cardano/test/fixtures.ts",
+        "../bank-node/src/platform/client.ts"
       ],
       "env": ["DATABASE_URL"]
     }

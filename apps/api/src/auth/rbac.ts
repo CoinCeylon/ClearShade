@@ -44,6 +44,8 @@ export const PERMISSIONS = {
   "tx:read": ["carrier", "exporter", "importer", "bank_node"],
   // An outside signer's witness: a bank's node for its one-time key, a holder's or a buyer's own wallet.
   "tx:witness": ["exporter", "importer", "bank_node"],
+  // The bank a financing request was addressed to says no, with a code (DESIGN §8.2).
+  "financing:decline": ["bank_node"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -105,6 +107,7 @@ export const KEY_SCOPES = {
     "tx:witness",
     "tx:read",
     "title:read",
+    "financing:decline",
   ],
   carrier: ["title:issue", "title:approve-surrender", "events:read", "title:read", "tx:read"],
 } as const satisfies Record<Extract<Role, "bank_node" | "carrier">, readonly string[]>;

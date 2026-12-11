@@ -87,6 +87,9 @@ const Variables = z.object({
     .transform((value) => custodyKeyBytes(value) ?? Buffer.alloc(0))
     .optional(),
   DOCUMENT_ENCRYPTION_KEY_VERSION: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  // The fee sponsor's key file (#32): the path only. The file is read once at start and its
+  // content never leaves the signer. Optional: without it no transaction is built or signed.
+  FEE_SPONSOR_SKEY_FILE: z.string().min(1).max(1024).optional(),
   // The AI checker's Ed25519 PUBLIC key, served at GET /v1/checker-key for display (#42). The secret
   // half is the worker's alone: the API has no variable for it.
   CHECKER_PUBLIC_KEY: z
@@ -145,6 +148,7 @@ const EXPECTED: Record<ConfigKey, string> = {
   DOCUMENT_ENCRYPTION_KEY:
     "exactly 32 random bytes in base64 (openssl rand -base64 32), not the custody master key, or left out",
   DOCUMENT_ENCRYPTION_KEY_VERSION: "a whole number from 1",
+  FEE_SPONSOR_SKEY_FILE: "the path of the fee sponsor's key file, or left out",
   CHECKER_PUBLIC_KEY: "the checker's Ed25519 public key as 64 lower-case hexadecimal characters, or left out",
 };
 

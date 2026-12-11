@@ -45,3 +45,6 @@ deployments/midnight-undeployed.json
 
 # financing_registry prover keys (#12, #27): 90 MB, written again by `pnpm --filter @clearshade/financing-registry compact`
 contracts/midnight/managed/**/keys/*.prover
+
+# the core-banking stub's ledger, when it is kept between runs (#44)
+simulators/bank-core/data/

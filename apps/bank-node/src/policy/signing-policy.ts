@@ -216,7 +216,7 @@ export function checkPledgeTx(cborHex: string, expectation: PledgeExpectation): 
     add("wrong_redeemer");
 
   // Nothing else may ride along.
-  if (tx.mint.size > 0) add("mint_present");
+  if (tx.mintPresent) add("mint_present");
   if (tx.withdrawals > 0) add("withdrawals_present");
   if (tx.certificates > 0) add("certificates_present");
   if (tx.governance) add("governance_present");

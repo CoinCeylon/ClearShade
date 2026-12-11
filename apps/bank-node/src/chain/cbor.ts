@@ -27,8 +27,8 @@ export type CborItem = { start: number; end: number } & (
   | { type: "simple"; value: null | boolean }
 );
 
-/** How deep items may nest. A transaction needs under 20; a hostile input cannot go further. */
-const MAX_DEPTH = 64;
+/** How deep items may nest. A transaction needs under 20; a hostile input cannot go further. Custody (apps/api) uses the same limit. */
+const MAX_DEPTH = 32;
 
 const BREAK = Symbol("break");
 

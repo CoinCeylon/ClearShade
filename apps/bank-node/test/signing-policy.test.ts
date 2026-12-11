@@ -37,6 +37,7 @@ import {
   TITLE_REF,
   TITLE_UNIT,
   titleUtxo,
+  type Cbor,
   type TxModel,
 } from "./pledge-fixture.js";
 
@@ -469,6 +470,18 @@ describe("what may not ride along", () => {
     );
   });
 
+  it("refuses a mint, a withdrawal or a certificate field that is there but empty", () => {
+    // The ledger refuses these too. A reader that counted entries would see nothing to refuse.
+    const withField = (field: number, value: Cbor) =>
+      refusals((model) => {
+        model.extraBody = new Map([[field, value]]);
+      });
+    expectRefused(withField(9, new Map()), "mint_present");
+    expectRefused(withField(5, new Map()), "withdrawals_present");
+    expectRefused(withField(4, []), "certificates_present");
+    expectRefused(withField(4, { tag: 258, value: [] }), "certificates_present");
+  });
+
   it("refuses withdrawals, certificates, governance fields and metadata", () => {
     expectRefused(
       refusals((model) => {
@@ -584,7 +597,8 @@ describe("the redeemer and the signers", () => {
     expectRefused(withSigners([]), "wrong_required_signers");
     expectRefused(withSigners([HOLDER, LENDER, "0d".repeat(28)]), "wrong_required_signers");
     expectRefused(withSigners([HOLDER, "0d".repeat(28)]), "wrong_required_signers");
-    expectRefused(withSigners([HOLDER, HOLDER]), "wrong_required_signers");
+    // The same signer twice is not a set of signers: the reader refuses it before the policy looks.
+    expectRefused(withSigners([HOLDER, HOLDER]), "undecodable");
   });
 });
 

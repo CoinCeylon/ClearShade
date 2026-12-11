@@ -394,6 +394,11 @@ describe.skipIf(!found.ok)("an AI check from the route to the signed report, on 
     for (const statement of [
       "insert into ai_checks (title_id, requested_by, organisation_id, created_at) select title_id, requested_by, organisation_id, now() from ai_checks limit 1",
       "select data from events",
+      // The bill number and its salt: the check ran, and told the exporter, without reading either.
+      "select bl_salt from titles",
+      "select bl_number from titles",
+      "select bl_number_normalised from titles",
+      "select name from organisations",
       "update titles set datum = '{}'",
       "select 1 from pgboss.job",
     ])

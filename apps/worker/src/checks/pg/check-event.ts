@@ -5,9 +5,11 @@
  * import the platform. What is handed to it is built here, field by field, from the check's own IDs and
  * its outcome: nothing of a document, a report or an extraction can reach the feed through this.
  *
- * `appendEvent` then applies the feed's own rules before it writes: the data of `check.completed` must
- * be exactly `{ checkId, titleId, outcome }`, and no event may hold a title's salt, its bill number or
- * a bank's name. An event it refuses throws, and the report is not stored either.
+ * `appendEvent` then applies the feed's own rule for this event before it writes: the data must be
+ * exactly `{ checkId, titleId, outcome }`, and each must be what the check's own row says: a completed
+ * check of that title, with that outcome, run by the organisation the event is addressed to. An event
+ * it refuses throws, and the report is not stored either. The check's database role cannot read a bill
+ * number or its salt, so there is none it could put here.
  */
 import type { CheckCompletedEvent } from "../store.js";
 import type { AppendCheckEvent } from "./check-store.js";

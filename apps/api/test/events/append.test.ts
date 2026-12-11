@@ -326,6 +326,45 @@ describe.skipIf(!found.ok)("appendEvent", () => {
       expect(await refusal(event(changed))).toBe("bad-data");
   });
 
+  it("check.completed is a closed event: it can say only what the check's own row says, to the organisation that ran it", async () => {
+    const exporterOrg = fixture.org["demo-tea-exports"] ?? "";
+    const good: NewEvent = {
+      audienceOrgId: exporterOrg,
+      type: "check.completed",
+      titleId: TITLE_A,
+      subjectId: fixture.checkId,
+      data: { checkId: fixture.checkId, titleId: TITLE_A, outcome: "pass" },
+    };
+    expect(await refusal(good)).toBe("accepted");
+    // The subject may be left out; if it is given, it is the check.
+    expect(await refusal({ ...good, subjectId: null })).toBe("accepted");
+    expect(await refusal({ ...good, subjectId: BL_NUMBER_A })).toBe("bad-data");
+
+    // The title in the data is the event's own title, which is a real title: a salt has the same
+    // form as a title's ID, and has no place to go.
+    for (const titleId of [BL_SALT_A, DOC_SALT_A, TITLE_B])
+      expect(await refusal({ ...good, data: { ...good.data, titleId } }), titleId).toBe("bad-data");
+    expect(await refusal({ ...good, titleId: null })).toBe("bad-data");
+    // Both changed together: the check is not a check of that title.
+    expect(await refusal({ ...good, titleId: TITLE_B, data: { ...good.data, titleId: TITLE_B } })).toBe(
+      "wrong-recipient",
+    );
+
+    // The check exists, is completed, and has that outcome.
+    const noCheck = "5e7e0d1b-00c9-4000-8000-000000000009";
+    expect(await refusal({ ...good, subjectId: noCheck, data: { ...good.data, checkId: noCheck } })).toBe(
+      "wrong-recipient",
+    );
+    for (const outcome of ["fail", "needs_review"])
+      expect(await refusal({ ...good, data: { ...good.data, outcome } }), outcome).toBe("wrong-recipient");
+
+    // It goes to the organisation that ran the check, and to no other: not a bank, not the carrier.
+    for (const other of ["bank-a", "bank-b", "demo-ocean-line"])
+      expect(await refusal({ ...good, audienceOrgId: fixture.org[other] ?? "" }), other).toBe(
+        "wrong-recipient",
+      );
+  });
+
   it("is append-only for the role the API runs as", async () => {
     const audienceOrgId = fixture.org["bank-a"] ?? "";
     await append({ audienceOrgId, type: "transaction.submitted", data: { n: 3 } });

@@ -35,6 +35,7 @@ import {
   exporter,
   BL_SALT,
   OTHER_DOCUMENT_KEY,
+  OTHER_TITLE_ID,
   TITLE_ID,
   upload,
   type World,
@@ -295,7 +296,7 @@ describe.skipIf(!found.ok)("the check worker's stores in PostgreSQL", () => {
       await emptyFeed();
     });
 
-    it("stores no report when the feed refuses the event: more than the three fields, a salt, another type's form", async () => {
+    it("stores no report when the feed refuses the event: anything but this check, its title, its outcome and its organisation", async () => {
       const id = await extracted();
       // Each of these hands the platform's `appendEvent` something `check.completed` must not carry.
       const attempts: [string, CheckEventAppender][] = [
@@ -318,6 +319,47 @@ describe.skipIf(!found.ok)("the check worker's stores in PostgreSQL", () => {
               ...event,
               data: { ...event.data, outcome: "pass: Demo Importer GmbH, CS-DOL-000123" },
             }).then(() => undefined),
+        ],
+        [
+          "the salt as the event's own title too",
+          (tx, event) =>
+            appendEvent(tx, { ...event, titleId: BL_SALT, data: { ...event.data, titleId: BL_SALT } }).then(
+              () => undefined,
+            ),
+        ],
+        [
+          "another title, which exists",
+          (tx, event) =>
+            appendEvent(tx, {
+              ...event,
+              titleId: OTHER_TITLE_ID,
+              data: { ...event.data, titleId: OTHER_TITLE_ID },
+            }).then(() => undefined),
+        ],
+        [
+          "an outcome that is not the report's",
+          (tx, event) =>
+            appendEvent(tx, { ...event, data: { ...event.data, outcome: "fail" } }).then(() => undefined),
+        ],
+        [
+          "a check that does not exist",
+          (tx, event) =>
+            appendEvent(tx, {
+              ...event,
+              subjectId: NO_CHECK,
+              data: { ...event.data, checkId: NO_CHECK },
+            }).then(() => undefined),
+        ],
+        [
+          "another organisation as the one to tell",
+          (tx, event) =>
+            appendEvent(tx, { ...event, audienceOrgId: world.org["other-exports"] ?? "" }).then(
+              () => undefined,
+            ),
+        ],
+        [
+          "a subject that is not the check",
+          (tx, event) => appendEvent(tx, { ...event, subjectId: "CS-DOL-000123" }).then(() => undefined),
         ],
       ];
       for (const [name, append] of attempts) {

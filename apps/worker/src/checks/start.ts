@@ -4,8 +4,9 @@
  * result goes into the worker's list of jobs (`src/runtime/jobs.ts`, through `main.ts`).
  *
  * The check has a database role of its own, `clearshade_worker` (`WORKER_DATABASE_URL`). It may read
- * checks, documents and what R11 and the event feed need of a title, write extractions, signed
- * reports and the two caches, and append an event: apps/api/drizzle/0005 and 0006 say exactly what.
+ * checks, documents and what R11 needs of a title (never the bill number or its salt), write
+ * extractions, signed reports and the two caches, and append an event: apps/api/drizzle/0005 and 0006
+ * say exactly what.
  * The rest of the worker (the indexer, the queue) uses the platform's runtime role and has no
  * checker key.
  */

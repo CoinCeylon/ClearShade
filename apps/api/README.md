@@ -287,8 +287,8 @@ document, never calls a model, never decides an outcome and never signs: `apps/w
 | `ai_check_documents` | reads; adds the list once | reads |
 | `documents` | reads and writes | reads |
 | `ai_extraction_cache`, `ai_page_cache` | nothing | reads, adds and replaces entries |
-| `titles` | as before | reads eight columns: `title_id`, `status`, `datum`, `bl_details`, `doc_salt` for R11, and `bl_salt`, `bl_number`, `bl_number_normalised`, which `appendEvent` reads to refuse an event that holds one |
-| `organisations` | as before | reads `name` and `kind`, which `appendEvent` reads to refuse an event that holds a bank's name |
+| `titles` | as before | reads five columns, for R11: `title_id`, `status`, `datum`, `bl_details`, `doc_salt`. Never the bill number or its salt |
+| `organisations` | as before | nothing |
 | `events` | reads and adds | adds a row; reads nothing of the feed |
 | everything else | as before | nothing |
 
@@ -308,9 +308,12 @@ nothing runs it. Nothing sweeps for such a check yet.
 **The event.** When a report is stored, the exporter that ran the check gets `check.completed` in
 `GET /v1/events`: the check's ID, the title's ID and the outcome, and nothing else. The worker
 appends it through `appendEvent` (`src/events/append.ts`) in the transaction that stores the
-report, so there is no report without its event and no event without its report. `appendEvent`
-refuses any other field in that event, and any event that holds a title's salt, its bill number or
-a bank's name.
+report, so there is no report without its event and no event without its report.
+`check.completed` is a closed event: `appendEvent` accepts it only if the check exists and is
+completed, is a check of that title, has that outcome, and was run by the organisation the event is
+addressed to. Its data can therefore say only what the check's own row says, and it is not
+searched for salts and bill numbers as other events are. That is what lets the worker's role do
+without the right to read them.
 
 **The title's facts.** Rule R11 compares the uploaded bill of lading with the carrier's vessel and
 voyage (`titles.bl_details`) and with the document commitment of the title's datum as the indexer

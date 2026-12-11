@@ -111,6 +111,10 @@ export type World = {
   holderKey: string;
   /** Applies a transaction to the chain in memory, as if it had landed. */
   land(txCbor: string): void;
+  /** The world's clock. It starts at NOW. */
+  now(): Date;
+  /** Lets time pass: the platform's clock and the chain's tip move together. */
+  advance(ms: number): void;
   close(): Promise<void>;
 };
 
@@ -131,6 +135,9 @@ export async function titleWorld(
   for (const row of (await admin.query<{ email: string; id: string }>("select email, id from users")).rows)
     user[row.email] = row.id;
 
+  // One clock for the platform, custody and the chain's tip. It moves only when a test moves it.
+  let at = NOW;
+  const now = () => at;
   const sponsorAddress = enterpriseKeyAddress(SPONSOR_KEY.keyHash);
   const txId = (byte: string, last: number) => `${byte.repeat(31)}${last.toString(16).padStart(2, "0")}`;
   const chain = new FakeChain([
@@ -151,7 +158,7 @@ export async function titleWorld(
     titlePolicyId: contracts.title.policyId,
     feeSponsorAddress: sponsorAddress,
     demoMode: false,
-    now: () => NOW,
+    now,
     random,
   });
   const carrierKey = (
@@ -181,7 +188,7 @@ export async function titleWorld(
     sponsor,
     custody,
     demoMode: false,
-    now: () => NOW,
+    now,
     random,
   });
 
@@ -198,7 +205,7 @@ export async function titleWorld(
       db: seeded.db,
       readiness: passingChecks(),
       logStream: logs,
-      now: () => NOW,
+      now,
       random,
       documentFiles: directoryDocumentFiles(folder),
       titleActions: actions,
@@ -220,6 +227,12 @@ export async function titleWorld(
     carrierKey,
     holderKey,
     land: (txCbor) => settle(chain, txCbor),
+    now,
+    advance: (ms) => {
+      at = new Date(at.getTime() + ms);
+      // A slot is a second on this network.
+      chain.tip += Math.floor(ms / 1000);
+    },
     close: async () => {
       await app.close();
       rmSync(folder, { recursive: true, force: true });

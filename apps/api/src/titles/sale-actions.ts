@@ -9,6 +9,9 @@
  *                    is built; the holder's custody key and the lender's one-time key sign it.
  *   buy              the buyer's own wallet pays. The Buy is built from the wallet's own outputs,
  *                    the fee sponsor has no part in it, and nobody but the buyer signs.
+ *   cancelListing    the holder (custody, or its own wallet), the lender's node (its one-time key),
+ *                    or anyone signed in once the listing has expired on the chain's clock, when
+ *                    only the fee sponsor signs. Everyone else is refused.
  *
  * What the platform never does here:
  *   - set a lender's share itself, or list a pledged title for nothing: `lenderWaivesProceeds`
@@ -21,17 +24,19 @@
  */
 import {
   buildBuy,
+  buildCancelListing,
   buildList,
   findTitleUtxo,
+  ListingNotExpiredError,
   paymentKeyHash,
   type BuildContext,
   type BuiltTx,
   type SaleTerms,
 } from "@clearshade/cardano";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 import type { DbTransaction } from "../db/client.js";
-import { listings, organisations, titles, transactions } from "../db/schema.js";
+import { listings, organisations, titles } from "../db/schema.js";
 import { appendEvent } from "../events/append.js";
 import { ProblemError } from "../errors.js";
 import {
@@ -43,7 +48,7 @@ import {
   type TransactionRow,
 } from "../transactions/service.js";
 import { PLATFORM_WINDOWS, refusal, type TitleActionDeps } from "./actions.js";
-import { holderKeysOf, linkedWalletOf, organisationOfHolderKey } from "./parties.js";
+import { holderKeysOf, lenderOrganisationOf, linkedWalletOf, organisationOfHolderKey } from "./parties.js";
 
 const DAY_MS = 24 * 60 * 60_000;
 /** A listing may run for 30 days at most. */
@@ -99,23 +104,6 @@ export function createSaleActions(deps: SaleDeps) {
     } catch (error) {
       throw refusal(error);
     }
-  }
-
-  /** The bank whose node asked for the pledge the title carries now. */
-  async function lenderOrganisationOf(titleId: string): Promise<string | undefined> {
-    const [pledge] = await db
-      .select({ createdByOrg: transactions.createdByOrg })
-      .from(transactions)
-      .where(
-        and(
-          eq(transactions.titleId, titleId),
-          eq(transactions.purpose, "pledge"),
-          inArray(transactions.status, ["submitted", "confirmed"]),
-        ),
-      )
-      .orderBy(desc(transactions.createdAt))
-      .limit(1);
-    return pledge?.createdByOrg ?? undefined;
   }
 
   /** Builds the List for a listing row, with the holder signing through custody. */
@@ -221,7 +209,7 @@ export function createSaleActions(deps: SaleDeps) {
 
       let lenderOrg: string | null = null;
       if (pledged) {
-        lenderOrg = (await lenderOrganisationOf(input.titleId)) ?? null;
+        lenderOrg = (await lenderOrganisationOf(db, input.titleId, status.pledge.lender)) ?? null;
         // A pledge the platform did not build: it cannot ask anyone to approve.
         if (lenderOrg === null)
           throw problem("title-state", "The title is pledged, and its lender is not known to the platform.");
@@ -495,6 +483,119 @@ export function createSaleActions(deps: SaleDeps) {
       } catch (error) {
         throw refusal(error);
       }
+    },
+
+    /**
+     * Item 7: cancel a listing. A proposal that never reached Cardano is closed without a
+     * transaction, by its seller only. A listing on Cardano is cancelled by a CancelListing.
+     */
+    async cancelListing(input: {
+      organisationId: string;
+      /** The person who asks, when a person does: the holder's approval of the custody signature. */
+      userId?: string;
+      listingId: string;
+      requestId?: string;
+    }): Promise<{ listing: ListingRow; row?: TransactionRow }> {
+      const listing = await findListing(input.listingId);
+      if (listing === undefined) throw NOT_FOUND();
+      const isSeller = listing.sellerOrgId === input.organisationId;
+      const isLender = listing.lenderOrgId === input.organisationId;
+      const forbidden = () =>
+        problem("forbidden", "Only the holder or the lender may cancel this listing now.");
+
+      const earlier =
+        listing.transactionId === null ? undefined : await findTransaction(db, listing.transactionId);
+      if (listing.status === "withdrawn") throw problem("conflict", "The listing is closed.");
+      const neverBuilt =
+        listing.status === "awaiting_lender" ||
+        earlier === undefined ||
+        earlier.status === "failed" ||
+        earlier.status === "expired";
+      if (neverBuilt) {
+        // Nothing is on Cardano: the seller takes its proposal back. Nobody else has anything to cancel.
+        if (!isSeller) throw isLender ? problem("conflict", "The listing is not on Cardano.") : forbidden();
+        const [closed] = await db
+          .update(listings)
+          .set({ status: "withdrawn", updatedAt: now() })
+          .where(eq(listings.id, listing.id))
+          .returning();
+        return { listing: closed ?? listing };
+      }
+
+      const current = await onChain(listing.titleId);
+      const { status } = current.datum;
+      // The listing on Cardano must be this one: the same buyer, the same end.
+      if (
+        status.kind !== "Listed" ||
+        status.terms.buyer !== listing.buyerKeyHash ||
+        status.terms.expiresAt !== listing.expiresAt
+      )
+        throw problem("conflict", "This listing is not on Cardano now.");
+
+      const { userId } = input;
+      const ownKeys = isSeller ? await holderKeysOf(db, input.organisationId) : [];
+      const asHolder = isSeller && ownKeys.includes(current.datum.holder);
+      const inCustody =
+        asHolder && current.datum.holder === (await custody.keyHash(input.organisationId, "holder"));
+      // A custody signature needs a person's approval; a key cannot give it.
+      const holderCanSign = asHolder && (!inCustody || userId !== undefined);
+      const asLender = isLender && status.pledge !== null;
+      const expired = listing.expiresAt < BigInt(now().getTime());
+      if (!expired && !holderCanSign && !asLender) throw forbidden();
+
+      const build = (by: "holder" | "lender" | "expiry") =>
+        deps.reserveAndBuild(async (context) => {
+          const built = await buildCancelListing(context, { titleId: listing.titleId, by });
+          let signers: StoredSigner[] = [];
+          if (by === "lender" && status.pledge !== null)
+            signers = [
+              {
+                keyHash: status.pledge.lender,
+                role: "lender",
+                source: "external",
+                organisationId: input.organisationId,
+              },
+            ];
+          else if (by === "holder" && inCustody && userId !== undefined) {
+            const intent = await custody.createIntent({
+              organisationId: input.organisationId,
+              approvedByUserId: userId,
+              action: "cancel_listing",
+              titleId: listing.titleId,
+            });
+            signers = [
+              { keyHash: intent.keyHash, role: "holder", source: "custody", intentId: intent.intentId },
+            ];
+          } else if (by === "holder")
+            // The holder's own wallet signs.
+            signers = [
+              {
+                keyHash: current.datum.holder,
+                role: "holder",
+                source: "external",
+                organisationId: input.organisationId,
+              },
+            ];
+          return { built, signers, createdByOrg: input.organisationId, result: null };
+        });
+
+      let built: { row: TransactionRow } | undefined;
+      if (expired)
+        try {
+          // After the end anyone may cancel, and only the fee sponsor signs.
+          built = await build("expiry");
+        } catch (error) {
+          // The platform's clock is past the end and the chain's is not yet: the parties may still sign.
+          if (!(error instanceof ListingNotExpiredError)) throw error;
+          if (!holderCanSign && !asLender)
+            throw problem("conflict", "The listing has not expired on Cardano yet.");
+        }
+      built ??= await build(holderCanSign ? "holder" : "lender");
+      await db
+        .update(listings)
+        .set({ cancelTransactionId: built.row.id, updatedAt: now() })
+        .where(eq(listings.id, listing.id));
+      return { listing, row: await finalise(deps.transactions, built.row.id, input.requestId) };
     },
   };
 }

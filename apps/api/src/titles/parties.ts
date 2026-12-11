@@ -4,11 +4,11 @@
  * organisation linked its own wallet (`organisation_wallets`). Both are asked here, so that an
  * importer that signs with its own wallet is a party to its titles like anyone else.
  */
-import { eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { keyHashOf, organisationOfKeyHash as custodyOrganisationOf } from "../custody/index.js";
 import type { Db, DbTransaction } from "../db/client.js";
-import { organisationWallets } from "../db/schema.js";
+import { organisationWallets, transactions } from "../db/schema.js";
 
 type Reader = Db | DbTransaction;
 
@@ -37,4 +37,34 @@ export async function holderKeysOf(db: Reader, organisationId: string): Promise<
   const custody = await keyHashOf(db, organisationId, "holder");
   const wallet = await linkedWalletOf(db, organisationId);
   return [...(custody === undefined ? [] : [custody]), ...(wallet === undefined ? [] : [wallet.keyHash])];
+}
+
+/**
+ * The bank whose node asked for the Pledge that put this one-time key on the title: the lender.
+ * It is read from the platform's own record of the Pledge it built (the transaction names the
+ * organisation and the key that had to sign as lender), never from anything a caller says.
+ * Undefined for a pledge the platform did not build.
+ */
+export async function lenderOrganisationOf(
+  db: Reader,
+  titleId: string,
+  lenderKeyHash: string,
+): Promise<string | undefined> {
+  const pledges = await db
+    .select({ createdByOrg: transactions.createdByOrg, signers: transactions.signers })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.titleId, titleId),
+        eq(transactions.purpose, "pledge"),
+        inArray(transactions.status, ["submitted", "confirmed"]),
+      ),
+    )
+    .orderBy(desc(transactions.createdAt));
+  for (const pledge of pledges) {
+    const signers = (pledge.signers ?? []) as { keyHash: string; role: string }[];
+    if (signers.some((signer) => signer.role === "lender" && signer.keyHash === lenderKeyHash))
+      return pledge.createdByOrg ?? undefined;
+  }
+  return undefined;
 }

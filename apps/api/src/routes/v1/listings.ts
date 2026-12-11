@@ -158,6 +158,13 @@ const ListQuery = z.strictObject({
 const IdParams = z.strictObject({ id: z.uuid() });
 const TitleParams = z.strictObject({ id: TitleId });
 
+const Withdrawn = z
+  .strictObject({ listingId: z.uuid(), status: z.literal("cancelled") })
+  .describe("The proposal was never on Cardano: it is closed, and there is no transaction.");
+const Cancellation = PendingTransaction.extend({ transactionId: z.uuid() }).describe(
+  "The CancelListing. `transactionId` repeats `id`, under the name the portals read.",
+);
+
 type Role = "seller" | "buyer" | "lender" | "buyer_bank";
 
 export const listingRoutes: FastifyPluginCallbackZod = (app, _options, done) => {
@@ -404,6 +411,53 @@ export const listingRoutes: FastifyPluginCallbackZod = (app, _options, done) => 
         txHash: row.txHash ?? "",
         validTo: (validTo ?? app.now()).toISOString(),
       });
+    },
+  );
+
+  app.post(
+    "/listings/:id/cancel",
+    {
+      config: { permission: "listing:cancel", idempotent: true },
+      schema: {
+        tags: ["Listings"],
+        summary: "Cancel a listing: its holder, its lender's node, or anyone once it has expired.",
+        description:
+          "A proposal that never reached Cardano is closed without a transaction, by its seller. Otherwise a CancelListing is built: the holder's custody key signs for its member, a holder's own wallet or the lender's node signs through POST /v1/transactions/{id}/witnesses, and after the listing's end only the fee sponsor signs. Anyone else is refused.",
+        security: [{ session: [] }, { apiKey: [] }],
+        params: IdParams,
+        // No body is read: the bank's node sends none, the portals send an empty object.
+        response: {
+          200: Withdrawn,
+          201: Cancellation,
+          ...problemResponses(400, 401, 403, 404, 409, 422, 503),
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = request.principal;
+      if (principal.kind === "public") throw new ProblemError("forbidden");
+      const titleActions = actions();
+      const target = { type: "listing", id: request.params.id };
+      try {
+        const { listing, row } = await titleActions.cancelListing({
+          organisationId: principal.organisationId,
+          ...(principal.kind === "user" ? { userId: principal.userId } : {}),
+          listingId: request.params.id,
+          requestId: request.id,
+        });
+        if (row === undefined) {
+          await audit(request, "listing.cancel", target, "success", { withdrawn: true });
+          return await reply.code(200).send({ listingId: listing.id, status: "cancelled" as const });
+        }
+        await audit(request, "listing.cancel", target, "success", { transactionId: row.id });
+        return await reply
+          .code(201)
+          .send({ ...presentTransaction(row, titleActions.slotToDate), transactionId: row.id });
+      } catch (error) {
+        if (error instanceof ProblemError)
+          await audit(request, "listing.cancel", target, "denied", { reason: error.slug });
+        throw error;
+      }
     },
   );
 

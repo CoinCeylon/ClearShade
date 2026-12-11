@@ -56,6 +56,7 @@ import type { Db, DbTransaction } from "../db/client.js";
 import { aiChecks, financingRequests, organisations, titles, transactions } from "../db/schema.js";
 import { ProblemError } from "../errors.js";
 import { pickOutputs, SponsorError, type FeeSponsor } from "../sponsor/sponsor.js";
+import { createLenderActions } from "./lender-actions.js";
 import { createSaleActions } from "./sale-actions.js";
 import {
   createTransaction,
@@ -279,16 +280,13 @@ export function createTitleActions(deps: TitleActionDeps) {
     return (await custody.generateKey({ organisationId, purpose: "holder" })).keyHash;
   }
 
-  const sale = createSaleActions({
-    ...deps,
-    transactions: transactionDeps,
-    exclusive,
-    reserveAndBuild,
-    holderKeyOf,
-  });
+  const saleDeps = { ...deps, transactions: transactionDeps, exclusive, reserveAndBuild, holderKeyOf };
+  const sale = createSaleActions(saleDeps);
+  const lender = createLenderActions(saleDeps);
 
   return {
     ...sale,
+    ...lender,
     transactions: transactionDeps,
 
     /** When a slot begins, as a date; undefined for a slot the network's clock cannot place. */

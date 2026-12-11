@@ -394,7 +394,15 @@ corepack pnpm docs:gen
 
 Commit `deployments/preprod.json` and the regenerated documents together.
 
-**Smoke test.** Mint one test title with the Issue builder (#25). On https://preprod.cardanoscan.io check that the token sits at the title's enterprise address with an inline datum. Post the link in #26 and #37.
+**Smoke run.** Mint one test title with the Issue builder (#25), on the chain:
+
+```powershell
+corepack pnpm cardano:smoke --network preprod
+```
+
+It refuses, before it builds anything, if the title is not deployed, if the `carrier` key is not a carrier of the registry on the chain, or if the fee sponsor is short of tADA; the message gives the `cardano:send` call that fixes a shortfall. The fee sponsor pays: it needs one ADA-only output of at least 5 tADA to put up as collateral and 6 tADA beside it. The script prints the explorer link of the transaction, waits for the block, reads the title back and checks its datum, and ends with a Markdown table and the title's enterprise address. On https://preprod.cardanoscan.io check that the token sits at that address with an inline datum. Post the table in #26 and #37.
+
+The same script walks whole life cycles with `--flow pledge|sale|bank-sale|enforce|surrender`, or all five with `--flow all` (#25, #38), each on a test title of its own. For all five the fee sponsor needs 39 tADA beside its collateral output, and the `deployer` wallet, which stands for the importer and pays for the Buy, needs a collateral output of at least 5 tADA and 7 tADA beside it. `sale` and `bank-sale` need the `bank-c-member` key to be a bank of the registry. `enforce` waits about four minutes for the pledge to become enforceable. No key is generated: the exporter and the lender are accounts 1 and 2 of the deployer's mnemonic. Progress is kept in `.data/smoke/preprod.json` (transaction hashes, title IDs and times only); if a run stops, `--resume` continues it and never sends a step twice. The titles carry made-up values and stay on Preprod.
 
 **Freeze, only after the go/no-go (#37) passes.** Tag the commit that holds `plutus.json` and `deployments/preprod.json`:
 

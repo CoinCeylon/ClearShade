@@ -10,7 +10,7 @@ import { cardanoWiring } from "../src/saga/wire.js";
 import { MidnightNotReady } from "../src/midnight/client.js";
 import { PlatformProblem, PlatformUnavailable } from "../src/platform/client.js";
 
-/** The committed Preprod deployment record: the registry is deployed, the title contract not yet. */
+/** The committed Preprod deployment record. Each test sets the title section it is about. */
 const DEPLOYMENT = JSON.parse(
   readFileSync(new URL("../../../deployments/preprod.json", import.meta.url), "utf8"),
 ) as {
@@ -31,9 +31,9 @@ const base = {
 
 describe("the saga's Cardano settings", () => {
   it("does not pledge while the title contract is not deployed", () => {
-    expect(DEPLOYMENT.title).toBeNull();
     expect(
-      cardanoWiring({ ...base, deployment: DEPLOYMENT, feeSponsorAddress: SPONSOR }).settings,
+      cardanoWiring({ ...base, deployment: { ...DEPLOYMENT, title: null }, feeSponsorAddress: SPONSOR })
+        .settings,
     ).toBeNull();
   });
 

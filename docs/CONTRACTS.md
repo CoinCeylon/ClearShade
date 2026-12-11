@@ -61,7 +61,7 @@ From `deployments/preprod.json`: network `preprod` (network ID 0), built with Ai
 | `always_fail` | `288fea77a0f674c6080aadd8ed3ca42cd5a920bf1f00c0d3e63306e4` | [`addr_test1wq5gl6nh5rm8f3sgp2ka3mfu5skdt2fqhu0spsxnucesdeqxrttf6`](https://preprod.cardanoscan.io/address/addr_test1wq5gl6nh5rm8f3sgp2ka3mfu5skdt2fqhu0spsxnucesdeqxrttf6) | — | none |
 | `registry` | `baaff0969c36be6e1f4820be7bd0a17b810e75069a3cd50508caf2fd` | [`addr_test1wza2luyknsmtumslfqstu77s59aczrn4q6dre4g9pr909lgpaqd6g`](https://preprod.cardanoscan.io/address/addr_test1wza2luyknsmtumslfqstu77s59aczrn4q6dre4g9pr909lgpaqd6g) | [`c75e3e4400a1e7d2638723791f68ff70bafc8d0dec661d2c2aec4427dbf3cdcb`](https://preprod.cardanoscan.io/transaction/c75e3e4400a1e7d2638723791f68ff70bafc8d0dec661d2c2aec4427dbf3cdcb) #0 | `seed` = [`4dc7c666758c13c9af07e572f90699192a133f1497ffb1fa78f217714cb5f74c`](https://preprod.cardanoscan.io/transaction/4dc7c666758c13c9af07e572f90699192a133f1497ffb1fa78f217714cb5f74c) #0 |
 | `deposit` | `16820ae274e55ff75ec47c12e49d29c5310ba9a8b459ef59bc14141c` | — (minting policy only) | [`4d384983d7e4c2d785ce3aee0146afd4e92f14b362f4b76523f37ba35506d997`](https://preprod.cardanoscan.io/transaction/4d384983d7e4c2d785ce3aee0146afd4e92f14b362f4b76523f37ba35506d997) #0 | `registry_policy` = `baaff0969c36be6e1f4820be7bd0a17b810e75069a3cd50508caf2fd` |
-| `title` | Not deployed yet | — | — | — |
+| `title` | `2b15e40fe57ac1e9ac87de38f0f230e58bf91ae8c080a20eae07c47c` | [`addr_test1wq43teq0u4avr6dvsl0r3u8jxrjch7g6arqgpgsw4cruglq9lwskx`](https://preprod.cardanoscan.io/address/addr_test1wq43teq0u4avr6dvsl0r3u8jxrjch7g6arqgpgsw4cruglq9lwskx) | see the deployment file | see the deployment file |
 
 | Token | Policy ID | Asset name | Note |
 | --- | --- | --- | --- |

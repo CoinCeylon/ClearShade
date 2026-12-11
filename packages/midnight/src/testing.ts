@@ -70,8 +70,14 @@ export function simulatedRegistry(): SimulatedRegistry {
         case "addMember":
           await simulator.addMember(call.leaf);
           break;
+        case "removeMember":
+          await simulator.removeMember(call.index);
+          break;
         case "registerClaim":
           await simulator.registerClaim(call.key, call.registeredAt, call.expiresAt);
+          break;
+        case "renewClaim":
+          await simulator.renewClaim(call.key, call.newExpiresAt);
           break;
         case "releaseClaim":
           await simulator.releaseClaim(call.key);

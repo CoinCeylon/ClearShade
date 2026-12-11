@@ -404,6 +404,8 @@ export async function fakeMidnight(memberSecret: Uint8Array): Promise<FakeMidnig
     bank: {
       address: joined.address,
       addMember: joined.addMember,
+      removeMember: joined.removeMember,
+      renewClaim: joined.renewClaim,
       async registerClaim(input) {
         midnight.calls.registerClaim += 1;
         await midnight.beforeRegister?.();

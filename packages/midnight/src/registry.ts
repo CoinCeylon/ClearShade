@@ -1,4 +1,4 @@
-import { createRegistryPrivateState, pureCircuits, toHex } from "@clearshade/financing-registry";
+import { createRegistryPrivateState, MAX_MEMBERS, pureCircuits, toHex } from "@clearshade/financing-registry";
 
 import { explorerUrl, type MidnightNetworkConfig } from "./config.js";
 import {
@@ -33,12 +33,28 @@ export interface FinancingRegistryClient {
     expiresAt: bigint;
     claimSecret: Uint8Array;
   }) => Promise<MidnightTx>;
+  /**
+   * Moves the expiry of the claim on `key` to `newExpiresAt`: later than the current one, and no
+   * later than `registered_at + max_claim_life`. Needs the claim secret only, not membership.
+   * Throws ClaimExpired when the claim's expiry has passed, ExpiryBeyondCap past the cap.
+   */
+  renewClaim: (input: {
+    key: Uint8Array;
+    newExpiresAt: bigint;
+    claimSecret: Uint8Array;
+  }) => Promise<MidnightTx>;
   /** Removes the claim on `key`. Needs its claim secret only, not membership. */
   releaseClaim: (input: { key: Uint8Array; claimSecret: Uint8Array }) => Promise<MidnightTx>;
   /** Adds a member's leaf (admin only) and says where it sits in the tree. */
   addMember: (leaf: Uint8Array) => Promise<MidnightTx & { index: bigint }>;
-  // renewClaim(input: { key; newExpiresAt; claimSecret }) and removeMember(index) follow with
-  // #27, which adds those circuits to the contract. Each is one RegistryCall and one method here.
+  /**
+   * Removes the member whose `leaf` sits at `index` (admin only): its leaf becomes the zero leaf.
+   * Both are asked for, and the ledger must show that leaf at that index, before anything is
+   * sent: the contract cannot tell a member's index from any other, and a wrong one would remove
+   * another bank or use up free places. The member's claims stay until they expire or it
+   * releases them.
+   */
+  removeMember: (input: { index: bigint; leaf: Uint8Array }) => Promise<MidnightTx>;
 }
 
 /** Who a client acts for. A bank gives its member secret; the consortium its admin secret. */
@@ -71,6 +87,9 @@ function assertUint64(value: bigint, what: string): void {
 }
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) => toHex(a) === toHex(b);
+
+/** What `removeMember` writes over a leaf. */
+const ZERO_LEAF = new Uint8Array(32);
 
 /** The leaf a bank hands to the consortium for `addMember`. It is public once added. */
 export const memberLeafOf = (memberSecret: Uint8Array): Uint8Array => {
@@ -148,6 +167,13 @@ function clientFor(deps: RegistryDeps, address: string, identity: RegistryIdenti
       }
     },
 
+    renewClaim({ key, newExpiresAt, claimSecret }) {
+      assert32(key, "the shipment key");
+      assert32(claimSecret, "the claim secret");
+      assertUint64(newExpiresAt, "newExpiresAt");
+      return submit({ circuit: "renewClaim", key, newExpiresAt }, { key, secret: claimSecret });
+    },
+
     releaseClaim({ key, claimSecret }) {
       assert32(key, "the shipment key");
       assert32(claimSecret, "the claim secret");
@@ -173,6 +199,42 @@ function clientFor(deps: RegistryDeps, address: string, identity: RegistryIdenti
         if (read >= lag.reads)
           throw new MidnightNetworkError(
             `addMember: the leaf was added (tx ${tx.txId}) but the indexer does not show it yet`,
+            true,
+          );
+        await sleep(lag.delayMs);
+      }
+    },
+
+    async removeMember({ index, leaf }) {
+      assert32(leaf, "the member leaf");
+      if (typeof index !== "bigint" || index < 0n || index >= BigInt(MAX_MEMBERS))
+        throw new MidnightError("midnight_failure", `a member index is from 0 to ${MAX_MEMBERS - 1}`);
+      if (sameBytes(leaf, ZERO_LEAF))
+        throw new MidnightError("midnight_failure", "the zero leaf is no member: it marks a removed one");
+      // The ledger must show this leaf at this index. A leaf that is not there was removed
+      // already, or never added; an index that holds another leaf is another bank's.
+      const before = await deps.source.snapshot(address);
+      if (before === null)
+        throw new MidnightError("midnight_failure", `there is no financing registry at ${address}`);
+      const found = before.memberIndex(leaf);
+      if (found === null)
+        throw new MidnightError("midnight_failure", "this leaf is not in the member tree: nothing to remove");
+      if (found !== index)
+        throw new MidnightError(
+          "midnight_failure",
+          `this leaf is at index ${found}, not ${index}: nothing was removed`,
+        );
+
+      const tx = await submit({ circuit: "removeMember", index });
+      for (let read = 1; ; read += 1) {
+        const gone = await deps.source
+          .snapshot(address)
+          .then((snapshot) => snapshot !== null && snapshot.memberIndex(leaf) === null)
+          .catch(() => false);
+        if (gone) return tx;
+        if (read >= lag.reads)
+          throw new MidnightNetworkError(
+            `removeMember: the leaf was removed (tx ${tx.txId}) but the indexer still shows it`,
             true,
           );
         await sleep(lag.delayMs);

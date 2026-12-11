@@ -53,6 +53,11 @@ export class NotAMember extends RegistryRefusal {}
 export class NotClaimOwner extends RegistryRefusal {}
 export class ClaimNotFound extends RegistryRefusal {}
 export class ExpiryBeyondCap extends RegistryRefusal {}
+/**
+ * `renewClaim` on a claim whose expiry has passed. The key is free: the owner did not renew in
+ * time, and another member may hold the key by the time the owner looks again.
+ */
+export class ClaimExpired extends RegistryRefusal {}
 /** `registered_at` is more than an hour behind the block time. The caller may recompute it once. */
 export class StaleRegisteredAt extends RegistryRefusal {}
 
@@ -64,7 +69,7 @@ const REFUSALS: Partial<Record<RegistryErrorCode, typeof RegistryRefusal>> = {
   no_claim: ClaimNotFound,
   expiry_beyond_cap: ExpiryBeyondCap,
   registered_at_stale: StaleRegisteredAt,
-  // renewClaim's "Claim has expired" (ClaimExpired) joins this table with #27.
+  claim_expired: ClaimExpired,
 };
 
 const REFUSAL_TEXT: Record<RegistryErrorCode, string> = {

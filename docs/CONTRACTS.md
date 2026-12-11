@@ -441,7 +441,7 @@ The TypeScript codecs in `packages/cardano` are held to Aiken's bytes by the gol
 | Compiled output | `contracts/midnight/managed/financing_registry/`: the contract module, the circuit files and the verifier keys, committed. The prover keys (90 MB) are not committed; `pnpm --filter @clearshade/financing-registry compact` writes them again, and the committed manifest holds their SHA-256 |
 | Witnesses, constants, error codes | `contracts/midnight/src/` (`witnesses.ts`, `constants.ts`, `errors.ts`) |
 | Simulator tests | `contracts/midnight/src/test/`, run with `pnpm --filter @clearshade/financing-registry test`. They need no compiler, node or proof server |
-| TypeScript client and claims reader | `packages/midnight` (#29): `@clearshade/midnight` reads claims from the indexer with no wallet and no secret; `@clearshade/midnight/registry` calls the circuits. `renewClaim` and `removeMember` join the client when #27 adds the circuits |
+| TypeScript client and claims reader | `packages/midnight` (#29): `@clearshade/midnight` reads claims from the indexer with no wallet and no secret; `@clearshade/midnight/registry` calls the five circuits |
 | Local deployment and smoke run | `pnpm deploy:midnight --network undeployed`, then `pnpm midnight:smoke --network undeployed` ([SETUP.md §8](SETUP.md#8-the-financing-registry-on-the-local-midnight-network-12)) |
 
 <!-- BEGIN GENERATED: midnight-deployed -->
@@ -493,7 +493,7 @@ Checking whether a shipment is financed needs no transaction: a bank node comput
 
 `renewClaim` and `releaseClaim` ask for the claim secret only, not for membership, so a bank that has been removed can still renew and release what it registered; what it cannot do is register a new claim. A claim that has expired cannot be renewed: its key is free, and taking it again is a `registerClaim`.
 
-`removeMember(index)` writes the zero leaf over the leaf at `index` (`members.insertIndex(default<Bytes<32>>, index)`: the value first, then the index, as the 0.37.0 compiler accepts it). The place is not handed out again, and the tree keeps no old root, so a proof built before any membership change fails and the caller builds it again with a fresh path. A circuit cannot read the tree's first free index, so the contract cannot tell an index that holds a member from one that never did: an index beyond the last member uses up the places before it.
+`removeMember(index)` writes the zero leaf over the leaf at `index` (`members.insertIndex(default<Bytes<32>>, index)`: the value first, then the index, as the 0.37.0 compiler accepts it). The place is not handed out again, and the tree keeps no old root, so a proof built before any membership change fails and the caller builds it again with a fresh path. A circuit cannot read the tree's first free index, so the contract cannot tell an index that holds a member from one that never did: an index beyond the last member uses up the places before it. The client in `packages/midnight` therefore asks for the member's leaf as well as its index, and refuses before any transaction unless the ledger shows that leaf at that index.
 
 ### What a call makes public
 

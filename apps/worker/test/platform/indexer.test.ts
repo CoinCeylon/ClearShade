@@ -321,12 +321,13 @@ describe.skipIf(!found.ok)("indexing titles", () => {
     const request = (bank: string, status: string) =>
       base.database.admin.query(
         `with c as (insert into users (email, password_hash, display_name) values ($1, '$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA', 'Demo clerk') returning id),
-              k as (insert into ai_checks (title_id, requested_by, status, outcome, report_hash) select $2, id, 'completed', 'pass', $3 from c returning id)
-         insert into financing_requests (title_id, exporter_org_id, bank_org_id, check_id, status) select $2, $4, $5, id, $6::financing_request_status from k`,
+              -- A check always says which organisation ran it, and is "completed" only with a whole
+              -- signed report (0005_ai_check_storage.sql). The indexer reads neither: a queued check will do.
+              k as (insert into ai_checks (title_id, requested_by, organisation_id) select $2, id, $3 from c returning id)
+         insert into financing_requests (title_id, exporter_org_id, bank_org_id, check_id, status) select $2, $3, $4, id, $5::financing_request_status from k`,
         [
           `clerk-${bank}-${titleId.slice(0, 6)}@demo.clearshade.test`,
           titleId,
-          hex(0xe7, 32),
           base.org.exporter,
           base.org[bank],
           status,

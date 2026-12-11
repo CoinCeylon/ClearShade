@@ -108,3 +108,30 @@ export {
   type PageVisibility,
   type VisibilityConfig,
 } from "./visibility.js";
+/* The check in PostgreSQL, its stored documents, and the job on a queue. */
+export { PgCheckStore, type AppendCheckEvent } from "./pg/check-store.js";
+export { StoredDocumentError, StoredDocumentSource, type SealedFiles } from "./pg/document-source.js";
+export {
+  PgExtractionCache,
+  PgPageVisibilityCache,
+  type RandomBytes,
+  type SealingKey,
+} from "./pg/sealed-cache.js";
+export { inTransaction, type SqlClient, type SqlPool, type SqlRows } from "./pg/sql.js";
+export {
+  DOCUMENT_KEY_ENV,
+  DOCUMENT_KEY_VERSION_ENV,
+  DOCUMENT_STORE_ENV,
+  documentKeyFromEnv,
+  DocumentStorageConfigError,
+  documentStoreFolderFromEnv,
+  sealedFilesIn,
+} from "./pg/storage-config.js";
+export {
+  registerAiCheckJob,
+  type AiCheckJobLog,
+  type JobQueue,
+  type QueuedJob,
+  type RetryOptions,
+} from "./register.js";
+export { aiCheckDeps, startAiCheckWorker, type AiCheckWorkerPorts } from "./start.js";

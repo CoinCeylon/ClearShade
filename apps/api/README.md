@@ -73,8 +73,9 @@ PostgreSQL, through Drizzle. `src/db/schema.ts` is the schema (DESIGN §8.6); th
 | `pnpm --filter @clearshade/api db:generate` | Writes a new migration after `schema.ts` changed. Needs no database | nothing |
 | `pnpm --filter @clearshade/api db:studio` | drizzle-kit's table browser | `DATABASE_MIGRATION_URL` |
 
-Two roles (made by `infra/postgres/init`): the owner changes the schema and runs migrations; the API
-runs as `clearshade_app`, which can read and write rows and nothing else.
+Three roles (made by `infra/postgres/init`): the owner changes the schema and runs migrations; the
+API runs as `clearshade_app`, which can read and write rows and nothing else; the check worker runs
+as `clearshade_worker`, which reaches the AI check's tables only (see "Documents and the AI check").
 
 The seed can be run again at any time and changes nothing the second time. A new API key is printed
 once and stored only as its SHA-256; a password is stored only as an argon2id hash. Passwords come
@@ -102,7 +103,7 @@ The tests in `test/db` need a real PostgreSQL 16. They read `DATABASE_URL`, whic
 DATABASE_URL=postgres://postgres:<password>@127.0.0.1:5432/clearshade_test pnpm --filter @clearshade/api test
 ```
 
-Each test file makes a database of its own beside that one and drops it afterwards; the two roles
+Each test file makes a database of its own beside that one and drops it afterwards; the three roles
 are made if they are missing. A database whose name does not end in `_test` is never touched.
 
 Without a usable `DATABASE_URL` these tests are skipped and say so on stderr. On CI (`CI` set) they
@@ -204,6 +205,76 @@ system may have written pages to swap or to a core dump; and the master key itse
 process for as long as it runs, because every signature needs it. Someone who can read this
 process's memory can get the keys. A KMS or HSM, where the key never enters the process, is the
 real answer, and the `KeyWrapper` interface is where it plugs in.
+
+## Documents and the AI check
+
+The API takes the exporter's trade documents, starts a check and serves its result. It never reads a
+document, never calls a model, never decides an outcome and never signs: `apps/worker` does those
+(issues #41, #42 and #60).
+
+| Route | Who | What it does |
+| --- | --- | --- |
+| `POST /v1/titles/{id}/documents?type=…` | the exporter that holds the title | Stores one PDF, sealed. 201 with `documentId` and `sha256` |
+| `POST /v1/titles/{id}/checks` | the exporter that holds the title | Starts a check on the latest document of each type. 202 with `checkId` |
+| `GET /v1/checks/{id}` | the exporter that ran it; a bank that exporter sent a financing request referencing it | The status and, once completed, the signed report |
+| `GET /v1/checker-key` | anyone | The checker's public key, for display |
+
+- **Upload.** The request body is the file itself, with `Content-Type: application/pdf`; `type` is
+  `invoice`, `packing_list`, `bill_of_lading` or `lc_terms`, and `filename` is optional. There is no
+  multipart form. A body over 10 MiB is a 413 before it is read; any other content type, or bytes
+  that do not begin `%PDF-`, is a 415. 20 uploads a minute per caller.
+- **Storage.** Each file is sealed with AES-256-GCM under `DOCUMENT_ENCRYPTION_KEY` (exactly 32
+  bytes in base64, with `DOCUMENT_ENCRYPTION_KEY_VERSION`) and bound to its document ID, title, type
+  and hash, so a file put in another's place does not open. `DOCUMENT_STORE_DIR` holds ciphertext
+  only, at `<first two characters>/<documentId>.sealed`. The key must not be the custody master key:
+  the API refuses to start if the two are equal. Without the key, uploads answer 503.
+- **Who holds a title.** An organisation holds a title when its custody key for holding titles has
+  the title's holder key hash (`src/checks/holder.ts`). For anyone else the title does not exist:
+  404, and an `access.denied` row in `audit_log`.
+- **Starting a check.** Needs all four types, uploaded by the caller's organisation; otherwise 422
+  `documents-missing`, with one entry in `errors` per missing type. The check and the documents it
+  was started on are stored, and its ID goes to the worker's queue (`AppDeps.checkQueue`). A signed
+  report is never replaced: to check again, start another check.
+- **Reading a check.** `extraction` in the answer is not covered by the signature and says so
+  (`signed: false`): how each document read, text that addressed its reader, and `hiddenText`, text
+  that is in the file and cannot be seen on the page. A bank's key needs the `check:read` scope and
+  a financing request of that bank that references the check. Everyone else gets 404, never 403.
+- **The checker key.** The API has the public key only (`CHECKER_PUBLIC_KEY`, 64 hexadecimal
+  characters; 404 when it is not set). The secret half is read by the worker and by nothing here.
+  A verifier pins the public key in its own configuration and does not take it from this route.
+
+**Who may write what** (`drizzle/0005_ai_check_storage.sql`, tested in
+`test/db/ai-check-storage.test.ts`):
+
+| Table | `clearshade_app` (the API) | `clearshade_worker` (the check worker) |
+| --- | --- | --- |
+| `ai_checks` | reads; makes a queued check; may mark one failed | reads; writes the status, the extraction and the signed report |
+| `ai_check_documents` | reads; adds the list once | reads |
+| `documents` | reads and writes | reads |
+| `ai_extraction_cache`, `ai_page_cache` | nothing | reads, adds and replaces entries |
+| everything else | as before | nothing |
+
+A completed check is a whole signed report: a CHECK constraint refuses one with a part missing, and
+a trigger refuses any UPDATE of it for every role, the owner included. Both caches hold text of
+trade documents, so every entry is sealed under the document key and bound to its cache key; an
+entry that does not open is treated as absent, never believed.
+
+**Not connected yet.** Three things come with the platform's #33 and are interfaces with fakes
+until then, each marked `PLUG IN HERE (#33)`:
+
+| What | Where it plugs in | Until then |
+| --- | --- | --- |
+| The job queue (pg-boss) | `checkQueue` in `src/server.ts`; `queue` in `apps/worker/src/checks/start.ts` | `POST /v1/titles/{id}/checks` answers 503 |
+| `appendEvent`, for `check.completed` | `appendEvent` in `apps/worker/src/checks/start.ts` | the worker is not started |
+| The title's facts for rule R11 | `titleFacts` in `apps/worker/src/checks/start.ts` | the worker is not started |
+
+`check.completed` carries the check's ID, the title's ID and the outcome, and is written in the
+transaction that stores the report. The bank rule reads `financing_requests` through
+`FinancingRequestLookup` (`src/checks/ports.ts`); the routes that create those rows come with #43.
+
+The tests in `test/checks` run the worker's own code (`apps/worker/src`) against the test database
+as `clearshade_worker`, with the worker's fixture PDFs and a model that answers from hand-written
+files. No model is called.
 
 ## Logs
 

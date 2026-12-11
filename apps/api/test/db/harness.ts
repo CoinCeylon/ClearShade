@@ -10,7 +10,7 @@
  * Without a usable database the tests are skipped, with one line on stderr that says why. On CI
  * (the CI variable is set) that is an error instead: there the tests must run.
  *
- * The two roles of infra/postgres/init are made if they are missing (without a password or LOGIN:
+ * The three roles of infra/postgres/init are made if they are missing (without a password or LOGIN:
  * the tests act as them with SET ROLE from the superuser connection).
  */
 import { randomBytes } from "node:crypto";
@@ -19,6 +19,8 @@ import pg from "pg";
 
 export const OWNER_ROLE = "clearshade_owner";
 export const APP_ROLE = "clearshade_app";
+/** The role the check worker runs as (0005_ai_check_storage.sql). */
+export const WORKER_ROLE = "clearshade_worker";
 
 export type Usable = { ok: true; url: string };
 export type Unusable = { ok: false; reason: string };
@@ -90,6 +92,8 @@ export type TestDatabase = {
   owner: pg.Pool;
   /** As the role the API runs as. */
   app: pg.Pool;
+  /** As the role the check worker runs as. */
+  worker: pg.Pool;
   drop(): Promise<void>;
 };
 
@@ -100,7 +104,7 @@ export async function createTestDatabase(url: string): Promise<TestDatabase> {
   await server.connect();
   try {
     // Another test file may be making the same roles at this moment.
-    for (const role of [OWNER_ROLE, APP_ROLE])
+    for (const role of [OWNER_ROLE, APP_ROLE, WORKER_ROLE])
       await server.query(
         `DO $$ BEGIN CREATE ROLE ${role} NOLOGIN; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$`,
       );
@@ -117,8 +121,14 @@ export async function createTestDatabase(url: string): Promise<TestDatabase> {
     admin: pool(),
     owner: pool(OWNER_ROLE),
     app: pool(APP_ROLE),
+    worker: pool(WORKER_ROLE),
     drop: async () => {
-      await Promise.all([database.admin.end(), database.owner.end(), database.app.end()]);
+      await Promise.all([
+        database.admin.end(),
+        database.owner.end(),
+        database.app.end(),
+        database.worker.end(),
+      ]);
       const cleaner = new pg.Client({ connectionString: url });
       await cleaner.connect();
       try {

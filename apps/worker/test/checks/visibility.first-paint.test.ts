@@ -21,8 +21,12 @@ import { resolve, sep } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PDF_OPTIONS } from "../../src/checks/text-layer.js";
-import { analysePageVisibility, PAINT_OPTIONS, STANDARD_FONTS } from "../../src/checks/visibility.js";
+import { PAINT_OPTIONS, STANDARD_FONTS } from "../../src/checks/visibility.js";
 import { pdf } from "./extraction-fixtures.js";
+import { analyseUnhurried as analysePageVisibility, SLOW_MACHINE_MS } from "./slow-machine.js";
+
+// The first page painted in a process is the dearest one, and the CI runner is slow: see slow-machine.ts.
+vi.setConfig({ testTimeout: SLOW_MACHINE_MS, hookTimeout: SLOW_MACHINE_MS });
 
 /** Every file read through `fs.promises.readFile` while `work` runs: how pdf.js reads a file in Node. */
 async function filesReadDuring(work: () => Promise<unknown>): Promise<string[]> {

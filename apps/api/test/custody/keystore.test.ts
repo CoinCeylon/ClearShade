@@ -178,6 +178,7 @@ describe.skipIf(!found.ok)("the key store", () => {
       "REFUSALS",
       "SEED_CUSTODY_KEYS",
       "createCustody",
+      "keyHashOf",
       "seedCustodyKeys",
     ]);
     expect(names.filter((name) => /export|decrypt|open|unwrap|private|secret|seed$/i.test(name))).toEqual([]);

@@ -35,6 +35,7 @@ describe("explainProblem", () => {
     ["rate-limited", 429, /too many attempts/i, "safe"],
     ["dependency-unavailable", 503, /not responding/i, "safe"],
     ["internal-error", 500, /went wrong on our side/i, "safe"],
+    ["documents-missing", 422, /documents are missing/i, "never"],
   ] as const;
 
   it("covers every problem type in @clearshade/shared", () => {

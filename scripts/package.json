@@ -23,7 +23,8 @@
     "deploy:midnight": "tsx src/deploy-midnight.ts",
     "midnight:smoke": "tsx src/midnight-smoke.ts",
     "midnight:warm": "tsx src/midnight-warm.ts",
-    "sanctions:snapshot": "tsx src/sanctions-snapshot.ts"
+    "sanctions:snapshot": "tsx src/sanctions-snapshot.ts",
+    "check:validator-freeze": "tsx src/check-validator-freeze.ts"
   },
   "devDependencies": {
     "@types/node": "22.20.7",

@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 
-import { loadBlueprint, type Deployment } from "@clearshade/cardano";
+import { applyScript, bytes, loadBlueprint, type Deployment } from "@clearshade/cardano";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -10,7 +10,7 @@ import {
   FrozenValidatorError,
   parseOnly,
   registryScript,
-  TITLE_NOT_DEPLOYED_HERE,
+  titleScript,
 } from "../src/lib/deploy-plan.js";
 import { ROOT } from "../src/lib/env.js";
 import { gitIgnores } from "../src/lib/keys.js";
@@ -94,22 +94,50 @@ describe("the --only option", () => {
     expect(parseOnly(undefined)).toBeUndefined();
   });
 
-  it("limits the run to registry or deposit", () => {
+  it("limits the run to registry, deposit or title", () => {
     expect(parseOnly("registry")).toBe("registry");
     expect(parseOnly("deposit")).toBe("deposit");
+    expect(parseOnly("title")).toBe("title");
   });
 
-  it.each(["", "Registry", "always_fail", "registry,deposit"])("refuses the name %j", (name) => {
-    expect(() => parseOnly(name)).toThrow("--only must be registry, deposit or title");
+  it.each(["", "Registry", "Title", "always_fail", "registry,deposit", "all"])(
+    "refuses the name %j",
+    (name) => {
+      expect(() => parseOnly(name)).toThrow("--only must be registry, deposit or title");
+    },
+  );
+});
+
+describe("the title script", () => {
+  const registryPolicy = "a1".repeat(28);
+  const depositPolicy = "a2".repeat(28);
+
+  it("is in the blueprint with its two parameters in the order registry policy, deposit policy", () => {
+    for (const handler of ["title.title.mint", "title.title.spend"]) {
+      const entry = blueprint.validators.find((validator) => validator.title === handler);
+      expect(entry?.parameters?.map((parameter) => parameter.title)).toEqual([
+        "registry_policy",
+        "deposit_policy",
+      ]);
+    }
   });
 
-  it("refuses title with a message that is true: the validator is built, #26 deploys it", () => {
-    expect(() => parseOnly("title")).toThrow(TITLE_NOT_DEPLOYED_HERE);
-    expect(TITLE_NOT_DEPLOYED_HERE).toContain("is in plutus.json");
-    expect(TITLE_NOT_DEPLOYED_HERE).toContain("#26");
-    expect(TITLE_NOT_DEPLOYED_HERE).not.toMatch(/not in plutus\.json/);
-    // What the message says about the blueprint holds.
-    for (const handler of ["title.title.mint", "title.title.spend"])
-      expect(blueprint.validators.some((validator) => validator.title === handler)).toBe(true);
+  it("is applied by parameter name, which gives what the positional order gives", () => {
+    const byName = titleScript(blueprint, registryPolicy, depositPolicy);
+    const byPosition = applyScript(blueprint, "title.title.mint", [
+      bytes(registryPolicy),
+      bytes(depositPolicy),
+    ]);
+    expect(byName).toEqual(byPosition);
+    expect(byName.hash).not.toBe(titleScript(blueprint, depositPolicy, registryPolicy).hash);
+    // Before parameters, the hash is the one plutus.json records for the validator.
+    expect(byName.blueprintHash).toBe(
+      blueprint.validators.find((validator) => validator.title === "title.title.spend")?.hash,
+    );
+  });
+
+  it("refuses a parameter that is not a 28-byte policy ID", () => {
+    expect(() => titleScript(blueprint, registryPolicy, "a2".repeat(27))).toThrow(/28-byte policy ID/);
+    expect(() => titleScript(blueprint, "", depositPolicy)).toThrow(/28-byte policy ID/);
   });
 });

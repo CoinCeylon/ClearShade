@@ -32,7 +32,11 @@ export function txLink(network: Network, txHash: string): string {
 }
 
 /** Waits until the transaction is in a block. Fails after `timeoutMs`. */
-export function waitForTx(chain: Chain, txHash: string, timeoutMs = 10 * 60_000): Promise<void> {
+export function waitForTx(
+  chain: Pick<Chain, "onTxConfirmed">,
+  txHash: string,
+  timeoutMs = 10 * 60_000,
+): Promise<void> {
   return new Promise((resolvePromise, reject) => {
     const timer = setTimeout(
       () => reject(new Error(`transaction ${txHash} was not confirmed within ${timeoutMs / 60_000} minutes`)),

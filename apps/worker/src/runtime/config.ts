@@ -45,7 +45,27 @@ const Environment = z.object({
   WORKER_HEALTH_PORT: wholeNumber(1, 65_535).default(4100),
   WORKER_HEALTH_HOST: z.string().min(1).max(255).default("127.0.0.1"),
   LOG_LEVEL: z.enum(LOG_LEVELS).default("info"),
+  /**
+   * The same key the API uses to seal webhook secrets. Left out: this worker does not deliver
+   * webhooks, and the event feed is unchanged.
+   */
+  CUSTODY_MASTER_KEY: z
+    .string()
+    .refine((value) => masterKeyBytes(value) !== undefined, "exactly 32 bytes, written as base64")
+    .transform((value) => masterKeyBytes(value) ?? Buffer.alloc(0))
+    .optional(),
+  DEMO_MODE: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
 });
+
+/** Exactly 32 bytes, written as base64 or base64url. The value is never put in an error. */
+function masterKeyBytes(value: string): Buffer | undefined {
+  if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(value)) return undefined;
+  const bytes = Buffer.from(value, value.includes("-") || value.includes("_") ? "base64url" : "base64");
+  return bytes.length === 32 ? bytes : undefined;
+}
 
 export type WorkerConfig = {
   databaseUrl: string;
@@ -60,6 +80,10 @@ export type WorkerConfig = {
   healthPort: number;
   healthHost: string;
   logLevel: z.infer<typeof Environment>["LOG_LEVEL"];
+  /** Undefined: webhook deliveries are left in the outbox. */
+  custodyMasterKey: Buffer | undefined;
+  /** Allows delivery to http://localhost, the same rule the API uses when registering. */
+  demoMode: boolean;
 };
 
 export class ConfigError extends Error {
@@ -103,5 +127,7 @@ export function loadConfig(env: Record<string, string | undefined>): WorkerConfi
     healthPort: value.WORKER_HEALTH_PORT,
     healthHost: value.WORKER_HEALTH_HOST,
     logLevel: value.LOG_LEVEL,
+    custodyMasterKey: value.CUSTODY_MASTER_KEY,
+    demoMode: value.DEMO_MODE,
   };
 }

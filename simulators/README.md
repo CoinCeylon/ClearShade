@@ -156,6 +156,18 @@ set -a; . simulators/.env; set +a
 curl -H "Authorization: Bearer $BANK_CORE_TOKEN_BANK_A" http://127.0.0.1:4201/core/ledger
 ```
 
+## The webhook receiver
+
+A sample receiver for the signed webhooks an organisation registers on the platform. It checks the
+signature, prints each new event as one JSON line, and accepts a repeat without printing it again.
+
+```sh
+WEBHOOK_SECRET=whsec_… pnpm sim:webhook
+```
+
+`WEBHOOK_PORT` defaults to 4400. Register `http://127.0.0.1:4400/` while the API is in demo mode.
+The secret is the `whsec_` value the API showed once.
+
 ## Tests
 
 ```sh

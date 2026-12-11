@@ -190,6 +190,7 @@ describe("routes", () => {
       }
     }
     expect(declared.sort()).toEqual([
+      "DELETE /v1/webhook-endpoints/:id api-key:manage-own",
       "GET /v1/admin/audit-log member:manage",
       "GET /v1/admin/health member:manage",
       "GET /v1/admin/members member:manage",
@@ -214,6 +215,7 @@ describe("routes", () => {
       "GET /v1/titles/:id title:read",
       "GET /v1/titles/:id/documents document:read",
       "GET /v1/transactions/:id tx:read",
+      "GET /v1/webhook-endpoints api-key:manage-own",
       "POST /v1/api-keys api-key:manage-own",
       "POST /v1/api-keys/:id/revoke api-key:manage-own",
       "POST /v1/auth/sign-in public",
@@ -238,6 +240,8 @@ describe("routes", () => {
       "POST /v1/titles/:id/surrender-transaction title:request-surrender",
       "POST /v1/titles/:id/transfer title:transfer",
       "POST /v1/transactions/:id/witnesses tx:witness",
+      "POST /v1/webhook-endpoints api-key:manage-own",
+      "POST /v1/webhook-endpoints/:id/rotate-secret api-key:manage-own",
     ]);
     await app.close();
   });

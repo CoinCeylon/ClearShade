@@ -233,6 +233,18 @@ const EXPECTED: Record<string, string[]> = {
     "outcome",
     "details",
   ],
+  webhook_endpoints: [
+    "organisation_id",
+    "url",
+    "event_types",
+    "secret_ciphertext",
+    "secret_wrapped_key",
+    "previous_ciphertext",
+    "previous_wrapped_key",
+    "previous_until",
+    "active",
+  ],
+  webhook_outbox: ["event_id", "endpoint_id", "status", "attempts", "next_attempt_at", "last_error"],
 };
 
 const EXPECTED_INDEXES = [
@@ -247,6 +259,9 @@ const EXPECTED_INDEXES = [
   "audit_log_at_idx",
   "titles_carrier_code_bl_number_normalised_key",
   "title_events_title_id_tx_hash_kind_key",
+  "webhook_endpoints_organisation_id_idx",
+  "webhook_outbox_event_endpoint_key",
+  "webhook_outbox_due_idx",
 ];
 
 const H32 = "ab".repeat(32);

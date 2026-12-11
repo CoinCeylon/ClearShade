@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ModelCallError } from "../../src/checks/extract.js";
 import type { AiCheckJobLog } from "../../src/checks/register.js";
 import { ConfigError, loadConfig } from "../../src/runtime/config.js";
-import { jobDefinitions, registerJobs, type JobDeps } from "../../src/runtime/jobs.js";
+import { jobDefinitions, registerJobs, WEBHOOK_EVERY_SECONDS, type JobDeps } from "../../src/runtime/jobs.js";
 import type { JobAttempt, JobHandler, JobQueue, QueuePolicy, QueueRetry } from "../../src/runtime/queue.js";
 import { collectLog } from "../platform/harness.js";
 import { CHECK_ID, consistentFiles, consistentModel, setUp } from "./extraction-fixtures.js";
@@ -67,6 +67,15 @@ const check = (model = consistentModel()) => {
 describe("`ai-check` in the worker's list of jobs", () => {
   it("is not registered by a worker that was not given the check", () => {
     expect(jobDefinitions(platform).map((job) => job.name)).toEqual(["cardano-indexer", "tx-confirmations"]);
+  });
+
+  it("sends webhooks every 10 seconds when it was given the key", () => {
+    const jobs = jobDefinitions({
+      ...platform,
+      webhooks: { masterKey: Buffer.alloc(32, 3), demoMode: false },
+    });
+    expect(jobs.map((job) => job.name)).toEqual(["cardano-indexer", "tx-confirmations", "webhook-delivery"]);
+    expect(jobs.find((job) => job.name === "webhook-delivery")?.everySeconds).toBe(WEBHOOK_EVERY_SECONDS);
   });
 
   it("is an on-demand job with the queue's retry settings: twice more, from 30 seconds, doubling", () => {

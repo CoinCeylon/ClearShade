@@ -65,7 +65,7 @@ describe.skipIf(!found.ok)("GET /v1/events", () => {
     await seeded?.database.drop();
   });
   afterEach(async () => {
-    await seeded.database.admin.query("truncate events restart identity");
+    await seeded.database.admin.query("truncate events restart identity cascade");
   });
 
   const bankA = () => bearer(seeded.keys["bank-a/bank-node"]);

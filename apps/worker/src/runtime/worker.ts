@@ -36,6 +36,8 @@ export type WorkerOptions = {
   health?: { port: number; host: string };
   /** The node signed transactions are handed to (`tx-submit`). Left out, nothing is submitted. */
   submitter?: Submitter;
+  /** Sealed webhook secrets. Left out, nothing is delivered and the feed is unchanged. */
+  webhooks?: { masterKey: Buffer; demoMode: boolean };
   /** Jobs besides the worker's own. A test adds one to watch it run. */
   extraJobs?: JobDefinition[];
 };
@@ -89,6 +91,7 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
       ...(options.submitter === undefined ? {} : { submitter: options.submitter }),
       queue,
       ...(options.aiCheck === undefined ? {} : { aiCheck: options.aiCheck }),
+      ...(options.webhooks === undefined ? {} : { webhooks: options.webhooks }),
       onRun: (report) => {
         lastRun = report;
       },

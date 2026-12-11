@@ -582,7 +582,7 @@ A reconciliation job in each bank node runs every 10 minutes. It compares the ba
 | Auth, people | Email and password (argon2id) with a secure, httpOnly, SameSite session cookie and a CSRF token; demo sign-in buttons only when `DEMO_MODE=true` |
 | Auth, systems | Per-organisation API keys (`cs_test_…`), stored as SHA-256 hashes, with scopes and last-used tracking |
 | Rate limits | Per key and per IP, stricter on authentication and document upload |
-| Events | Cursor-based event feed that bank nodes and simulators poll. Signed webhooks (HMAC-SHA256 with a timestamp) are a stretch goal |
+| Events | Cursor-based event feed that bank nodes and simulators poll. An organisation may also register a webhook signed with HMAC-SHA256 and a timestamp; the feed stays the source of truth |
 
 ### 8.2 Resources
 
@@ -660,11 +660,11 @@ Every rule is enforced in the API by organisation and role, and checked again on
 | `tx-submit` | Transaction fully witnessed | Submits through Koios after evaluation; idempotent by tx hash |
 | `cardano-indexer` | Every 20 s | Finds titles by the title policy token (never by address alone) and the registry by its auth NFT; stores the block hash of each title's latest transaction and re-syncs the title if that block is rolled back |
 | `tx-confirmations` | Every 20 s | Moves transactions from submitted to confirmed, expired (validity window passed) or failed |
-| `webhook-delivery` | Outbox rows (stretch) | Exponential backoff, signed payloads, dead-letter after 10 attempts |
+| `webhook-delivery` | Every 10 s, when a master key is set | Signed payloads, exponential backoff, dead-letter after 10 attempts |
 
 ### 8.6 Platform data model (main tables)
 
-`organisations`, `users`, `memberships` (user, organisation, role), `api_keys`, `sessions`, `custody_keys`, `titles` (title ID, carrier, holder, status, last tx, block hash), `title_events`, `documents` (hash, storage key, encryption metadata), `ai_checks` (status, report JSON, report hash, signature, ruleset version, model ID), `financing_requests` (title, bank, status; **no amounts**), `listings` (terms as on-chain), `surrender_requests`, `transactions` (CBOR, purpose, witnesses, status, tx hash), `custody_intents` (what a custody key agreed to sign, bound to the transaction body hash), `events` (the cursor-ordered feed behind `GET /v1/events`), `registry_state` (latest decoded registry datum), `idempotency_keys`, `audit_log`; `webhook_endpoints` and `outbox` only if webhooks are built.
+`organisations`, `users`, `memberships` (user, organisation, role), `api_keys`, `sessions`, `custody_keys`, `titles` (title ID, carrier, holder, status, last tx, block hash), `title_events`, `documents` (hash, storage key, encryption metadata), `ai_checks` (status, report JSON, report hash, signature, ruleset version, model ID), `financing_requests` (title, bank, status; **no amounts**), `listings` (terms as on-chain), `surrender_requests`, `transactions` (CBOR, purpose, witnesses, status, tx hash), `custody_intents` (what a custody key agreed to sign, bound to the transaction body hash), `events` (the cursor-ordered feed behind `GET /v1/events`), `registry_state` (latest decoded registry datum), `idempotency_keys`, `audit_log`, `webhook_endpoints` (a URL and a sealed secret; the secret is returned once), `webhook_outbox` (one delivery of one event, written in the same transaction).
 
 ---
 
@@ -793,7 +793,7 @@ The design system uses Tailwind CSS with shadcn/ui components, an accessible pal
 | T14 | Prompt injection in documents | Structured output, grounding, rules decide | AI service |
 | T15 | Custodial key theft or misuse | Envelope encryption, isolated module, intent-bound signing, audit log; production: KMS or HSM | Custody |
 | T16 | API abuse | Per-caller API keys with scopes, rate limits, idempotency on transaction endpoints, input validation | API |
-| T17 | Spoofed events or webhooks | Event feed read with the node's own API key over TLS; webhooks, if built, signed with HMAC and a replay window | API, bank node |
+| T17 | Spoofed events or webhooks | Event feed read with the node's own API key over TLS; webhooks signed with HMAC and a five-minute replay window | API, bank node |
 | T18 | Secrets committed to git | `.env` ignored, `.env.example` only, secret scanning in CI | Repo |
 | T19 | Session hijacking, CSRF, XSS | httpOnly SameSite cookies, CSRF tokens, strict Content Security Policy, output encoding | Web, API |
 | T20 | Chain rollback after a "confirmed" step | Confirmation depth; the indexer re-syncs a title whose block was rolled back | Worker |

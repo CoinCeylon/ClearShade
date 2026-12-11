@@ -37,6 +37,7 @@ import { z } from "zod";
 
 import type { DbTransaction } from "../db/client.js";
 import { aiChecks, events, financingRequests, organisations, titles } from "../db/schema.js";
+import { enqueueWebhookDeliveries } from "../webhooks/outbox.js";
 
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 export type EventData = { [key: string]: JsonValue };
@@ -369,6 +370,13 @@ export async function appendEvents(tx: DbTransaction, list: readonly NewEvent[])
     const [inserted] = await tx.insert(events).values(row).returning({ id: events.id });
     if (inserted !== undefined) ids.push(inserted.id);
   }
+  await enqueueWebhookDeliveries(
+    tx,
+    rows.flatMap((row, index) => {
+      const id = ids[index];
+      return id === undefined ? [] : [{ id, audienceOrgId: row.audienceOrgId, type: row.type }];
+    }),
+  );
   return ids;
 }
 

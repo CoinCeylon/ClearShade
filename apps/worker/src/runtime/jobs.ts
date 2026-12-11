@@ -14,6 +14,7 @@
  * first run is sent at start-up. A periodic run that throws is logged and not retried: the next
  * run is the retry.
  */
+import { deliverDueWebhooks } from "@clearshade/api/db";
 import { AI_CHECK_JOB, AI_CHECK_RETRY } from "@clearshade/shared";
 
 import type { AiCheckDeps } from "../checks/ai-check.job.js";
@@ -58,14 +59,19 @@ export type JobDeps = IndexerDeps & {
   queue: Pick<JobQueue, "send">;
   /** Left out: this worker does not run AI checks, and neither `ai-check` nor its sweep is registered. */
   aiCheck?: AiCheckJobDeps;
+  /** Left out: deliveries stay in the outbox. The feed is still the source of truth. */
+  webhooks?: { masterKey: Buffer; demoMode: boolean };
 };
+
+/** How often due webhooks are sent. A receiver should see an event within a few of these. */
+export const WEBHOOK_EVERY_SECONDS = 10;
 
 /** How often signed transactions are looked for: a Pledge is valid for ten minutes, so soon. */
 export const SUBMIT_EVERY_SECONDS = 5;
 
 /** Every job of the worker. See the note at the top of this file. */
 export function jobDefinitions(deps: JobDeps): JobDefinition[] {
-  const { submitter } = deps;
+  const { submitter, webhooks } = deps;
   return [
     {
       name: "cardano-indexer",
@@ -96,7 +102,24 @@ export function jobDefinitions(deps: JobDeps): JobDefinition[] {
     // The AI document check (#41, #42): sent by the API when an exporter starts a check. The handler
     // throws only for an error worth another attempt, and what it throws carries a code, not a text.
     ...(deps.aiCheck === undefined ? [] : [aiCheckJob(deps.aiCheck), aiCheckSweepJob(deps, deps.aiCheck)]),
+    ...(webhooks === undefined ? [] : [webhookJob(deps, webhooks)]),
   ];
+}
+
+function webhookJob(deps: JobDeps, webhooks: { masterKey: Buffer; demoMode: boolean }): JobDefinition {
+  return {
+    name: "webhook-delivery",
+    everySeconds: WEBHOOK_EVERY_SECONDS,
+    run: async () => {
+      await deliverDueWebhooks({
+        db: deps.db,
+        masterKey: webhooks.masterKey,
+        demoMode: webhooks.demoMode,
+        log: deps.log,
+        ...(deps.now === undefined ? {} : { now: deps.now }),
+      });
+    },
+  };
 }
 
 /**

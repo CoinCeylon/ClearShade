@@ -70,6 +70,8 @@ const EXPECTED: Record<string, string[]> = {
     "last_tx_hash",
     "block_hash",
     "slot",
+    "block_height",
+    "datum",
     "bl_number",
     "carrier_code",
     "bl_number_normalised",
@@ -78,7 +80,17 @@ const EXPECTED: Record<string, string[]> = {
     "doc_salt",
     "doc_sha256",
   ],
-  title_events: ["title_id", "kind", "tx_hash", "block_hash", "slot", "block_time", "data"],
+  title_events: [
+    "title_id",
+    "kind",
+    "tx_hash",
+    "block_hash",
+    "slot",
+    "block_height",
+    "tx_index",
+    "block_time",
+    "data",
+  ],
   documents: [
     "title_id",
     "organisation_id",
@@ -156,6 +168,21 @@ const EXPECTED: Record<string, string[]> = {
     "consumed_tx_hash",
     "created_at",
   ],
+  events: ["id", "audience_org_id", "type", "title_id", "subject_id", "data", "created_at"],
+  registry_state: [
+    "network",
+    "policy_id",
+    "utxo_tx_hash",
+    "utxo_index",
+    "datum",
+    "datum_version",
+    "block_hash",
+    "block_height",
+    "slot",
+    "undecodable_utxo",
+    "created_at",
+    "updated_at",
+  ],
   audit_log: [
     "id",
     "at",
@@ -173,6 +200,8 @@ const EXPECTED: Record<string, string[]> = {
 };
 
 const EXPECTED_INDEXES = [
+  "events_audience_org_id_id_idx",
+  "events_title_id_subject_id_idx",
   "titles_holder_key_hash_idx",
   "titles_status_idx",
   "title_events_title_id_slot_idx",

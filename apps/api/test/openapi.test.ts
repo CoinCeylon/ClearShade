@@ -50,6 +50,7 @@ describe("OpenAPI", () => {
       "GET /readyz",
       "GET /v1/api-keys",
       "GET /v1/auth/session",
+      "GET /v1/events",
       "GET /v1/ping",
       "POST /v1/api-keys",
       "POST /v1/api-keys/{id}/revoke",
@@ -145,6 +146,8 @@ describe("OpenAPI", () => {
       ["/v1/api-keys/{id}/revoke", "post"],
     ] as const)
       expect(security(path, method), `${method} ${path}`).toEqual([{ session: [] }]);
+    // The feed is read by people and by systems.
+    expect(security("/v1/events", "get")).toEqual([{ session: [] }, { apiKey: [] }]);
   });
 
   it("lists the demo routes only in demo mode", async () => {

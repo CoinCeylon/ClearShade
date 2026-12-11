@@ -6,10 +6,12 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 
 import { apiKeyRoutes } from "./api-keys.js";
 import { authRoutes } from "./auth.js";
+import { eventRoutes } from "./events.js";
 import { pingRoutes } from "./ping.js";
 
 export const v1Routes: FastifyPluginAsyncZod = async (app) => {
   await app.register(pingRoutes);
   await app.register(authRoutes);
   await app.register(apiKeyRoutes);
+  await app.register(eventRoutes);
 };

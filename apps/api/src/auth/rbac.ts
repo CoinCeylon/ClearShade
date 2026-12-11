@@ -35,6 +35,8 @@ export const PERMISSIONS = {
   // The caller's own organisation's keys: its organisation admin (checked with `orgAdmin` below).
   "api-key:manage-own": ["carrier", "exporter", "importer", "admin"],
   "title:verify": ["carrier", "exporter", "importer", "bank_node", "admin", "public"],
+  // The event feed of the caller's own organisation (DESIGN §8.2: organisations and bank nodes).
+  "events:read": ["carrier", "exporter", "importer", "bank_node", "admin"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -82,8 +84,8 @@ export function decide(caller: Caller, permission: RoutePermission): Decision {
 }
 
 /**
- * What a key of each role may be given as a scope: the permissions of its role, and the scopes of
- * endpoints that later issues add (the event feed, adding a witness).
+ * What a key of each role may be given as a scope: the permissions of its role, and the scope of
+ * an endpoint that a later issue adds (adding a witness).
  */
 export const KEY_SCOPES = {
   bank_node: [

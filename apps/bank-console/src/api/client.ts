@@ -1,4 +1,4 @@
-import { ApiError, NetworkError, ProblemSchema, type Problem } from "./problem";
+import { ApiError, NetworkError, ProblemSchema, type Problem } from "./problem.js";
 
 /*
  * The only way the console talks to anything: its own bank node, at the address the page came from.
@@ -87,6 +87,9 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   }
   throw new ApiError(problem, Number.isFinite(retryAfter) ? retryAfter : undefined);
 }
+
+/** The options of a request that a caller may cancel. */
+export const withSignal = (signal?: AbortSignal): ApiInit => (signal ? { signal } : {});
 
 /** JSON body helper, so callers do not repeat `JSON.stringify`. */
 export function post<T>(path: string, body?: unknown, init: ApiInit = {}): Promise<T> {

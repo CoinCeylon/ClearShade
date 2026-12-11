@@ -47,7 +47,7 @@ describeWithDatabase("the financing saga", () => {
   beforeEach(async () => {
     // A clean set of cases for every test. The audit log is append-only and stays.
     await database.pool.query(
-      "truncate chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+      "truncate alerts, reconciliation_runs, chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
     );
     world = await sagaWorld(database.db);
   });
@@ -394,7 +394,7 @@ describeWithDatabase("the financing saga", () => {
   it("rejects a request with no report, a report about another title, and a title that is not there", async () => {
     expect(await refusedAtVerify(() => undefined, { report: null })).toBe("report_missing");
     await database.pool.query(
-      "truncate chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+      "truncate alerts, reconciliation_runs, chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
     );
     world = await sagaWorld(database.db);
     expect(
@@ -403,12 +403,12 @@ describeWithDatabase("the financing saga", () => {
       }),
     ).toBe("report_for_another_title");
     await database.pool.query(
-      "truncate chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+      "truncate alerts, reconciliation_runs, chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
     );
     world = await sagaWorld(database.db);
     expect(await refusedAtVerify(() => world.chain.setTitle(TITLE_ID, null))).toBe("title_not_found");
     await database.pool.query(
-      "truncate chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+      "truncate alerts, reconciliation_runs, chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
     );
     world = await sagaWorld(database.db);
     expect(await refusedAtVerify(() => world.chain.titles.set(TITLE_ID, "not_a_title"))).toBe(
@@ -429,7 +429,7 @@ describeWithDatabase("the financing saga", () => {
 
     // Bank B's node: the same shipment, its own database rows, the same registry.
     await database.pool.query(
-      "truncate chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+      "truncate alerts, reconciliation_runs, chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
     );
     const registry = world.midnight;
     world = await sagaWorld(database.db);

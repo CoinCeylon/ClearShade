@@ -34,7 +34,7 @@ describeWithDatabase("the saga at its edges", () => {
   });
   beforeEach(async () => {
     await database.pool.query(
-      "truncate chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+      "truncate alerts, reconciliation_runs, chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
     );
     world = await sagaWorld(database.db);
   });

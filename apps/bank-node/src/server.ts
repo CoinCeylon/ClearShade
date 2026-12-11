@@ -25,6 +25,7 @@ import { createKeyManager } from "./keys/key-manager.js";
 import { startMidnight } from "./midnight/client.js";
 import { sdkWalletOpener } from "./midnight/sdk.js";
 import { createPlatformClient } from "./platform/client.js";
+import { startReconcileJob, type ReconcileJob } from "./reconcile/job.js";
 import { cardanoWiring, createSaga, readCardanoDeployment } from "./saga/wire.js";
 import { readSecretFile } from "./secrets.js";
 import { prepare, startFailureMessage } from "./start.js";
@@ -129,6 +130,10 @@ async function main(): Promise<void> {
   };
 
   let ticking: Promise<unknown> = Promise.resolve();
+  // Reconciliation (#40): every ten minutes, and soon after an event in the platform's feed that
+  // the saga does not act on itself, such as a sale that repaid a loan.
+  const reconcile: ReconcileJob = startReconcileJob({ console: consoleDeps });
+  saga.deps.onEvent = () => reconcile.kick();
   const timers: NodeJS.Timeout[] = [];
   const app = await buildApp(config, {
     pool,
@@ -153,6 +158,7 @@ async function main(): Promise<void> {
       stop: async () => {
         for (const timer of timers) clearInterval(timer);
         await ticking.catch(() => undefined);
+        await reconcile.stop();
         await saga.stop();
       },
     },
@@ -171,6 +177,10 @@ async function main(): Promise<void> {
     setInterval(() => {
       ticking = ticking
         .then(() => tick(consoleDeps))
+        .then((followed) => {
+          // A transaction of this node has landed or lapsed: the books may need to follow.
+          if (followed.changed > 0) reconcile.kick();
+        })
         .catch((error: unknown) => {
           log.warn(
             { reason: error instanceof Error ? error.name : "error" },

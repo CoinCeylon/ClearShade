@@ -357,3 +357,18 @@ pnpm --filter @clearshade/bank-node dev:a                    # http://bank-a.loc
 It needs the bank's Midnight wallet seed (section 5), its member secret and a deployed registry (section 8), the consortium's pepper in `.keys/bank-a/pepper.hex`, and the bank's platform API key. A missing variable or secret file stops the node with the variable's name or the file's path, never a value.
 
 The proof server sees the private inputs of every proof, so it runs beside the bank node on a network the bank controls: this machine by default, or a host named in `PROOF_SERVER_ALLOWED_HOSTS` for a node in a container. A public address is refused.
+
+## 11. Three banks on one machine (#40)
+
+The demo runs Bank A, Bank B and Bank C from one image, each with its own env file (`apps/bank-node/.env.bank-<x>`), database, keys and Midnight private state. The details are in [apps/bank-node/README.md](../apps/bank-node/README.md), under "Three banks on one machine".
+
+```bash
+pnpm onboard:bank --bank a      # and b, c: prepares .keys/bank-<x>/; never overwrites or prints a secret
+pnpm infra:up && pnpm banks:up  # Docker Compose, profile "banks": 127.0.0.1:4101, 4102, 4103
+pnpm banks:dev                  # or without Docker: three node processes
+pnpm banks:down                 # stops the three; their volumes are kept
+```
+
+`pnpm onboard:bank` lists as `todo` the steps that need a network: adding the bank's leaf to the member tree on Midnight (`pnpm deploy:midnight`), adding Bank C to the registry on Cardano (`pnpm registry:update`), and the bank's platform API key. Run it again afterwards; a second run changes nothing.
+
+The three banks share the one proof server of `pnpm infra:up`, so it sees the private inputs of all three. That is acceptable only on one machine, for the demo: in production each bank runs its own.

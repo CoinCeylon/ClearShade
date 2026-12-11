@@ -248,6 +248,7 @@ describe("openapi_document", () => {
         .sort();
       expect(names).toEqual(
         [
+          "GET /api/alerts",
           "GET /api/claims",
           "GET /api/config",
           "GET /api/inbox",
@@ -262,6 +263,7 @@ describe("openapi_document", () => {
           "GET /api/booking/loans/{reference}",
           "GET /healthz",
           "GET /readyz",
+          "POST /api/alerts/{id}/ack",
           "POST /api/auth/sign-in",
           "POST /api/auth/sign-out",
           "POST /api/booking/loans",
@@ -279,6 +281,7 @@ describe("openapi_document", () => {
           "POST /api/mode-a/{id}/confirm-payment",
           "POST /api/mode-a/{id}/sign-release",
           "POST /api/peer/mode-a-terms",
+          "POST /api/reconcile",
           "POST /api/shipments/check",
         ].sort(),
       );

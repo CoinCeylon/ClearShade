@@ -40,7 +40,7 @@ import { witnessesOf } from "./tx.js";
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const TRUNCATE =
-  "truncate chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor";
+  "truncate alerts, reconciliation_runs, chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor";
 const DAY_MS = 86_400_000;
 
 /** TEST VALUE: the importer's key hash. */

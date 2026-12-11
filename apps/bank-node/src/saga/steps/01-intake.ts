@@ -147,7 +147,7 @@ export async function openCase(
 
 /** Reads the event feed from the saved cursor and opens a case for each financing request. */
 export async function pollIntake(
-  deps: Pick<SagaDeps, "db" | "audit" | "clock" | "platform" | "log">,
+  deps: Pick<SagaDeps, "db" | "audit" | "clock" | "platform" | "log" | "onEvent">,
 ): Promise<number> {
   const saved = await deps.db.select({ cursor: eventCursor.cursor }).from(eventCursor);
   const cursor = saved[0]?.cursor ?? null;
@@ -177,6 +177,7 @@ export async function pollIntake(
     });
     if (parsed && !parsed.success)
       deps.log.warn({ eventId: event.id }, "a financing request event could not be read");
+    if (parsed === undefined) deps.onEvent?.(event.type);
   }
   // The feed's own cursor, when it gives one, is where the next read starts.
   const last = events.at(-1)?.id ?? cursor;

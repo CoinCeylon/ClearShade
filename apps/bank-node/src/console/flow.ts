@@ -30,7 +30,13 @@ import type { ConsoleDeps } from "./context.js";
 import { iso } from "./context.js";
 
 export type TxKind =
-  "list" | "cancel_listing" | "cancel_for_enforce" | "enforce" | "confirm_release" | "tusd_mint";
+  | "list"
+  | "cancel_listing"
+  | "cancel_for_enforce"
+  | "enforce"
+  | "confirm_release"
+  | "tusd_mint"
+  | "tusd_burn";
 export type TxRow = typeof chainTxs.$inferSelect;
 
 /** The signing policy refused a transaction the platform built. Carries the reasons' codes. */
@@ -388,6 +394,7 @@ async function onConfirmed(deps: ConsoleDeps, row: TxRow): Promise<void> {
       return;
     }
     case "tusd_mint":
+    case "tusd_burn":
       return;
   }
 }

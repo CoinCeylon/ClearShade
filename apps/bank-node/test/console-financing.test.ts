@@ -37,7 +37,7 @@ describeWithDatabase("financing from the console", () => {
   });
   beforeEach(async () => {
     await database.pool.query(
-      "truncate chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+      "truncate alerts, reconciliation_runs, chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
     );
     world = await consoleWorld(database.db);
   });
@@ -161,7 +161,7 @@ describeWithDatabase("financing from the console", () => {
 
     // Bank B's node: its own rows, the same two chains. The same request reaches it.
     await database.pool.query(
-      "truncate chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+      "truncate alerts, reconciliation_runs, chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
     );
     world = await consoleWorld(database.db, { shared: first });
     await first.close();

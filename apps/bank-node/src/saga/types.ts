@@ -176,6 +176,11 @@ export type SagaDeps = {
   /** Where claim secrets and nonces come from. */
   random: (bytes: number) => Uint8Array;
   log: SagaLog;
+  /**
+   * Told the type of every event in the platform's feed that the saga does not act on itself,
+   * after the cursor has moved past it (#40: a sale may have repaid a loan).
+   */
+  onEvent?: ((type: string) => void) | undefined;
 };
 
 /** A step: looks, acts once, and says what the saga becomes. */

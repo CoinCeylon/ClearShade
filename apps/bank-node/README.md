@@ -11,7 +11,8 @@ Design: [DESIGN §9](../../docs/DESIGN.md#9-bank-node), [§4.3](../../docs/DESIG
 
 This package holds the base (#30): configuration, database, key manager, Midnight client, platform
 client, officer sign-in and health; the financing saga and the signing policy (#31); and the API
-the console calls, with roles and the CSRF check (#39). Reconciliation (#40) is built on it.
+the console calls, with roles and the CSRF check (#39); and reconciliation, with the image and
+the Compose services for three banks (#40).
 
 ## Run one bank
 
@@ -230,7 +231,70 @@ not:
   pepper are in no answer at all.
 - **Not built yet.** `POST /api/loans/{id}/release-pledge` and `POST /api/claims/{id}/renew` answer
   `501`: the platform does not build a `ReleasePledge` transaction yet, and the registry contract
-  has no circuit that renews a claim.
+  has no circuit that renews a claim (see Reconciliation).
+
+## Reconciliation
+
+Every ten minutes, give or take a tenth, the node compares its own books with the two chains
+(`src/reconcile/`, #40). It also runs a few seconds after an event in the platform's feed that the
+saga does not act on itself, after one of the node's own transactions lands, and when an approver
+asks (`POST /api/reconcile`). One run at a time for each bank: a Postgres advisory lock makes a
+second run step aside. Each run leaves a row in `reconciliation_runs` with counts and reason
+codes, never an amount or a client.
+
+A claim's time is Midnight's latest block time and a pledge's time is the time of Cardano's tip;
+the node's own clock only tells how long a case has been waiting. What a run does:
+
+- **Renews a claim** that expires within 14 days while the loan still needs it (the title is
+  pledged to the loan's key, or the loan is active or enforced). The new expiry is 30 days later,
+  rounded up to a whole week so that it does not show the tenor, and never past the registry's
+  lifetime cap. At the cap the run raises a critical alert instead; it warns 30 days before.
+  A claim that has expired is never registered again by the job.
+- **Closes a loan a sale repaid.** When the title is `Active`, held by the buyer of the bank's
+  atomic-swap listing, and the transaction that moved it paid tUSD-D to the loan's one-time key,
+  the loan becomes `repaid`, the claim is given up through the release guard, and the tokens are
+  burnt where they were paid. The platform builds the burn; the signing policy checks it against
+  what the chain shows at that key before the one-time key signs.
+- **Gives up a claim nothing needs**, through the release guard, which reads Cardano again and
+  refuses while the title is pledged to the bank's key.
+- **Raises alerts**: a pledge with no live claim, a loan with no claim, a loan whose pledge is
+  gone, a claim no loan needs, a pledge on one of the bank's keys that no loan explains, a loan
+  that can be enforced, a claim near or at the cap, a renewal that did not go through. One alert
+  for each condition however many runs see it; it resolves itself when the condition is gone.
+  `GET /api/alerts` lists the live ones and `POST /api/alerts/{id}/ack` records that an officer
+  has seen one.
+
+Two parts wait for other work and are tested with stand-ins only. The registry contract has no
+circuit that renews a claim, so on a real node a renewal that falls due raises the critical alert
+`renewal_failed` and changes nothing. And looking for pledges on the bank's keys that no loan
+explains needs a reader of every title on Cardano, which the Koios reader does not have.
+
+## Three banks on one machine
+
+One image, three configurations. Each bank has its own env file, database, keys and Midnight
+private state; the consoles are on `http://bank-a.localhost:4101`, `http://bank-b.localhost:4102`
+and `http://bank-c.localhost:4103`.
+
+```sh
+pnpm onboard:bank --bank a          # and b, c: what each node needs under .keys/; safe to repeat
+pnpm infra:up && pnpm banks:up      # Docker: builds infra/bank-node.Dockerfile, starts the three
+pnpm banks:dev                      # or without Docker: three processes, node --env-file=.env.bank-<x>
+```
+
+`pnpm onboard:bank` makes the bank's member secret if there is none, records its audit tag for the
+consortium, copies the consortium's pepper, and writes the secret the bank's node shares with each
+other bank's node (`--peers compose` when the nodes reach each other by service name). It never
+overwrites or prints a secret, and a second run changes nothing. Three steps need a network and
+are listed as `todo` with the command for each: the member tree on Midnight (`pnpm
+deploy:midnight`), Bank C in the registry on Cardano (`pnpm registry:update`) and the bank's
+platform API key.
+
+Under Compose (`infra/docker-compose.banks.yml`, profile `banks`) every port is published on
+`127.0.0.1` only, the keys are mounted read-only, each bank has a named volume for its Midnight
+private state, and the three reach the one proof server by its service name. The image keeps the
+repository's layout under `/app`, so the relative paths of an env file mean the same as with
+`pnpm banks:dev`; the node runs as the unprivileged user `node`, and nothing secret is in the
+image (`.dockerignore` keeps `.keys/`, `.env*` and `.data/` out of the build).
 
 ## Tests
 
@@ -262,5 +326,8 @@ run the same calls against the local network.
 - Each bank keeps its own Midnight private-state directory (`PRIVATE_STATE_DIR`). Back it up with
   the bank's database: without both, the bank cannot prove that a claim is its own, and so cannot
   release it.
+- The three banks of the demo share one proof server (`pnpm banks:up`). It sees the private inputs
+  of every proof, so here it sees those of all three banks. That is acceptable only because the
+  demo runs on one machine. In production each bank runs its own, on a network it controls.
 - The sign-in limit is kept in memory, per process. It is enough for one node per bank; several
   nodes behind a balancer need a shared store.

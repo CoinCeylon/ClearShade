@@ -255,7 +255,7 @@ export const chainTxs = pgTable(
   "chain_txs",
   {
     id: id(),
-    /** list, cancel_listing, cancel_for_enforce, enforce, confirm_release, tusd_mint. */
+    /** list, cancel_listing, cancel_for_enforce, enforce, confirm_release, tusd_mint, tusd_burn. */
     kind: text("kind").notNull(),
     loanId: uuid("loan_id").references(() => loans.id),
     listingId: uuid("listing_id"),
@@ -309,7 +309,7 @@ export const listings = pgTable(
     paymentRef: text("payment_ref"),
     /** Importer's bank: which peer node sent the terms. Never shown on a screen. */
     peerId: text("peer_id"),
-    /** awaiting_approval, listing, listed, cancelling, cancelled, releasing, released, expired. */
+    /** awaiting_approval, listing, listed, cancelling, cancelled, releasing, released, sold, expired. */
     state: text("state").notNull(),
     createdAt: createdAt(),
     updatedAt: at("updated_at").notNull().defaultNow(),
@@ -335,4 +335,56 @@ export const idempotencyKeys = pgTable(
     createdAt: createdAt(),
   },
   (table) => [uniqueIndex("idempotency_keys_officer_key").on(table.officerId, table.key)],
+);
+
+/**
+ * Something the reconciliation job found that an officer must see (#40). One live row per
+ * condition, however many runs see it: `dedupe_key` is unique among the rows that are not
+ * resolved. A row is resolved by the job once its condition is gone.
+ */
+export const alerts = pgTable(
+  "alerts",
+  {
+    id: id(),
+    /** One of the job's alert types: cap_reached, pledge_without_claim and the others. */
+    type: text("type").notNull(),
+    /** info, warning or critical. */
+    severity: text("severity").notNull(),
+    /** What it is about: a loan ID, or a title ID for a pledge no loan explains. */
+    subject: text("subject").notNull(),
+    loanId: uuid("loan_id").references(() => loans.id),
+    claimId: uuid("claim_id").references(() => claims.id),
+    /** open, acknowledged or resolved. */
+    status: text("status").notNull().default("open"),
+    dedupeKey: text("dedupe_key").notNull(),
+    firstSeen: at("first_seen").notNull(),
+    lastSeen: at("last_seen").notNull(),
+    acknowledgedAt: at("acknowledged_at"),
+    /** The officer's ID. */
+    acknowledgedBy: text("acknowledged_by"),
+    resolvedAt: at("resolved_at"),
+  },
+  (table) => [
+    uniqueIndex("alerts_live_dedupe_key")
+      .on(table.dedupeKey)
+      .where(sql`status <> 'resolved'`),
+    index("alerts_status").on(table.status),
+    check("alerts_status_known", sql`${table.status} in ('open', 'acknowledged', 'resolved')`),
+    check("alerts_severity_known", sql`${table.severity} in ('info', 'warning', 'critical')`),
+  ],
+);
+
+/** One run of the reconciliation job (#40): when, what started it, and counts of what it did. */
+export const reconciliationRuns = pgTable(
+  "reconciliation_runs",
+  {
+    id: id(),
+    startedAt: at("started_at").notNull(),
+    finishedAt: at("finished_at"),
+    /** timer, officer or event. */
+    trigger: text("trigger").notNull(),
+    /** Counts and reason codes only: no amount, no client, no bill number. */
+    summary: jsonb("summary"),
+  },
+  (table) => [index("reconciliation_runs_finished_at").on(table.finishedAt)],
 );

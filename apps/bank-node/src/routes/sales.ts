@@ -209,7 +209,7 @@ export function salesRoutes(
     const peer = deps.peers.find((candidate) => candidate.keyHash === row.buyerBank);
     const state = ["awaiting_approval", "listing", "listed", "cancelling", "cancelled"].includes(row.state)
       ? (row.state as z.infer<typeof Listing>["state"])
-      : row.state === "released" || row.state === "expired"
+      : row.state === "released" || row.state === "sold" || row.state === "expired"
         ? "cancelled"
         : "listed";
     return {

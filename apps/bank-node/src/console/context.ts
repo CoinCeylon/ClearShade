@@ -8,6 +8,7 @@ import type { KeyManager } from "../keys/key-manager.js";
 import type { Fetch, PlatformClient } from "../platform/client.js";
 import type { SagaRunner } from "../saga/runner.js";
 import type { SagaDeps } from "../saga/types.js";
+import type { ReconcileDeps } from "../reconcile/snapshot.js";
 
 /** Another bank's node, for Mode A terms. The secret is shared by the two banks and nobody else. */
 export type Peer = {
@@ -41,6 +42,8 @@ export type ConsoleDeps = {
   loanSystemKey?: string | undefined;
   /** The tUSD-D token and the output that holds its script, for the demo faucet. */
   deposit?: { unit: string; scriptRef: OutRef } | null;
+  /** What the reconciliation job (#40) needs beyond the above. Left out: it does without. */
+  reconcile?: Omit<ReconcileDeps, "console"> | undefined;
 };
 
 /** An amount in minor units as a decimal with two places: 1234567n is "12345.67". */

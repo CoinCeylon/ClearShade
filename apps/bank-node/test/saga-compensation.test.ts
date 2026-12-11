@@ -36,7 +36,7 @@ describeWithDatabase("compensation, recovery and the release guard", () => {
   });
   beforeEach(async () => {
     await database.pool.query(
-      "truncate chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+      "truncate alerts, reconciliation_runs, chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
     );
     world = await sagaWorld(database.db);
   });
@@ -608,7 +608,7 @@ describeWithDatabase("compensation, recovery and the release guard", () => {
   it("allows the release when the title is pledged to another lender, listed without a pledge, or gone", async () => {
     for (const next of ["other-lender", "listed-free", "gone"] as const) {
       await database.pool.query(
-        "truncate chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+        "truncate alerts, reconciliation_runs, chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
       );
       world = await sagaWorld(database.db);
       const claim = await pledgedLoan();

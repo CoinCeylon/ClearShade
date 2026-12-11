@@ -51,6 +51,9 @@ const EXPECTED: Record<string, "public" | "officer" | "approver" | "peer" | "loa
   "GET /api/listings/pending": "officer",
   "POST /api/listings/:id/approve": "approver",
   "POST /api/listings/:id/cancel": "approver",
+  "GET /api/alerts": "officer",
+  "POST /api/alerts/:id/ack": "officer",
+  "POST /api/reconcile": "approver",
   "POST /api/peer/mode-a-terms": "peer",
   "GET /api/mode-a": "officer",
   "POST /api/mode-a/:id/confirm-payment": "approver",
@@ -72,7 +75,7 @@ describeWithDatabase("who may call the console API", () => {
   });
   beforeEach(async () => {
     await database.pool.query(
-      "truncate chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+      "truncate alerts, reconciliation_runs, chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
     );
     // Bank C in demo mode with a loan system: the one node that has every route there is.
     world = await consoleWorld(database.db, { bank: "bank-c", demoMode: true });

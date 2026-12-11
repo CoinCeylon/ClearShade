@@ -32,6 +32,7 @@ import { pledgeOn } from "../src/policy/title-actions.js";
 import type { TestApp } from "./helpers.js";
 import { testApp } from "./helpers.js";
 import {
+  burnTxModel,
   DEPOSIT_SCRIPT_REF,
   DEPOSIT_UNIT,
   encodeTx,
@@ -206,6 +207,31 @@ export class ConsolePlatform extends FakePlatform {
           recipient: addressHex(request.recipient),
           quantity: BigInt(request.quantity),
           signer: this.mintSigner,
+          nowMs: this.clock.now(),
+        }),
+      ),
+    );
+  };
+
+  /** The in-place burn of what a sale paid a one-time key: built from what the chain shows there. */
+  requestTusdBurnTransaction = (
+    request: { holder: string },
+    idempotencyKey: string,
+  ): Promise<PendingTransaction> => {
+    this.received.push({ call: "requestTusdBurnTransaction", id: "", body: request, idempotencyKey });
+    this.fail("requestTusdBurnTransaction");
+    const address = `60${request.holder}`;
+    const payment = [...this.chain.outputsByRef.values()].find(
+      (output) => !output.spent && output.address === address && (output.assets.get(DEPOSIT_UNIT) ?? 0n) > 0n,
+    );
+    if (payment === undefined)
+      return Promise.reject(new PlatformProblem(404, { title: "Nothing to burn at that key" }));
+    return Promise.resolve(
+      this.keep(
+        burnTxModel({
+          payment,
+          quantity: payment.assets.get(DEPOSIT_UNIT) ?? 0n,
+          signer: request.holder,
           nowMs: this.clock.now(),
         }),
       ),

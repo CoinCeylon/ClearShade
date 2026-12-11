@@ -36,6 +36,7 @@ import { bookingRoutes } from "./routes/booking.js";
 import { demoRoutes } from "./routes/demo.js";
 import { financingRoutes } from "./routes/financing.js";
 import { loanRoutes } from "./routes/loans.js";
+import { alertRoutes } from "./routes/alerts.js";
 import { salesRoutes } from "./routes/sales.js";
 import type { Scrubber } from "./scrubber.js";
 
@@ -128,6 +129,7 @@ export async function buildApp(config: Config, deps: AppDeps) {
     await app.register(financingRoutes, routes);
     await app.register(loanRoutes, routes);
     await app.register(salesRoutes, routes);
+    await app.register(alertRoutes, routes);
     await app.register(demoRoutes, routes);
     if (deps.console.loanSystemKey !== undefined)
       await app.register(bookingRoutes, { ...routes, key: deps.console.loanSystemKey });

@@ -21,6 +21,7 @@ export const API_TAGS = [
   { name: "Loans", description: "The portfolio, one loan, enforcement." },
   { name: "Claims", description: "Claims in the financing registry, and the check of one shipment." },
   { name: "Sales", description: "Listings and bank-confirmed (Mode A) sales." },
+  { name: "Reconciliation", description: "Alerts of the reconciliation job, and a run on demand." },
   { name: "Peers", description: "Messages from another bank's node, authenticated by an HMAC." },
   { name: "Loan booking", description: "For the bank's own loan system, with its own API key." },
   { name: "Demo", description: "Only in demo mode." },

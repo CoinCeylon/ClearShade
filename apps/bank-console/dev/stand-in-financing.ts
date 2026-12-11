@@ -5,7 +5,7 @@
  * the steps of DESIGN §7.1 by the seconds since approval, so the screens can be watched and
  * tested. Transaction hashes are random and exist on no chain, so explorer links lead nowhere.
  *
- * The paths are the ones in issue #39. TODO(#39): delete with the rest of this folder.
+ * The paths are the ones in issue #39. Kept for work on the screens (see stand-in.ts).
  */
 import { createHash, randomBytes } from "node:crypto";
 

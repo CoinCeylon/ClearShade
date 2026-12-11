@@ -6,7 +6,7 @@
  * Fictional companies, amounts and bill numbers, held in memory. Transaction hashes exist on no
  * chain. `GET /api/portfolio`, `/api/claims`, `/api/alerts` and `POST /api/loans/:id/enforce` are
  * the paths in issues #39 and #40; `GET /api/loans/:id` and `POST /api/shipments/check` are
- * proposals for #39. TODO(#39): delete with the rest of this folder.
+ * proposals for #39. Kept for work on the screens (see stand-in.ts).
  */
 import { createHash, randomBytes } from "node:crypto";
 

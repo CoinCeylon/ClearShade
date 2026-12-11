@@ -20,7 +20,7 @@ import { hashPassword, verifyPassword } from "../auth/passwords.js";
 import { createRateLimiter } from "../auth/rate-limit.js";
 import type { Officer } from "../auth/sessions.js";
 import { officers } from "../db/schema.js";
-import { ProblemError, rateLimited, unauthenticated } from "../http/errors.js";
+import { forbidden, ProblemError, rateLimited, unauthenticated } from "../http/errors.js";
 import { CSRF_HEADER, sameSecret } from "../http/guard.js";
 
 const SignInBody = z.strictObject({
@@ -69,7 +69,13 @@ export async function authRoutes(instance: FastifyInstance, options: AuthOptions
   // These two write their own audit rows, with the officer and never the password.
   const own = { access: "public", audit: false } as const;
 
+  // With CONSOLE_ORIGIN set, the session cookie is set for that host and no other.
+  const consoleOrigin = app.config.CONSOLE_ORIGIN;
+  const consoleHost = consoleOrigin === undefined ? undefined : new URL(consoleOrigin).host;
+
   app.post("/auth/sign-in", { config: own, schema: { body: SignInBody } }, async (request, reply) => {
+    if (consoleHost !== undefined && request.headers.host !== consoleHost)
+      throw forbidden(`Open this bank's console at ${consoleOrigin ?? ""} to sign in.`);
     const email = request.body.email.trim().toLowerCase();
 
     // The address first: an address over its limit cannot use up an officer's attempts.

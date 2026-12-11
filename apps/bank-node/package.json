@@ -29,7 +29,8 @@
     "keys:init": "tsx src/cli/keys-init.ts",
     "seed": "tsx src/cli/seed.ts",
     "saga:approve": "tsx src/cli/saga-approve.ts",
-    "openapi": "tsx src/cli/openapi.ts"
+    "openapi": "tsx src/cli/openapi.ts",
+    "console:preview": "tsx test/console-preview.ts"
   },
   "dependencies": {
     "@clearshade/cardano": "workspace:*",

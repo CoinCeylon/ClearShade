@@ -1,7 +1,7 @@
 /*
  * The stand-in's Cardano transactions. Like its saga, each one is a clock: it is built, collects
  * its signatures, is sent, and is confirmed by the seconds that have passed. No chain is involved
- * and the hashes exist nowhere. TODO(#39): delete with the rest of this folder.
+ * and the hashes exist nowhere. Kept for work on the screens (see stand-in.ts).
  */
 
 export type StandInSigner = "importer_bank" | "holder" | "lender";

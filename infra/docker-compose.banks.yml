@@ -36,6 +36,9 @@ services:
       # The platform API runs on the host (pnpm dev) unless BANKS_PLATFORM_API_URL says otherwise.
       PLATFORM_API_URL: ${BANKS_PLATFORM_API_URL:-http://host.docker.internal:4000}
       CONSOLE_DIST: /app/apps/bank-console/dist
+      # The one address the console is opened on: a page asked for as "localhost" is sent there,
+      # so no bank's session cookie is ever set for a name the other ports share.
+      CONSOLE_ORIGIN: http://bank-a.localhost:4101
     ports: ["127.0.0.1:4101:4101"]
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
@@ -64,6 +67,7 @@ services:
     environment:
       <<: *bank-environment
       PORT: "4102"
+      CONSOLE_ORIGIN: http://bank-b.localhost:4102
       DATABASE_URL: postgres://bank_b:${BANK_B_DB_PASSWORD:?set BANK_B_DB_PASSWORD in .env}@postgres:5432/bank_b
     ports: ["127.0.0.1:4102:4102"]
     volumes:
@@ -77,6 +81,7 @@ services:
     environment:
       <<: *bank-environment
       PORT: "4103"
+      CONSOLE_ORIGIN: http://bank-c.localhost:4103
       DATABASE_URL: postgres://bank_c:${BANK_C_DB_PASSWORD:?set BANK_C_DB_PASSWORD in .env}@postgres:5432/bank_c
     ports: ["127.0.0.1:4103:4103"]
     volumes:

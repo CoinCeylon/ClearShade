@@ -4,7 +4,7 @@
  *
  * Fictional companies, keys, amounts and accounts, held in memory. The exporter is not here: its
  * signature arrives by the clock, a moment after it is asked for. The paths are the ones in issue
- * #39; the bodies and answers are proposals. TODO(#39): delete with the rest of this folder.
+ * #39; the bodies and answers are proposals. Kept for work on the screens (see stand-in.ts).
  */
 import { randomBytes } from "node:crypto";
 

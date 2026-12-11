@@ -35,12 +35,24 @@ type Pending = {
 };
 
 /** A pledged title listed for a bank-confirmed sale to the importer, confirmed by Bank B: built, signed, landed. */
+/** Records Bank B's key in the registry on its organisation, as the seed does from configuration. */
+const recordBankKey = (
+  scene: IssuedScene,
+  slug = "bank-b",
+  keyHash: string | null = BUYER_BANK_KEY.keyHash,
+) =>
+  scene.world.seeded.database.admin.query("update organisations set registry_key_hash = $2 where slug = $1", [
+    slug,
+    keyHash,
+  ]);
+
 async function listedForBanks(scene: PledgedScene): Promise<string> {
+  await recordBankKey(scene);
+  // The buyer's bank is named as the portals name it: by its organisation, and nothing else.
   const proposal = {
     settlement: "bank_confirmed",
     buyerOrganisationId: scene.world.org["demo-imports-hamburg"],
     buyerBankOrganisationId: scene.world.org["bank-b"],
-    buyerBankKeyHash: BUYER_BANK_KEY.keyHash,
     expiresAt: scene.world.now().getTime() + 3 * DAY,
   };
   // The terms of a pledged title, however well-formed, are refused and kept nowhere.
@@ -115,7 +127,17 @@ describe.skipIf(!found.ok)("releasing a bank-confirmed sale: the bank asks first
       settlement: "bank_confirmed",
       status: "open",
       termsHash: TERMS_HASH,
+      buyerBank: { id: scene.world.org["bank-b"], name: "Bank B (Colombo)" },
     });
+    // The seller and the buyer are told which bank it is too. Nobody is told who the lender is.
+    for (const cookie of [scene.exporter.cookie, scene.importer.cookie]) {
+      const seen = await scene.get({ cookie }, `/v1/listings/${listingId}`);
+      expect(seen.json()).toMatchObject({
+        buyerBank: { id: scene.world.org["bank-b"], name: "Bank B (Colombo)" },
+      });
+      expect(seen.body).not.toContain("Bank A");
+      expect(seen.body).not.toContain(scene.world.org["bank-a"]);
+    }
     expect(await nodeB().getListings()).toEqual([]);
     // Approved and on Cardano: it no longer waits for Bank A either.
     expect(await nodeA().getListings()).toEqual([]);
@@ -142,7 +164,6 @@ describe.skipIf(!found.ok)("releasing a bank-confirmed sale: the bank asks first
         settlement: "bank_confirmed",
         buyerOrganisationId: scene.world.org["demo-imports-hamburg"],
         buyerBankOrganisationId: scene.world.org["bank-b"],
-        buyerBankKeyHash: BUYER_BANK_KEY.keyHash,
         expiresAt: scene.world.now().getTime() + DAY,
         price: "50000",
       }),
@@ -382,15 +403,68 @@ describe.skipIf(!found.ok)("a bank-confirmed sale of a title that is not pledged
           settlement: "bank_confirmed",
           buyerOrganisationId: scene.world.org["demo-imports-hamburg"],
           buyerBankOrganisationId: scene.world.org["bank-b"],
-          buyerBankKeyHash: BUYER_BANK_KEY.keyHash,
           expiresAt: scene.world.now().getTime() + 3 * DAY,
           terms: TERMS,
           ...changes,
         });
-      // No terms, a lender's share where there is no lender, a bank that is not in the registry.
+      const refusedFor = async (changes: Record<string, unknown>, reason: RegExp) => {
+        const problem = expectProblem(await propose(changes), 400, "validation-error");
+        expect(JSON.stringify(problem.errors)).toMatch(reason);
+      };
+      const banks = async (purpose: string) =>
+        (await scene.get({ cookie: scene.exporter.cookie }, `/v1/banks?purpose=${purpose}`)).json<
+          { id: string; name: string }[]
+        >();
+
+      // The bank has no key on record: it cannot be the buyer's bank, and the picker does not offer it.
+      await refusedFor({}, /no key in the Cardano registry on record/);
+      expect(await banks("settlement")).toEqual([]);
+      expect((await banks("financing")).map((bank) => bank.name)).toEqual([
+        "Bank A (Colombo)",
+        "Bank B (Colombo)",
+        "Bank C (Hamburg)",
+      ]);
+      // A key on record that the registry does not list as a bank.
+      await recordBankKey(scene, "bank-b", STRANGER_KEY.keyHash);
+      await refusedFor({}, /not a bank in the Cardano registry now/);
+      expect(await banks("settlement")).toEqual([]);
+      await recordBankKey(scene);
+      expect(await banks("settlement")).toEqual([
+        { id: scene.world.org["bank-b"], name: "Bank B (Colombo)" },
+      ]);
+      // Not a bank at all; another key than the bank's; nobody named.
+      await refusedFor({ buyerBankOrganisationId: scene.world.org["demo-ocean-line"] }, /not a member bank/);
+      await refusedFor({ buyerBankKeyHash: STRANGER_KEY.keyHash }, /not the key on record/);
+      await refusedFor({ buyerBankOrganisationId: undefined }, /name the buyer's bank/);
+      // The indexed registry decides: where the worker has indexed one without this bank, it is refused,
+      // whatever the chain in memory holds.
+      const admin = scene.world.seeded.database.admin;
+      const indexRegistry = (bankKeys: string[]) =>
+        admin.query(
+          `insert into registry_state (network, policy_id, utxo_tx_hash, utxo_index, datum, datum_version, block_hash, block_height, slot)
+           values ('preprod', $1, $2, 0, $3, 1, $4, 1, 1)
+           on conflict (network) do update set datum = excluded.datum`,
+          [
+            "a1".repeat(28),
+            "a2".repeat(32),
+            JSON.stringify({ version: 1, carriers: [], banks: bankKeys }),
+            "a3".repeat(32),
+          ],
+        );
+      await indexRegistry([STRANGER_KEY.keyHash]);
+      await refusedFor({}, /not a bank in the Cardano registry now/);
+      expect(await banks("settlement")).toEqual([]);
+      await indexRegistry([BUYER_BANK_KEY.keyHash]);
+
+      // No terms, a lender's share where there is no lender.
       expectProblem(await propose({ terms: undefined }), 400, "validation-error");
       expectProblem(await propose({ terms: { ...TERMS, lender_amount: 1 } }), 400, "validation-error");
-      expectProblem(await propose({ buyerBankKeyHash: STRANGER_KEY.keyHash }), 400, "validation-error");
+      // Named by its key alone still works, and finds the bank the key belongs to.
+      expectProblem(
+        await propose({ buyerBankOrganisationId: undefined, buyerBankKeyHash: STRANGER_KEY.keyHash }),
+        400,
+        "validation-error",
+      );
       expect(
         (await scene.world.seeded.database.admin.query("select 1 from listings where status <> 'withdrawn'"))
           .rowCount,
@@ -431,7 +505,12 @@ describe.skipIf(!found.ok)("a bank-confirmed sale of a title that is not pledged
         terms?: unknown;
         termsSalt?: string;
       }>();
-      expect(forBank).toMatchObject({ terms: TERMS, termsSalt: row?.terms_salt, termsHash: expected });
+      expect(forBank).toMatchObject({
+        terms: TERMS,
+        termsSalt: row?.terms_salt,
+        termsHash: expected,
+        buyerBank: { id: scene.world.org["bank-b"], name: "Bank B (Colombo)" },
+      });
       const forBuyer = (await scene.get({ cookie: scene.importer.cookie }, `/v1/listings/${listingId}`)).json<
         Record<string, unknown>
       >();

@@ -26,7 +26,6 @@ import {
   buildBuy,
   buildCancelListing,
   buildList,
-  findRegistryUtxo,
   findTitleUtxo,
   ListingNotExpiredError,
   paymentKeyHash,
@@ -51,6 +50,7 @@ import {
 } from "../transactions/service.js";
 import { PLATFORM_WINDOWS, refusal, type TitleActionDeps } from "./actions.js";
 import { holderKeysOf, lenderOrganisationOf, linkedWalletOf, organisationOfHolderKey } from "./parties.js";
+import { registryBanks } from "./registry.js";
 
 const DAY_MS = 24 * 60 * 60_000;
 /** A listing may run for 30 days at most. */
@@ -89,8 +89,10 @@ export type ListingProposal = {
     | { kind: "atomic_swap"; price: bigint }
     | {
         kind: "bank_confirmed";
-        buyerBankKeyHash: string;
+        /** The buyer's bank, as a member bank of the platform: the documented way. */
         buyerBankOrganisationId?: string;
+        /** Or its key in the registry. With both, they must be the same bank. */
+        buyerBankKeyHash?: string;
         /** An unpledged title only: the terms the platform hashes. */
         terms?: ModeATerms;
       };
@@ -112,6 +114,56 @@ export function createSaleActions(deps: SaleDeps) {
     } catch (error) {
       throw refusal(error);
     }
+  }
+
+  /**
+   * The buyer's bank of a bank-confirmed sale: its key in the registry and, where the platform
+   * knows it, its organisation. The key comes from the organisation's row; that it is a bank in the
+   * registry now comes from the registry, and from nowhere else.
+   */
+  async function buyerBankOf(named: {
+    buyerBankOrganisationId?: string;
+    buyerBankKeyHash?: string;
+  }): Promise<{ keyHash: string; organisationId: string | null }> {
+    let keyHash = named.buyerBankKeyHash;
+    let organisationId: string | null = null;
+    if (named.buyerBankOrganisationId !== undefined) {
+      const [bank] = await db
+        .select({ kind: organisations.kind, registryKeyHash: organisations.registryKeyHash })
+        .from(organisations)
+        .where(eq(organisations.id, named.buyerBankOrganisationId));
+      if (bank === undefined || bank.kind !== "bank")
+        throw invalid("buyerBankOrganisationId", "not a member bank on the platform");
+      if (bank.registryKeyHash === null)
+        throw invalid(
+          "buyerBankOrganisationId",
+          "this bank has no key in the Cardano registry on record, so it cannot confirm a payment",
+        );
+      if (keyHash !== undefined && keyHash !== bank.registryKeyHash)
+        throw invalid("buyerBankKeyHash", "not the key on record for the bank named");
+      keyHash = bank.registryKeyHash;
+      organisationId = named.buyerBankOrganisationId;
+    } else if (keyHash !== undefined) {
+      // Named by its key alone: the organisation, if the platform knows whose key it is.
+      const [bank] = await db
+        .select({ id: organisations.id })
+        .from(organisations)
+        .where(eq(organisations.registryKeyHash, keyHash));
+      organisationId = bank?.id ?? null;
+    }
+    if (keyHash === undefined) throw invalid("buyerBankOrganisationId", "name the buyer's bank");
+    let banks: string[];
+    try {
+      banks = await registryBanks(db, chain, contracts);
+    } catch (error) {
+      throw refusal(error);
+    }
+    if (!banks.includes(keyHash))
+      throw invalid(
+        named.buyerBankOrganisationId === undefined ? "buyerBankKeyHash" : "buyerBankOrganisationId",
+        "this bank's key is not a bank in the Cardano registry now",
+      );
+    return { keyHash, organisationId };
   }
 
   /** Builds the List for a listing row, with the holder signing through custody. */
@@ -172,6 +224,9 @@ export function createSaleActions(deps: SaleDeps) {
   return {
     findListing,
 
+    /** The key hashes that are banks in the Cardano registry now. */
+    registryBankKeys: (): Promise<string[]> => registryBanks(db, chain, contracts),
+
     /** Item 5: the holder offers a title to one buyer. */
     async proposeListing(
       input: ListingProposal,
@@ -224,17 +279,10 @@ export function createSaleActions(deps: SaleDeps) {
       }
 
       let ownTerms: { terms: ModeATerms; salt: string; hash: string } | undefined;
+      let buyerBank: { keyHash: string; organisationId: string | null } | undefined;
       if (input.settlement.kind === "bank_confirmed") {
         const { settlement } = input;
-        // The buyer's bank confirms the payment with its key in the registry: it must be there.
-        let registry;
-        try {
-          registry = await findRegistryUtxo(reader);
-        } catch (error) {
-          throw refusal(error);
-        }
-        if (!registry.datum.banks.includes(settlement.buyerBankKeyHash))
-          throw invalid("buyerBankKeyHash", "not a bank in the registry");
+        buyerBank = await buyerBankOf(settlement);
         // The terms of a pledged title are the lender's to hash. The platform takes none of them.
         if (pledged && settlement.terms !== undefined)
           throw invalid("terms", "never sent for a pledged title: its lender approves with their hash");
@@ -279,8 +327,8 @@ export function createSaleActions(deps: SaleDeps) {
             : {
                 ...base,
                 mode: "bank_confirmed",
-                buyerBankKeyHash: input.settlement.buyerBankKeyHash,
-                buyerBankOrgId: input.settlement.buyerBankOrganisationId ?? null,
+                buyerBankKeyHash: buyerBank?.keyHash ?? "",
+                buyerBankOrgId: buyerBank?.organisationId ?? null,
                 ...(ownTerms === undefined
                   ? { status: "awaiting_lender" }
                   : {
@@ -318,7 +366,7 @@ export function createSaleActions(deps: SaleDeps) {
                 ? { kind: "AtomicSwap", price: input.settlement.price, lenderAmount: 0n }
                 : {
                     kind: "BankConfirmed",
-                    buyerBank: input.settlement.buyerBankKeyHash,
+                    buyerBank: buyerBank?.keyHash ?? "",
                     termsHash: ownTerms?.hash ?? "",
                   },
           },

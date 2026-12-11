@@ -19,7 +19,7 @@ const kit = drizzleKit as unknown as {
 
 /** Every table of the issue, with the columns it names. A table may have more (`id`, `created_at`). */
 const EXPECTED: Record<string, string[]> = {
-  organisations: ["slug", "name", "kind", "carrier_code", "country"],
+  organisations: ["slug", "name", "kind", "carrier_code", "country", "registry_key_hash"],
   users: ["email", "password_hash", "display_name", "disabled_at", "last_sign_in_at"],
   memberships: ["user_id", "organisation_id", "role"],
   api_keys: [

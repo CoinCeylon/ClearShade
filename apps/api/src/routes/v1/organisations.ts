@@ -14,11 +14,12 @@
  * refused, as is the public.
  */
 import type { FastifyPluginCallbackZod } from "fastify-type-provider-zod";
-import { asc, inArray } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 
 import { organisations } from "../../db/schema.js";
 import { problemResponses } from "../../errors.js";
+import { indexedRegistryBanks } from "../../titles/registry.js";
 
 const Query = z.strictObject({
   role: z.enum(["exporter", "importer"]).optional().describe("Only organisations of this kind."),
@@ -27,6 +28,16 @@ const Query = z.strictObject({
 const Organisations = z
   .array(z.strictObject({ id: z.uuid(), name: z.string() }))
   .describe("Organisations that can hold a title, by name.");
+
+const BanksQuery = z.strictObject({
+  purpose: z
+    .enum(["financing", "settlement"])
+    .optional()
+    .describe("`settlement`: only banks that are in the Cardano registry now."),
+});
+const Banks = z
+  .array(z.strictObject({ id: z.uuid(), name: z.string() }))
+  .describe("Member banks, by name. No key and no address: an ID and a name each.");
 
 export const organisationRoutes: FastifyPluginCallbackZod = (app, _options, done) => {
   const { db } = app.deps;
@@ -50,6 +61,43 @@ export const organisationRoutes: FastifyPluginCallbackZod = (app, _options, done
         .from(organisations)
         .where(inArray(organisations.kind, [...kinds]))
         .orderBy(asc(organisations.name), asc(organisations.id));
+    },
+  );
+  app.get(
+    "/banks",
+    {
+      config: { permission: "organisation:list" },
+      schema: {
+        tags: ["Titles"],
+        summary: "The member banks: all of them, or those that can confirm a payment.",
+        description:
+          "`purpose=financing`: every member bank. `purpose=settlement`: the banks whose key on record is a bank in the Cardano registry now, which is what a bank-confirmed sale needs of the buyer's bank.",
+        security: [{ session: [] }],
+        querystring: BanksQuery,
+        response: { 200: Banks, ...problemResponses(400, 401, 403) },
+      },
+    },
+    async (request) => {
+      const banks = await db
+        .select({ id: organisations.id, name: organisations.name, key: organisations.registryKeyHash })
+        .from(organisations)
+        .where(eq(organisations.kind, "bank"))
+        .orderBy(asc(organisations.name), asc(organisations.id));
+      if (request.query.purpose !== "settlement") return banks.map(({ id, name }) => ({ id, name }));
+      // The registry says which keys are banks: the indexed one, or the chain where nothing is indexed.
+      let registered: string[];
+      try {
+        registered =
+          (await app.deps.titleActions?.registryBankKeys()) ??
+          (await indexedRegistryBanks(db, "preprod")) ??
+          [];
+      } catch {
+        // The chain could not be read: no bank is offered rather than one that cannot be checked.
+        registered = [];
+      }
+      return banks
+        .filter((bank) => bank.key !== null && registered.includes(bank.key))
+        .map(({ id, name }) => ({ id, name }));
     },
   );
   done();

@@ -130,11 +130,23 @@ export const organisations = pgTable(
     carrierCode: text("carrier_code"),
     /** ISO 3166-1 alpha-2. */
     country: text("country"),
+    /**
+     * A member bank's key in the Cardano registry (#43): the key its node signs a Mode A release
+     * with. Public on Cardano. Banks only, and one bank per key. It says which key is the bank's;
+     * whether the key is a bank in the registry now is read from the registry, never from here.
+     */
+    registryKeyHash: text("registry_key_hash"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (table) => [
     uniqueIndex("organisations_slug_key").on(table.slug),
+    uniqueIndex("organisations_registry_key_hash_key").on(table.registryKeyHash),
+    check("organisations_registry_key_hash_format", isHex(table.registryKeyHash, KEY_HASH_BYTES)),
+    check(
+      "organisations_registry_key_only_for_banks",
+      sql`${table.registryKeyHash} IS NULL OR ${table.kind} = 'bank'`,
+    ),
     uniqueIndex("organisations_carrier_code_key").on(table.carrierCode),
     check("organisations_slug_format", sql`${table.slug} ~ '^[a-z0-9][a-z0-9-]{0,62}$'`),
     check("organisations_carrier_code_format", sql`${table.carrierCode} ~ '^[A-Z0-9]{2,10}$'`),

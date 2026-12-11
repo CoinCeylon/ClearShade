@@ -128,7 +128,27 @@ export type SeedOptions = {
   print: (line: string) => void;
   /** Where random bytes come from. Tests pass a fixed source. */
   random?: RandomBytes;
+  /**
+   * Each seeded bank's key hash in the Cardano registry, by the bank's slug (#43). From
+   * configuration, never made here. A bank left out keeps what it has.
+   */
+  bankRegistryKeys?: Readonly<Record<string, string>>;
 };
+
+/** The variable that names a seeded bank's key hash in the Cardano registry: BANK_A_REGISTRY_KEY_HASH for bank-a. */
+export const registryKeyVariable = (slug: string): string =>
+  `${slug.toUpperCase().replaceAll("-", "_")}_REGISTRY_KEY_HASH`;
+
+/** The seeded banks' registry key hashes, read from the environment. An empty value is no value. */
+export function bankRegistryKeysFrom(env: Record<string, string | undefined>): Record<string, string> {
+  const keys: Record<string, string> = {};
+  for (const organisation of SEED_ORGANISATIONS) {
+    if (organisation.kind !== "bank") continue;
+    const value = env[registryKeyVariable(organisation.slug)];
+    if (value !== undefined && value !== "") keys[organisation.slug] = value;
+  }
+  return keys;
+}
 
 export type SeedReport = {
   organisations: number;
@@ -150,16 +170,31 @@ export async function seed(db: Db, options: SeedOptions): Promise<SeedReport> {
       `SEED_DEMO_PASSWORD must be ${PASSWORD_MIN} to ${PASSWORD_MAX} characters long.`,
     );
 
+  const bankKeys = options.bankRegistryKeys ?? {};
+  for (const [slug, keyHash] of Object.entries(bankKeys)) {
+    const bank = SEED_ORGANISATIONS.find((organisation) => organisation.slug === slug);
+    if (bank?.kind !== "bank")
+      throw new ScriptConfigError(`A registry key is given for ${slug}, which is not a seeded bank.`);
+    // A key hash is 28 bytes. The value is public on Cardano, so it may be named in the message.
+    if (!/^[0-9a-f]{56}$/.test(keyHash))
+      throw new ScriptConfigError(
+        `${registryKeyVariable(slug)} must be a key hash: 56 lowercase hexadecimal characters.`,
+      );
+  }
+
   return db.transaction(async (tx) => {
     // Organisations, by slug.
     const organisationIds = new Map<string, string>();
     for (const organisation of SEED_ORGANISATIONS) {
+      const registryKeyHash = bankKeys[organisation.slug];
       const values = {
         slug: organisation.slug,
         name: organisation.name,
         kind: organisation.kind,
         carrierCode: organisation.carrierCode ?? null,
         country: organisation.country ?? null,
+        // Only where configuration names one: a bank that is left out keeps the key it has.
+        ...(registryKeyHash === undefined ? {} : { registryKeyHash }),
       };
       const [row] = await tx
         .insert(organisations)
@@ -306,6 +341,16 @@ export async function seed(db: Db, options: SeedOptions): Promise<SeedReport> {
     }
     if (newKeys.length > 0 || passwordGenerated)
       print("Keep what is shown above in your own .env or the bank nodes' env files. Never commit it.");
+    // A bank's key in the Cardano registry: public, and needed for it to be a buyer's bank (#43).
+    for (const organisation of SEED_ORGANISATIONS) {
+      if (organisation.kind !== "bank") continue;
+      const keyHash = bankKeys[organisation.slug];
+      print(
+        keyHash === undefined
+          ? `Registry key of ${organisation.slug}: not given (${registryKeyVariable(organisation.slug)}); what it has is kept.`
+          : `Registry key of ${organisation.slug}: ${keyHash}`,
+      );
+    }
 
     return {
       organisations: SEED_ORGANISATIONS.length,
@@ -330,7 +375,9 @@ async function main(): Promise<void> {
   const pool = createPool({ connectionString: requireDatabaseUrl("DATABASE_URL") });
   try {
     const db = createDb(pool);
+    const bankRegistryKeys = bankRegistryKeysFrom(process.env);
     await seed(db, {
+      bankRegistryKeys,
       ...(demoPassword === undefined || demoPassword === "" ? {} : { demoPassword }),
       resetPasswords: values["reset-passwords"] === true,
       rotateKeys: values["rotate-keys"] === true,

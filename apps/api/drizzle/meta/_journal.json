@@ -71,6 +71,13 @@
       "when": 1796994119936,
       "tag": "0009_listings_and_wallets",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796994700082,
+      "tag": "0010_bank_registry_keys",
+      "breakpoints": true
     }
   ]
 }

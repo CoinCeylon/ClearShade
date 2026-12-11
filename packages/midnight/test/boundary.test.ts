@@ -96,6 +96,7 @@ describe("the read-only entry", () => {
       "registry.ts",
       "registry-entry.ts",
       "midnight.ts",
+      "wallet.ts",
       "testing.ts",
       "simulator.ts",
     ])
@@ -161,6 +162,25 @@ describe("the other entries", () => {
     expect(graph.packages.filter((name) => name.startsWith("@midnight-ntwrk/midnight-js"))).toEqual([]);
   });
 
+  it("only the wallet entry is given a seed, and neither reader nor client can reach it", () => {
+    const wallet = reach(resolve(PACKAGE, "src/wallet.ts"));
+    expect(wallet.files).toEqual(["packages/midnight/src/wallet.ts"]);
+    expect(wallet.packages).toEqual([
+      "@midnightntwrk/midnight-js-protocol/v9",
+      "@midnightntwrk/testkit-js",
+      "@midnightntwrk/wallet-sdk",
+      "node:crypto",
+      "node:fs",
+      "node:path",
+      "rxjs",
+    ]);
+    for (const entry of ["src/index.ts", "src/registry-entry.ts", "src/midnight.ts", "src/testing.ts"]) {
+      const graph = reach(resolve(PACKAGE, entry));
+      expect(graph.files, entry).not.toContain("packages/midnight/src/wallet.ts");
+      expect(graph.packages, entry).not.toContain("@midnightntwrk/testkit-js");
+    }
+  });
+
   it("pins every Midnight dependency to the exact version of DESIGN §15.1", () => {
     const manifest = JSON.parse(readFileSync(resolve(PACKAGE, "package.json"), "utf8")) as {
       dependencies: Record<string, string>;
@@ -176,6 +196,12 @@ describe("the other entries", () => {
     }
     expect(all["@midnightntwrk/wallet-sdk"]).toBe("2.0.1");
     expect(all["@midnight-ntwrk/compact-runtime"]).toBe("0.22.0");
-    expect(Object.keys(manifest.exports)).toEqual([".", "./registry", "./midnight-js", "./testing"]);
+    expect(Object.keys(manifest.exports)).toEqual([
+      ".",
+      "./registry",
+      "./midnight-js",
+      "./wallet",
+      "./testing",
+    ]);
   });
 });

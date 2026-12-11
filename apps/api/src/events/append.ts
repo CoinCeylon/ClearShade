@@ -31,7 +31,7 @@
  * every title's salts, and the AI check's worker, which handles untrusted documents, has no right
  * to read them (0006). `check.completed` is the one closed event.
  */
-import { FinancingRequestShared } from "@clearshade/shared";
+import { FinancingRequestShared, InvoiceFinancingRequestShared } from "@clearshade/shared";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -80,6 +80,10 @@ export const FinancingRequestReceivedData = z.strictObject({
   report: z.strictObject({ canonical: z.string().min(1), signature: z.string().min(1) }),
 });
 export type FinancingRequestReceivedData = z.infer<typeof FinancingRequestReceivedData>;
+
+/** The same event for a request against an invoice (#43): the bill, the invoice's file, and no salt. */
+export const FinancingRequestReceivedInvoiceData = z.strictObject({ request: InvoiceFinancingRequestShared });
+export type FinancingRequestReceivedInvoiceData = z.infer<typeof FinancingRequestReceivedInvoiceData>;
 
 export const CHECK_COMPLETED = "check.completed";
 
@@ -259,8 +263,43 @@ async function assertPublic(tx: DbTransaction, event: NewEvent, data: EventData)
   }
 }
 
-/** The hand-over of a financing request: to the bank it was addressed to, and to no one else. */
+/**
+ * The hand-over of a financing request: to the bank it was addressed to, and to no one else. A
+ * request against a title carries the request and its signed report; a request against an invoice
+ * (#43) carries the bill the invoice belongs to, as the request's own row has it, and no salt.
+ */
 async function assertHandOver(tx: DbTransaction, event: NewEvent, data: EventData): Promise<void> {
+  const wrongRecipient = () =>
+    new EventRefused(
+      "wrong-recipient",
+      "a financing request goes to the bank it was addressed to, and to no other organisation",
+    );
+  const invoice = FinancingRequestReceivedInvoiceData.safeParse(data);
+  if (invoice.success) {
+    const { request } = invoice.data;
+    const [row] = await tx
+      .select({
+        bankOrgId: financingRequests.bankOrgId,
+        instrument: financingRequests.instrument,
+        carrierCode: financingRequests.carrierCode,
+        blNumber: financingRequests.blNumber,
+        invoiceDocumentId: financingRequests.invoiceDocumentId,
+      })
+      .from(financingRequests)
+      .where(eq(financingRequests.id, request.id));
+    // The bill it names is the one the exporter gave for this request, and no other.
+    if (
+      row === undefined ||
+      row.bankOrgId !== event.audienceOrgId ||
+      row.instrument !== "invoice" ||
+      row.carrierCode !== request.carrierCode ||
+      row.blNumber !== request.blNumber ||
+      row.invoiceDocumentId !== request.invoice.documentId ||
+      (event.titleId !== undefined && event.titleId !== null)
+    )
+      throw wrongRecipient();
+    return;
+  }
   const parsed = FinancingRequestReceivedData.safeParse(data);
   if (!parsed.success)
     throw new EventRefused(
@@ -279,10 +318,7 @@ async function assertHandOver(tx: DbTransaction, event: NewEvent, data: EventDat
     row.titleId !== request.titleId ||
     (event.titleId !== undefined && event.titleId !== null && event.titleId !== request.titleId)
   )
-    throw new EventRefused(
-      "wrong-recipient",
-      "a financing request goes to the bank it was addressed to, and to no other organisation",
-    );
+    throw wrongRecipient();
 }
 
 /** Whether the handle is a transaction. A plain connection would drop the lock before the row is committed. */

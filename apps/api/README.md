@@ -376,6 +376,52 @@ to the report and the event, is in the worker's package
 (`apps/worker/test/platform/ai-check.test.ts`): the runtime imports the API as a built package,
 which the API's own tests cannot do.
 
+## Financing requests and the B/L lookup
+
+The exporter asks one member bank for finance; that bank's node hears of it through the event feed
+and nobody else does (issue #43, items 1 to 4; DESIGN §7.1).
+
+| Route | Who | What it does |
+| --- | --- | --- |
+| `POST /v1/financing-requests` | the exporter | Asks one bank, against a title it holds or against an uploaded invoice. 201 with `id` |
+| `GET /v1/financing-requests/{id}` | the exporter that asked; the bank that was asked | The status and, for the bank, what was shared |
+| `POST /v1/financing-requests/{id}/decline` | the bank that was asked | Declines with a reason code |
+| `GET /v1/bl-lookup?carrierCode=…&blNumber=…` | a bank's node | The title issued for a carrier's bill, by exact number |
+
+- **No amount.** A request has no amount, tenor, rate or client: the body refuses such a field, and
+  `financing_requests` has no column for one. The loan's terms exist only in the bank's node.
+- **Two forms.** `instrument: "title"` names a title the exporter holds, active as the indexer last
+  read it, and a completed check of that title. `instrument: "invoice"` names an invoice the
+  exporter uploaded, the carrier's code and the bill number, and no title. Both need
+  `consent: true`.
+- **Who is told.** The bank must be a bank organisation with a working bank-node key. It gets
+  `financing_request.received`, which `appendEvent` accepts for the addressed bank only. For a
+  title the event's data is `{ request, report }`: `FinancingRequestShared` and the signed report
+  (`SharedReport`), which is what the bank node's intake parses. For an invoice it is
+  `{ request }` (`InvoiceFinancingRequestShared`): the bill, and no salt. The schemas are in
+  `@clearshade/shared`, and the bank node reads the feed with the same ones.
+- **The bill number and its salt** go to the addressed bank and nowhere else: not to another bank
+  (404, the same as for a request that does not exist), not to a log, an audit detail or an error.
+  The bank's own read of the request gives them again while the request is open, accepted or
+  pledged, and each such read is a row `financing_request.shared` in `audit_log`.
+- **Declining.** The bank posts `{ reasonCode }`: `already_financed`, `verification_failed` or
+  `declined`. The platform is never told why in words, and not whether the reason was the bank's
+  credit decision. The exporter gets `financing_request.declined` with the request's ID and the code.
+- **Pledged.** A request becomes `pledged` when the pledge made for it is on the chain. The pledge
+  on the chain names a one-time key, not the bank, so the link is the transaction row of #32:
+  `markRequestPledged` in `src/financing/status.ts` is the marked place, and nothing calls it yet.
+- **The lookup** is for bank keys with the scope `bl:lookup`. The carrier code is upper-cased and
+  the bill number normalised as it was at issue (`normaliseBlNumber`), so "cs-dol 000123" finds
+  "CS-DOL-000123". Exact match only. It answers `{ matches: [{ titleId }] }` and nothing else of a
+  title; an unknown carrier and an unknown bill get the same 404, `bl-not-found`. 30 calls a
+  minute for each key, then 429. Each call is an audit row with the carrier's code, the SHA-256 of
+  the normalised bill number and the number of matches; the bill number is in the query string,
+  which no log line holds.
+
+Not built here: listing the exporter's requests, and the list of banks to choose from (the web
+app's screens ask for both; they are #45's), and the rest of #43 (listings, cancel, enforce,
+release, buy), which builds transactions and waits for #32.
+
 ## Logs
 
 One JSON line per request: `requestId`, `method`, the route pattern (`/v1/titles/:id`, never the

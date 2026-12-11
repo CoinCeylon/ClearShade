@@ -6,6 +6,8 @@
  * bank has financed this shipment: the case is refused with that sentence and never more. Who,
  * when and how much are on no chain, and the reader could not tell them if it wanted to.
  */
+import type { FinancingDeclineReason } from "@clearshade/shared";
+
 import { loadCase, shipmentKeyOf } from "../cases.js";
 import type { SagaDeps, Step, Transition } from "../types.js";
 
@@ -15,7 +17,7 @@ export const ALREADY_FINANCED = "Already financed by a member bank";
 export async function declineAtPlatform(
   deps: Pick<SagaDeps, "platform" | "log">,
   saga: { id: string; financingRequestId: string | null; data: { source: string } },
-  reasonCode: "already_financed" | "declined" | "unverified",
+  reasonCode: FinancingDeclineReason,
 ): Promise<void> {
   if (saga.data.source !== "platform" || saga.financingRequestId === null) return;
   try {

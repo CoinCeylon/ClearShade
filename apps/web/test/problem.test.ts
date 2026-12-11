@@ -43,6 +43,7 @@ describe("explainProblem", () => {
     ["transaction-not-signable", 409, /no longer waiting for a signature/i, "never"],
     ["transaction-expired", 409, /ran out of time/i, "never"],
     ["invalid-witness", 422, /does not belong to this transaction/i, "never"],
+    ["bl-not-found", 404, /no title is recorded/i, "never"],
   ] as const;
 
   it("covers every problem type in @clearshade/shared", () => {

@@ -10,6 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { normaliseBlNumber } from "@clearshade/shared";
 import type { InjectOptions } from "fastify";
 
 import { buildApp, type App, type AppDeps } from "../../src/app.js";
@@ -114,7 +115,8 @@ export async function checkWorld(url: string): Promise<World> {
         carrierKeyHash,
         holder,
         bill,
-        bill.replace(/[^A-Z0-9]/g, ""),
+        // As the platform normalises a bill number at issue (@clearshade/shared), for the B/L lookup.
+        normaliseBlNumber(bill),
         JSON.stringify({ vessel: { name: ISSUED.vessel }, voyage: ISSUED.voyage }),
         BL_SALT,
         ISSUED.docSalt,
@@ -145,6 +147,30 @@ export function runtimeConnection(world: World, url: string): { connectionString
   const address = new URL(url);
   address.pathname = `/${world.database.name}`;
   return { connectionString: address.href, options: "-c role=clearshade_app" };
+}
+
+/** The bill numbers of the two titles, as their carrier printed them. */
+export const BL_NUMBER = "CS-DOL-000123";
+export const OTHER_BL_NUMBER = "CS-DOL-000999";
+
+/** A report's text for a check made by hand, and a signature of the right form that signs nothing. */
+export const HAND_MADE_REPORT = '{"outcome":"pass","schema":"clearshade.check/v1"}';
+export const HAND_MADE_SIGNATURE = "5b".repeat(64);
+
+/**
+ * A completed check of a title, written straight into the database: a whole report as 0005 requires,
+ * with fixed, fictional parts. For tests that need a completed check and not the worker that makes one.
+ */
+export async function completedCheck(world: World, titleId: string, organisationId: string): Promise<string> {
+  const { rows } = await world.database.admin.query<{ id: string }>(
+    `insert into ai_checks (title_id, requested_by, organisation_id, status, outcome, extraction, report_json,
+       report_canonical, report_hash, signature, signer_public_key, ruleset_version, model_id, completed_at)
+     values ($1, $2, $3, 'completed', 'pass', '{}', $4::text::jsonb, $4::text,
+             encode(sha256(convert_to($4::text, 'UTF8')), 'hex'), $5, $6, 'test', 'test', now())
+     returning id`,
+    [titleId, world.exporterUserId, organisationId, HAND_MADE_REPORT, HAND_MADE_SIGNATURE, "5c".repeat(32)],
+  );
+  return rows[0]?.id ?? "";
 }
 
 /** A queue that keeps the check IDs it was given, or fails when told to. */

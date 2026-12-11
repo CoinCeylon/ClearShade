@@ -39,7 +39,8 @@ export function financingRequestsFromDatabase(db: Db): FinancingRequestLookup {
         })
         .from(financingRequests)
         .where(eq(financingRequests.checkId, checkId));
-      return rows;
+      // Found by its check, so each has one. (A request against an invoice has no check.)
+      return rows.flatMap((row) => (row.checkId === null ? [] : [{ ...row, checkId: row.checkId }]));
     },
   };
 }

@@ -29,6 +29,8 @@ export const PROBLEMS: Record<ProblemSlug, { status: number; title: string }> = 
   "transaction-not-signable": { status: 409, title: "The transaction no longer takes witnesses" },
   "transaction-expired": { status: 409, title: "The transaction's validity window has passed" },
   "invalid-witness": { status: 422, title: "The witness is not valid for this transaction" },
+  // A platform problem type (#43): what its B/L lookup answers. The bank node never raises it.
+  "bl-not-found": { status: 404, title: "No title for this bill" },
   "idempotency-request-in-progress": { status: 409, title: "The first request with this key is running" },
   "rate-limited": { status: 429, title: "Too many requests" },
   "dependency-unavailable": { status: 503, title: "A service the bank node depends on is not available" },

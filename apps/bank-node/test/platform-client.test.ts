@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { FINANCING_DECLINE_REASONS, FinancingRequestDecline, PROBLEM_TYPES } from "@clearshade/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -13,6 +14,7 @@ import {
   platformHeaders,
   REQUEST_BODIES,
   retryDelay,
+  SeveralTitlesForBill,
   type Fetch,
   type PlatformClient,
 } from "../src/platform/client.js";
@@ -219,7 +221,7 @@ describe("platform_client_sends_idempotency_key_and_retries", () => {
   });
 
   it("puts an idempotency key on every POST and on no GET", async () => {
-    fallback = { status: 200, body: { ...PENDING, data: [], titleId: null } };
+    fallback = { status: 200, body: { ...PENDING, data: [], matches: [{ titleId: "title-1" }] } };
     const platform = client();
     await platform.requestPledgeTransaction("title-1", PLEDGE, "saga-1:pledge");
     await platform.postWitness("tx-1", "a100", "saga-1:witness");
@@ -324,15 +326,51 @@ describe("the endpoints of DESIGN §8.2", () => {
     await expect(client().getEvents(null)).rejects.toThrow();
   });
 
-  it("looks a bill of lading up by carrier code and number", async () => {
+  it("looks a bill of lading up by carrier code and number, as the platform answers it (#43)", async () => {
+    const notFound = {
+      type: PROBLEM_TYPES["bl-not-found"],
+      title: "No title for this bill",
+      status: 404,
+      detail: "No title is recorded for this carrier and bill number.",
+    };
     queue = [
-      { status: 200, body: { titleId: "title-9" } },
-      { status: 200, body: { titleId: null } },
+      // One title: its ID, and whatever else the platform may add is ignored.
+      { status: 200, body: { matches: [{ titleId: "title-9" }] } },
+      // The lookup's own "no": one answer for an unknown carrier and an unknown bill.
+      { status: 404, body: notFound },
     ];
     const platform = client();
     await expect(platform.blLookup({ carrierCode: "MAEU", blNumber: "BL 1/2&x" })).resolves.toBe("title-9");
     await expect(platform.blLookup({ carrierCode: "MAEU", blNumber: "BL-2" })).resolves.toBeNull();
     expect(seen[0]?.url).toBe("/v1/bl-lookup?carrierCode=MAEU&blNumber=BL+1%2F2%26x");
+  });
+
+  it("does not pick one of two titles for one bill, and does not take any other refusal for 'no title'", async () => {
+    queue = [
+      { status: 200, body: { matches: [{ titleId: "title-9" }, { titleId: "title-10" }] } },
+      // Another 404 (a route that is not there), a refusal, and a limit: none of them says "no title".
+      { status: 404, body: { type: PROBLEM_TYPES["not-found"], title: "Not found", status: 404 } },
+      {
+        status: 403,
+        body: { type: PROBLEM_TYPES.forbidden, title: "This action is not allowed", status: 403 },
+      },
+      { status: 429, body: { type: PROBLEM_TYPES["rate-limited"], title: "Too many requests", status: 429 } },
+      // An answer in the old form, or with no match in it, is not read as an answer.
+      { status: 200, body: { titleId: "title-9" } },
+      { status: 200, body: { matches: [] } },
+    ];
+    const platform = client();
+    const ask = () => platform.blLookup({ carrierCode: "MAEU", blNumber: "BL-1" });
+    const several = await ask().catch((error: unknown) => error);
+    expect(several).toBeInstanceOf(SeveralTitlesForBill);
+    expect((several as SeveralTitlesForBill).count).toBe(2);
+    for (const status of [404, 403, 429]) {
+      const refused = await ask().catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(PlatformProblem);
+      expect((refused as PlatformProblem).status).toBe(status);
+    }
+    await expect(ask()).rejects.toThrow();
+    await expect(ask()).rejects.toThrow();
   });
 
   it("posts a witness and reads a pending transaction", async () => {
@@ -347,6 +385,24 @@ describe("the endpoints of DESIGN §8.2", () => {
       "GET /v1/transactions/tx-1",
     ]);
     expect(JSON.parse(seen[0]?.body ?? "")).toEqual({ witness: "a100d90102" });
+  });
+
+  it("declines with the platform's own three codes (#43), and with no other word", () => {
+    // One list for both sides: the platform accepts exactly what this node can send.
+    expect(REQUEST_BODIES.decline).toBe(FinancingRequestDecline);
+    expect(FINANCING_DECLINE_REASONS).toEqual(["already_financed", "verification_failed", "declined"]);
+    for (const reasonCode of FINANCING_DECLINE_REASONS)
+      expect(REQUEST_BODIES.decline.safeParse({ reasonCode }).success, reasonCode).toBe(true);
+    for (const body of [
+      { reasonCode: "unverified" },
+      { reasonCode: "credit_declined" },
+      { reasonCode: "other" },
+      { reasonCode: "the client's exposure limit is reached" },
+      { reasonCode: "declined", note: "exposure" },
+      { reasonCode: "declined", amount: 35000 },
+      {},
+    ])
+      expect(REQUEST_BODIES.decline.safeParse(body).success, JSON.stringify(body)).toBe(false);
   });
 
   it("declines a financing request with a reason code only", async () => {
@@ -468,7 +524,7 @@ describe("what a bank node never sends to the platform", () => {
   });
 
   it("sent none of those fields in any request of this file", async () => {
-    fallback = { status: 200, body: { ...PENDING, data: [], titleId: null } };
+    fallback = { status: 200, body: { ...PENDING, data: [], matches: [{ titleId: "title-1" }] } };
     const platform = client();
     await platform.requestPledgeTransaction("title-1", PLEDGE, "saga-1:pledge");
     await platform.postWitness("tx-1", "a100", "saga-1:witness");

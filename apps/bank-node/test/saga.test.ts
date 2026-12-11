@@ -3,7 +3,7 @@ import { hex, normaliseBlNumber } from "@clearshade/shared";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 import { decodeTx } from "../src/chain/tx-decode.js";
-import { PlatformProblem, PlatformUnavailable } from "../src/platform/client.js";
+import { PlatformProblem, PlatformUnavailable, SeveralTitlesForBill } from "../src/platform/client.js";
 import { openCase } from "../src/saga/steps/01-intake.js";
 import { ALREADY_FINANCED } from "../src/saga/steps/03-already-financed.js";
 import { ApprovalRefused, approveLoan, loanDates, type LoanApproval } from "../src/saga/steps/04-approval.js";
@@ -12,6 +12,7 @@ import { describeWithDatabase, useTestDatabase, type TestDatabase } from "./data
 import { HOLDER, LENDER, STRANGER_ADDRESS, TITLE_ID, TITLE_REF } from "./pledge-fixture.js";
 import {
   BL_NUMBER,
+  CARRIER_CODE,
   REPORT,
   REQUEST_ID,
   sagaWorld,
@@ -463,6 +464,72 @@ describeWithDatabase("the financing saga", () => {
     expect(await loanRow()).toBeUndefined();
   });
 
+  it("an invoice request for a shipment a member bank financed is refused as already financed (#43)", async () => {
+    // Bank A financed the shipment against its title.
+    const first = await toWitnessSent();
+    const key = (await claimRow())?.key;
+    expect(first.step).toBe(9);
+
+    // Bank B's node: the exporter now asks it to finance the invoice of the same shipment. The
+    // request names the bill, as the exporter typed it, and no title, no salt and no report.
+    await database.pool.query(
+      "truncate alerts, reconciliation_runs, chain_txs, listings, idempotency_keys, saga_events, sagas, claims, one_time_keys, loans, inbox, event_cursor",
+    );
+    world = await sagaWorld(database.db);
+    await world.midnight.rival.registerClaim({
+      key: Uint8Array.from(key ?? Buffer.alloc(32)),
+      registeredAt: await world.deps.midnight.reader.latestBlockTime(),
+      expiresAt: (await world.deps.midnight.reader.latestBlockTime()) + 8_000_000n,
+      claimSecret: Uint8Array.from(Buffer.alloc(32, 0x77)),
+    });
+    const invoiceRequest = "3b1f0c2e-5a4d-4c6b-8e7f-9a0b1c2d3e4f";
+    world.platform.feed.push({
+      id: "evt-invoice-1",
+      type: "financing_request.received",
+      // As the platform sends it (`InvoiceFinancingRequestShared` of @clearshade/shared).
+      request: {
+        id: invoiceRequest,
+        instrument: "invoice",
+        carrierCode: CARRIER_CODE,
+        blNumber: BL_NUMBER.toLowerCase().replaceAll("-", " "),
+        invoice: { documentId: "9c0d2b4a-6c8e-4f1a-8d3f-5c1e8a2b4e6f", sha256: "1c".repeat(32) },
+        createdAt: "2027-01-12T09:00:00.000Z",
+      },
+    });
+    expect(await world.runner.pollIntake()).toBe(1);
+    const inbox = await database.pool.query(
+      "select source, instrument, carrier_code, title_id, bl_salt, report, holder_key_hash from inbox where request_id = $1",
+      [invoiceRequest],
+    );
+    expect(inbox.rows).toEqual([
+      {
+        source: "platform",
+        instrument: "invoice",
+        carrier_code: CARRIER_CODE,
+        title_id: null,
+        bl_salt: null,
+        report: null,
+        holder_key_hash: null,
+      },
+    ]);
+    await world.runner.runDue();
+
+    const refused = await saga(invoiceRequest);
+    expect(refused).toMatchObject({ step: 3, state: "refused" });
+    expect(refused.data.refusal).toEqual({ code: "already_financed" });
+    expect((await events(refused.id)).at(-1)?.detail).toEqual({
+      kind: "refused",
+      code: "already_financed",
+      message: ALREADY_FINANCED,
+    });
+    // The platform is told with the code, for the exporter to see, and nothing more.
+    expect(world.platform.declines).toEqual([
+      { requestId: invoiceRequest, reasonCode: "already_financed", idempotencyKey: `${refused.id}:decline` },
+    ]);
+    expect(world.midnight.calls.registerClaim).toBe(0);
+    expect(world.platform.pledgeRequests).toHaveLength(0);
+  });
+
   it("claim_exists_at_step_6_refused", async () => {
     const waiting = await toApproval();
     await approveLoan(world.deps, waiting.id, LOAN);
@@ -811,6 +878,21 @@ describeWithDatabase("the financing saga", () => {
     expect((await events(row.id)).find((event) => event.detail.verified === "no_title")?.detail.lookup).toBe(
       "unavailable",
     );
+  });
+
+  it("a bill the platform knows two titles for is refused: the bank lends against neither", async () => {
+    world = await sagaWorld(database.db, { cardano: null });
+    await database.db.transaction((tx) =>
+      openCase(tx, world.deps, {
+        source: "loan_system",
+        case: { reference: "LN-2", carrierCode: "DEMO", blNumber: BL_NUMBER },
+      }),
+    );
+    world.platform.failNext.blLookup = new SeveralTitlesForBill(2);
+    await world.runner.runDue();
+    const row = await saga("loan-system:LN-2");
+    expect(row.data.refusal?.code).toBe("several_titles_for_bill");
+    expect(row.step).not.toBe(4);
   });
 
   it("two runners never run the same saga at the same moment", async () => {

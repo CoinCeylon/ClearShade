@@ -632,6 +632,8 @@ Supporting endpoints the screens and nodes also need:
 | Issue, approve surrender | ✓ | | | | | |
 | Upload documents, run check, request finance | | ✓ | | | | |
 | Read a check report | | ✓ (ran it) | | ✓ (a bank the exporter asked) | | |
+| Read a financing request | | ✓ (made it) | | ✓ (the bank it is addressed to) | | |
+| Decline a financing request, with a reason code | | | | ✓ (the bank it is addressed to) | | |
 | Transfer, list, cancel listing, request surrender | | ✓ (holder) | ✓ (holder) | | | |
 | Buy | | | ✓ | | | |
 | Build pledge, enforce, cancel or release transactions; B/L lookup | | | | ✓ | | |

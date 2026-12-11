@@ -567,33 +567,69 @@ export const aiPageCache = pgTable(
   ],
 );
 
+/** Against a title, which the bank may pledge; or against the invoice of a shipment, with no title (#43). */
+export const FINANCING_INSTRUMENTS = ["title", "invoice"] as const;
+/** Why a bank declined, as a code and never in words (`FinancingDeclineReason` of @clearshade/shared). */
+export const FINANCING_DECLINE_REASONS = ["already_financed", "verification_failed", "declined"] as const;
+
 /**
  * An exporter asking one bank for finance. NO amount, tenor, rate or client column, now or later:
  * the loan's terms exist only in that bank's node (DESIGN §4.3). A test reads the column names.
+ *
+ * Two forms (#43). `title`: a title the exporter holds and its completed check. `invoice`: an
+ * uploaded invoice and the bill it belongs to, with no title and no check. A constraint keeps each
+ * row to one form. The bill number of an invoice request is here because the exporter chose to
+ * tell this bank; like a title's bill number, it goes to that bank and to nobody else.
  */
 export const financingRequests = pgTable(
   "financing_requests",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    titleId: text("title_id")
-      .notNull()
-      .references(() => titles.titleId, { onDelete: "cascade" }),
+    instrument: text("instrument").notNull().default("title"),
+    titleId: text("title_id").references(() => titles.titleId, { onDelete: "cascade" }),
     exporterOrgId: uuid("exporter_org_id")
       .notNull()
       .references(() => organisations.id, { onDelete: "restrict" }),
     bankOrgId: uuid("bank_org_id")
       .notNull()
       .references(() => organisations.id, { onDelete: "restrict" }),
-    checkId: uuid("check_id")
-      .notNull()
-      .references(() => aiChecks.id, { onDelete: "restrict" }),
+    checkId: uuid("check_id").references(() => aiChecks.id, { onDelete: "restrict" }),
+    /** The invoice form: the uploaded invoice, the carrier's code and the bill number as given. */
+    invoiceDocumentId: uuid("invoice_document_id").references(() => documents.id, { onDelete: "restrict" }),
+    carrierCode: text("carrier_code"),
+    blNumber: text("bl_number"),
     status: financingRequestStatus("status").notNull().default("open"),
+    /** Set when the bank declines. A code: the platform is never told why in words. */
+    declineReason: text("decline_reason"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (table) => [
     index("financing_requests_bank_org_id_status_idx").on(table.bankOrgId, table.status),
     index("financing_requests_title_id_idx").on(table.titleId),
+    index("financing_requests_exporter_org_id_idx").on(table.exporterOrgId),
+    check("financing_requests_instrument_known", sql`${table.instrument} IN ('title', 'invoice')`),
+    check(
+      "financing_requests_one_form",
+      sql`(
+        ${table.instrument} = 'title' AND ${table.titleId} IS NOT NULL AND ${table.checkId} IS NOT NULL
+        AND ${table.invoiceDocumentId} IS NULL AND ${table.carrierCode} IS NULL AND ${table.blNumber} IS NULL
+      ) OR (
+        ${table.instrument} = 'invoice' AND ${table.titleId} IS NULL AND ${table.checkId} IS NULL
+        AND ${table.invoiceDocumentId} IS NOT NULL AND ${table.carrierCode} IS NOT NULL AND ${table.blNumber} IS NOT NULL
+      )`,
+    ),
+    check("financing_requests_carrier_code_format", sql`${table.carrierCode} ~ '^[A-Z0-9]{2,10}$'`),
+    check("financing_requests_bl_number_length", sql`char_length(${table.blNumber}) BETWEEN 1 AND 64`),
+    check(
+      "financing_requests_decline_reason_known",
+      sql`${table.declineReason} IN ('already_financed', 'verification_failed', 'declined')`,
+    ),
+    // A reason only on a request that is declined.
+    check(
+      "financing_requests_reason_only_when_declined",
+      sql`${table.declineReason} IS NULL OR ${table.status} = 'declined'`,
+    ),
   ],
 );
 

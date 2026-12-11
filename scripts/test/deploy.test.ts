@@ -8,7 +8,9 @@ import {
   depositScript,
   emptyDeployment,
   FrozenValidatorError,
+  parseOnly,
   registryScript,
+  TITLE_NOT_DEPLOYED_HERE,
 } from "../src/lib/deploy-plan.js";
 import { ROOT } from "../src/lib/env.js";
 import { gitIgnores } from "../src/lib/keys.js";
@@ -84,5 +86,30 @@ describe("the freeze check", () => {
 
   it("refuses a file for another network", () => {
     expect(() => checkFrozen(deployed(), blueprint, "preprod")).toThrow(/devnet, not preprod/);
+  });
+});
+
+describe("the --only option", () => {
+  it("means every component when it is absent", () => {
+    expect(parseOnly(undefined)).toBeUndefined();
+  });
+
+  it("limits the run to registry or deposit", () => {
+    expect(parseOnly("registry")).toBe("registry");
+    expect(parseOnly("deposit")).toBe("deposit");
+  });
+
+  it.each(["", "Registry", "always_fail", "registry,deposit"])("refuses the name %j", (name) => {
+    expect(() => parseOnly(name)).toThrow("--only must be registry, deposit or title");
+  });
+
+  it("refuses title with a message that is true: the validator is built, #26 deploys it", () => {
+    expect(() => parseOnly("title")).toThrow(TITLE_NOT_DEPLOYED_HERE);
+    expect(TITLE_NOT_DEPLOYED_HERE).toContain("is in plutus.json");
+    expect(TITLE_NOT_DEPLOYED_HERE).toContain("#26");
+    expect(TITLE_NOT_DEPLOYED_HERE).not.toMatch(/not in plutus\.json/);
+    // What the message says about the blueprint holds.
+    for (const handler of ["title.title.mint", "title.title.spend"])
+      expect(blueprint.validators.some((validator) => validator.title === handler)).toBe(true);
   });
 });

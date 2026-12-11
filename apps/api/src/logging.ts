@@ -40,6 +40,9 @@ export const SENSITIVE_KEYS = [
   "skey",
   "masterKey",
   "master_key",
+  "dataKey",
+  "data_key",
+  "dek",
   // consortium and bank secrets
   "pepper",
   "memberSecret",

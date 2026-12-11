@@ -32,7 +32,7 @@ import {
 import { MeshTxBuilder, YaciProvider, type UTxO } from "@meshsdk/core";
 
 import { ada, chainFor, isPureAda, lovelaceOf, sameRef, txLink, waitForTx, type Chain } from "./lib/chain.js";
-import { checkFrozen, depositScript, emptyDeployment, registryScript } from "./lib/deploy-plan.js";
+import { checkFrozen, depositScript, emptyDeployment, parseOnly, registryScript } from "./lib/deploy-plan.js";
 import { cliOptions, loadEnv, parseNetwork, ROOT, run, writeFileAtomic, type Network } from "./lib/env.js";
 import { ADMINS, openWallet, readKey } from "./lib/keys.js";
 
@@ -289,11 +289,7 @@ run(async () => {
     "carrier-key-hash": { type: "string" },
   });
   const network = parseNetwork(options.network);
-  const only = options.only;
-  if (only !== undefined && !["registry", "deposit", "title"].includes(only))
-    throw new Error("--only must be registry, deposit or title");
-  if (only === "title")
-    throw new Error("the title validator is deployed by #26; it is not in plutus.json yet");
+  const only = parseOnly(options.only);
   const carrierKeyHash = options["carrier-key-hash"];
   if (carrierKeyHash !== undefined && !/^[0-9a-f]{56}$/.test(carrierKeyHash))
     throw new Error("--carrier-key-hash must be 56 lower-case hexadecimal characters");

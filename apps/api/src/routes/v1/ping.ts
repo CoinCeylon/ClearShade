@@ -8,6 +8,8 @@
  *     `.describe(...)` on a response schema says what that status means;
  *   - `...problemResponses(400)` lists the error statuses the route can answer with. Each one is the
  *     shared `ProblemDetails` document;
+ *   - `config.permission` says who may call it: a permission of the matrix in auth/rbac.ts, or
+ *     "public". A /v1 route without one stops the API at start-up;
  *   - the handler returns the response body. To fail, it throws a `ProblemError` (errors.ts).
  */
 import type { FastifyPluginCallbackZod } from "fastify-type-provider-zod";
@@ -34,6 +36,7 @@ export const pingRoutes: FastifyPluginCallbackZod = (app, _options, done) => {
   app.get(
     "/ping",
     {
+      config: { permission: "public" },
       schema: {
         tags: ["Meta"],
         summary: "Answers pong. Shows that the API is reachable under /v1.",

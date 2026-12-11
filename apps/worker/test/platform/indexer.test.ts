@@ -321,7 +321,8 @@ describe.skipIf(!found.ok)("indexing titles", () => {
     const request = (bank: string, status: string) =>
       base.database.admin.query(
         `with c as (insert into users (email, password_hash, display_name) values ($1, '$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA', 'Demo clerk') returning id),
-              k as (insert into ai_checks (title_id, requested_by, status, outcome, report_hash) select $2, id, 'completed', 'pass', $3 from c returning id)
+              k as (insert into ai_checks (title_id, requested_by, organisation_id, status, outcome, extraction, report_json, report_canonical, report_hash, signature, signer_public_key, ruleset_version, model_id, completed_at)
+                    select $2, id, $4, 'completed', 'pass', '{}', '{}', '{}', $3, repeat('5b', 64), repeat('5c', 32), 'test', 'test', now() from c returning id)
          insert into financing_requests (title_id, exporter_org_id, bank_org_id, check_id, status) select $2, $4, $5, id, $6::financing_request_status from k`,
         [
           `clerk-${bank}-${titleId.slice(0, 6)}@demo.clearshade.test`,

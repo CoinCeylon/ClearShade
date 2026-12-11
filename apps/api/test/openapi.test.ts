@@ -54,12 +54,19 @@ describe("OpenAPI", () => {
       "GET /v1/checks/{id}",
       "GET /v1/events",
       "GET /v1/ping",
+      "GET /v1/titles",
+      "GET /v1/titles/{id}",
+      "GET /v1/transactions/{id}",
       "POST /v1/api-keys",
       "POST /v1/api-keys/{id}/revoke",
       "POST /v1/auth/sign-in",
       "POST /v1/auth/sign-out",
+      "POST /v1/titles",
       "POST /v1/titles/{id}/checks",
       "POST /v1/titles/{id}/documents",
+      "POST /v1/titles/{id}/pledge-transactions",
+      "POST /v1/titles/{id}/transfer",
+      "POST /v1/transactions/{id}/witnesses",
     ]);
   });
 

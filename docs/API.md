@@ -54,10 +54,11 @@ A problem may also carry `requestId`, to quote when reporting it, and `errors`, 
 
 <!-- BEGIN GENERATED: problem-types -->
 
-From `PROBLEM_TYPES` in `packages/shared`: 15 types. A released type is never renamed.
+From `PROBLEM_TYPES` in `packages/shared`: 22 types. A released type is never renamed.
 
 | Type |
 | --- |
+| `urn:clearshade:problem:carrier-not-in-registry` |
 | `urn:clearshade:problem:conflict` |
 | `urn:clearshade:problem:csrf-failed` |
 | `urn:clearshade:problem:dependency-unavailable` |
@@ -67,9 +68,15 @@ From `PROBLEM_TYPES` in `packages/shared`: 15 types. A released type is never re
 | `urn:clearshade:problem:idempotency-key-reused` |
 | `urn:clearshade:problem:idempotency-request-in-progress` |
 | `urn:clearshade:problem:internal-error` |
+| `urn:clearshade:problem:invalid-witness` |
 | `urn:clearshade:problem:not-found` |
 | `urn:clearshade:problem:payload-too-large` |
 | `urn:clearshade:problem:rate-limited` |
+| `urn:clearshade:problem:script-evaluation-failed` |
+| `urn:clearshade:problem:sponsor-pool-exhausted` |
+| `urn:clearshade:problem:title-state` |
+| `urn:clearshade:problem:transaction-expired` |
+| `urn:clearshade:problem:transaction-not-signable` |
 | `urn:clearshade:problem:unauthenticated` |
 | `urn:clearshade:problem:unsupported-media-type` |
 | `urn:clearshade:problem:validation-error` |

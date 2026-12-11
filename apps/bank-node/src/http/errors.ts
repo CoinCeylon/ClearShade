@@ -21,6 +21,14 @@ export const PROBLEMS: Record<ProblemSlug, { status: number; title: string }> = 
   "idempotency-key-reused": { status: 422, title: "The Idempotency-Key was used for another request" },
   // A platform problem type (#42). The bank node never raises it; the table covers every shared type.
   "documents-missing": { status: 422, title: "Documents are missing" },
+  // Platform problem types (#32). The bank node never raises them; the table covers every shared type.
+  "carrier-not-in-registry": { status: 403, title: "The carrier's key is not in the registry" },
+  "title-state": { status: 422, title: "The title is not in a state that allows this" },
+  "script-evaluation-failed": { status: 422, title: "The validator refused the transaction" },
+  "sponsor-pool-exhausted": { status: 503, title: "No fee sponsor output is free" },
+  "transaction-not-signable": { status: 409, title: "The transaction no longer takes witnesses" },
+  "transaction-expired": { status: 409, title: "The transaction's validity window has passed" },
+  "invalid-witness": { status: 422, title: "The witness is not valid for this transaction" },
   "idempotency-request-in-progress": { status: 409, title: "The first request with this key is running" },
   "rate-limited": { status: 429, title: "Too many requests" },
   "dependency-unavailable": { status: 503, title: "A service the bank node depends on is not available" },

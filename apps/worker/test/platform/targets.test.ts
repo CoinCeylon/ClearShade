@@ -31,9 +31,9 @@ function fixture(name: string, title: unknown): string {
 
 // Applying parameters with Mesh takes a few seconds the first time.
 describe("what the indexer looks for, from the deployment file", { timeout: 60_000 }, () => {
-  it("today's file has no title validator: the registry only", () => {
-    expect(real.title).toBeNull();
-    const targets = loadTargets("preprod");
+  it("a file with no title validator: the registry only", () => {
+    // The file as it was before the title validator was deployed: a copy with `title` taken out.
+    const targets = loadTargets("preprod", { deployment: fixture("without-title.json", null) });
     expect(targets).toEqual({
       network: "preprod",
       registry: {
@@ -50,6 +50,7 @@ describe("what the indexer looks for, from the deployment file", { timeout: 60_0
       bytes(real.registry.policyId),
       bytes(real.deposit.policyId),
     ]);
+    // A copy that records the least a deployment can: the parameters and the hash.
     const deployment = fixture("with-title.json", {
       params: [real.registry.policyId, real.deposit.policyId],
       scriptHash: script.hash,
@@ -59,8 +60,11 @@ describe("what the indexer looks for, from the deployment file", { timeout: 60_0
     expect(targets.title?.policyId).toBe(script.hash);
     expect(targets.title?.address).toMatch(/^addr_test1w[02-9ac-hj-np-z]{50,60}$/);
     expect(targets.registry?.policyId).toBe(real.registry.policyId);
-    // The real file was not touched.
-    expect((JSON.parse(readFileSync(deploymentPath("preprod"), "utf8")) as DeploymentFile).title).toBeNull();
+
+    // Today's file records the title validator, deployed on Preprod: the worker indexes titles from it.
+    const today = loadTargets("preprod");
+    expect(today.title).toEqual({ policyId: script.hash, address: targets.title?.address });
+    expect((real.title as { policyId?: string } | null)?.policyId).toBe(script.hash);
   });
 
   it("refuses a file whose title entry does not match plutus.json: the worker does not start on it", () => {

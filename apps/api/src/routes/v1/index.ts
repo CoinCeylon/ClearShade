@@ -10,6 +10,8 @@ import { checkRoutes } from "./checks.js";
 import { documentRoutes } from "./documents.js";
 import { eventRoutes } from "./events.js";
 import { pingRoutes } from "./ping.js";
+import { titleRoutes } from "./titles.js";
+import { transactionRoutes } from "./transactions.js";
 
 export const v1Routes: FastifyPluginAsyncZod = async (app) => {
   await app.register(pingRoutes);
@@ -18,4 +20,6 @@ export const v1Routes: FastifyPluginAsyncZod = async (app) => {
   await app.register(documentRoutes);
   await app.register(checkRoutes);
   await app.register(eventRoutes);
+  await app.register(titleRoutes);
+  await app.register(transactionRoutes);
 };

@@ -16,6 +16,13 @@ const slugs = [
   "dependency-unavailable",
   "internal-error",
   "documents-missing",
+  "carrier-not-in-registry",
+  "title-state",
+  "script-evaluation-failed",
+  "sponsor-pool-exhausted",
+  "transaction-not-signable",
+  "transaction-expired",
+  "invalid-witness",
 ] as const;
 
 export type ProblemSlug = (typeof slugs)[number];

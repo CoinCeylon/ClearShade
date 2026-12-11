@@ -45,11 +45,12 @@ after 30 seconds).
 
 ## Not yet done, or not yet shown
 
-- **The chain reader has never been run against Koios.** See the API's README, "Chain reader".
-- **`title` is not deployed** (`deployments/preprod.json` has `"title": null`). The worker then
-  indexes the registry only, says so once in its log and in `/readyz` (`titles: "not-deployed"`),
-  and picks the title up at its next start once the file records it. Title indexing is tested
-  against a chain in memory only.
+- **The worker has never run against Koios.** The chain reader's five reads were each run once
+  against Preprod by hand; see the API's README, "Chain reader". The indexer itself has not.
+- **Title indexing is tested against a chain in memory only.** `deployments/preprod.json` records
+  the title validator since 11 December 2026, so the worker indexes titles from its next start.
+  With `"title": null` it indexes the registry only and says so once in its log and in `/readyz`
+  (`titles: "not-deployed"`).
 - **`tx-submit` is not registered.** It calls `submitTransaction(id)` of the transaction service
   (#32), which does not exist yet.
 - **A transient failure of an on-demand job is retried by pg-boss, and that was not watched on a

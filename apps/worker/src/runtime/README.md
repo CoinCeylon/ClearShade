@@ -30,6 +30,13 @@ and `ANTHROPIC_API_KEY`, and reads `ANTHROPIC_MODEL`, `AI_SERVER_SIDE_FALLBACK` 
 a check started through the API then waits in the queue. The indexer and the queue keep to
 `DATABASE_URL`: they have no checker key and cannot write a report.
 
+With the check comes its sweep, `ai-check-sweep`, every minute: a check that has been `queued` for
+more than a minute is sent to the queue under its own ID as the job's ID. pg-boss keeps one job for
+one ID in a queue, so this does nothing for a check that has its job, and queues one that the API
+stored and never sent (it stopped between the two). A check is therefore never run twice by it.
+The sweep only looks at `queued` checks: one whose job was lost while it was `extracting` is not
+found by it.
+
 `GET /healthz` answers 200 while the process is up. `GET /readyz` answers 200 when the database
 answers and the queue is started, and says what the indexer covers.
 

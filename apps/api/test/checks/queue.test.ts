@@ -76,8 +76,8 @@ describe.skipIf(!found.ok)("the API's check queue on pg-boss", () => {
     (await admin("select 1 from pg_namespace where nspname = 'pgboss'")).rowCount === 1;
   const jobs = async () =>
     (
-      await admin<{ state: string; data: unknown; retry_limit: number; retry_count: number }>(
-        "select state, data, retry_limit, retry_count from pgboss.job where name = 'ai-check' order by created_on",
+      await admin<{ id: string; state: string; data: unknown; retry_limit: number; retry_count: number }>(
+        "select id, state, data, retry_limit, retry_count from pgboss.job where name = 'ai-check' order by created_on",
       )
     ).rows;
 
@@ -162,7 +162,10 @@ describe.skipIf(!found.ok)("the API's check queue on pg-boss", () => {
     expect(queue.rows).toEqual([
       { policy: "standard", retry_limit: 2, retry_delay: 30, retry_backoff: true },
     ]);
-    expect(await jobs()).toEqual([{ state: "created", data: { checkId }, retry_limit: 2, retry_count: 0 }]);
+    // The job's own ID is the check's ID: one check, one job, whoever sends it.
+    expect(await jobs()).toEqual([
+      { id: checkId, state: "created", data: { checkId }, retry_limit: 2, retry_count: 0 },
+    ]);
     const check = await call(api.app, { method: "GET", url: `/v1/checks/${checkId}`, headers: who.headers });
     expect(check.json<{ status: string }>().status).toBe("queued");
 
@@ -177,10 +180,18 @@ describe.skipIf(!found.ok)("the API's check queue on pg-boss", () => {
     expect(queueErrors).toEqual([]);
   }, 60_000);
 
-  it("an API that restarts sends to the queue that is there; a closed queue takes nothing", async () => {
+  it("an API that restarts sends to the queue that is there; a check sent twice has one job; a closed queue takes nothing", async () => {
     const before = (await jobs()).length;
     const queue = realQueue();
-    await queue.enqueue("5e7e0d1b-00c9-4000-8000-000000000001");
+    const checkId = "5e7e0d1b-00c9-4000-8000-000000000001";
+    await queue.enqueue(checkId);
+    expect((await jobs()).length).toBe(before + 1);
+    // The same check again, from this API and from another one: nothing is added, and it is no error.
+    await queue.enqueue(checkId);
+    const other = realQueue();
+    await other.enqueue(checkId);
+    await other.close?.();
+    expect((await jobs()).filter((job) => job.id === checkId)).toHaveLength(1);
     expect((await jobs()).length).toBe(before + 1);
     await queue.close?.();
     await expect(queue.enqueue("5e7e0d1b-00c9-4000-8000-000000000002")).rejects.toBeInstanceOf(

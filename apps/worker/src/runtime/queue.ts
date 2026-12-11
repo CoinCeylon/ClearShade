@@ -3,7 +3,9 @@
  *
  * pg-boss 12.41.0, pinned exactly. Read from the installed package's type files, not from memory:
  *   - a queue must be created before it is used: `createQueue(name, { policy })`;
- *   - `send(name, data, { startAfter, singletonKey })`: `startAfter` in seconds delays a job;
+ *   - `send(name, data, { startAfter, singletonKey, id })`: `startAfter` in seconds delays a job;
+ *     `id` names the job, and a queue holds one job for one ID: sending an ID that is taken does
+ *     nothing and gives null (the insert is `ON CONFLICT DO NOTHING` on the job's primary key);
  *   - the queue policy `stately` allows one queued and one active job, which is what a job that
  *     ends by sending its own next run needs (a second "next run" is refused: `send` gives null);
  *   - `work(name, options, handler)` gives the handler a list of jobs (one here); each job has
@@ -35,11 +37,14 @@ export type QueueRetry = { retryLimit: number; retryDelaySeconds: number; retryB
 export type JobQueue = {
   start(): Promise<void>;
   createQueue(name: string, policy: QueuePolicy, retry?: QueueRetry): Promise<void>;
-  /** Queues a job. Null when the queue's policy refused it (one is queued already). */
+  /**
+   * Queues a job. Null when the queue's policy refused it (one is queued already), or when a job
+   * with the given `id` exists in the queue already, in whatever state.
+   */
   send(
     name: string,
     data: object | null,
-    options?: { startAfterSeconds?: number; singletonKey?: string },
+    options?: { startAfterSeconds?: number; singletonKey?: string; id?: string },
   ): Promise<string | null>;
   /** Runs the handler for each job of the queue, one at a time. */
   work(name: string, handler: JobHandler): Promise<void>;
@@ -88,6 +93,7 @@ export function pgBossQueue(options: PgBossQueueOptions): JobQueue {
       return boss.send(name, data, {
         ...(send.startAfterSeconds === undefined ? {} : { startAfter: send.startAfterSeconds }),
         ...(send.singletonKey === undefined ? {} : { singletonKey: send.singletonKey }),
+        ...(send.id === undefined ? {} : { id: send.id }),
       });
     },
     async work(name, handler) {

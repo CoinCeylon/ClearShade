@@ -29,6 +29,7 @@ const platform = {
   organisationOfKeyHash: () => Promise.resolve(null),
   confirmationDepth: 3,
   pollSeconds: 20,
+  queue: { send: () => Promise.resolve(null) },
 } as unknown as JobDeps;
 
 /** A queue that keeps how each queue was created and its handler, and delivers when asked. */
@@ -71,7 +72,12 @@ describe("`ai-check` in the worker's list of jobs", () => {
   it("is an on-demand job with the queue's retry settings: twice more, from 30 seconds, doubling", () => {
     const { aiCheck } = check();
     const jobs = jobDefinitions({ ...platform, aiCheck });
-    expect(jobs.map((job) => job.name)).toEqual(["cardano-indexer", "tx-confirmations", "ai-check"]);
+    expect(jobs.map((job) => job.name)).toEqual([
+      "cardano-indexer",
+      "tx-confirmations",
+      "ai-check",
+      "ai-check-sweep",
+    ]);
     const job = jobs.find((entry) => entry.name === AI_CHECK_JOB);
     expect(job?.everySeconds).toBeUndefined();
     expect(job?.retry).toEqual({ retryLimit: 2, retryDelaySeconds: 30, retryBackoff: true });
@@ -90,7 +96,16 @@ describe("`ai-check` in the worker's list of jobs", () => {
         policy: "standard",
         retry: { retryLimit: 2, retryDelaySeconds: 30, retryBackoff: true },
       },
+      // The sweep runs every minute, one run at a time, like the other periodic jobs.
+      { name: "ai-check-sweep", policy: "stately", retry: undefined },
     ]);
+    const sweep = jobDefinitions({ ...platform, aiCheck }).find((job) => job.name === "ai-check-sweep");
+    expect(sweep?.everySeconds).toBe(60);
+    expect(
+      jobDefinitions({ ...platform, aiCheck: { ...aiCheck, sweep: { everySeconds: 5 } } }).find(
+        (job) => job.name === "ai-check-sweep",
+      )?.everySeconds,
+    ).toBe(5);
   });
 
   it("runs the check a delivered job names, and the runtime logs the job by name and nothing of the check", async () => {

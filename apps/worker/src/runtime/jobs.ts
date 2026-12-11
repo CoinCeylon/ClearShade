@@ -18,6 +18,12 @@ import { AI_CHECK_JOB, AI_CHECK_RETRY } from "@clearshade/shared";
 
 import type { AiCheckDeps } from "../checks/ai-check.job.js";
 import { aiCheckJobHandler, type AiCheckJobLog } from "../checks/register.js";
+import {
+  AI_CHECK_SWEEP_JOB,
+  SWEEP_EVERY_SECONDS,
+  SWEEP_GRACE_SECONDS,
+  sweepQueuedChecks,
+} from "../checks/sweep.js";
 import { runConfirmations } from "../confirmations/confirm.js";
 import { runIndexer, type IndexerDeps } from "../indexer/run.js";
 import type { Log } from "./logger.js";
@@ -38,12 +44,16 @@ export type AiCheckJobDeps = {
   deps: AiCheckDeps;
   /** What the job says about each delivery. Codes and IDs only. */
   log?: (entry: AiCheckJobLog) => void;
+  /** The sweep for checks that were stored and never queued. Left out: every minute, after a minute. */
+  sweep?: { everySeconds?: number; graceSeconds?: number };
 };
 
 export type JobDeps = IndexerDeps & {
   confirmationDepth: number;
   pollSeconds: number;
-  /** Left out: this worker does not run AI checks, and `ai-check` is not registered. */
+  /** The queue the jobs are on: a job that sends another job sends it here. */
+  queue: Pick<JobQueue, "send">;
+  /** Left out: this worker does not run AI checks, and neither `ai-check` nor its sweep is registered. */
   aiCheck?: AiCheckJobDeps;
 };
 
@@ -67,8 +77,33 @@ export function jobDefinitions(deps: JobDeps): JobDefinition[] {
     // `tx-submit` (on demand) comes with the transaction service of #32, which has `submitTransaction(id)`.
     // The AI document check (#41, #42): sent by the API when an exporter starts a check. The handler
     // throws only for an error worth another attempt, and what it throws carries a code, not a text.
-    ...(deps.aiCheck === undefined ? [] : [aiCheckJob(deps.aiCheck)]),
+    ...(deps.aiCheck === undefined ? [] : [aiCheckJob(deps.aiCheck), aiCheckSweepJob(deps, deps.aiCheck)]),
   ];
+}
+
+/**
+ * Sends the job of a check that was stored and never queued (the API stopped between the two). The
+ * job's ID is the check's ID, so a check that has a job is never given a second one: checks/sweep.ts.
+ */
+function aiCheckSweepJob(deps: JobDeps, aiCheck: AiCheckJobDeps): JobDefinition {
+  return {
+    name: AI_CHECK_SWEEP_JOB,
+    everySeconds: aiCheck.sweep?.everySeconds ?? SWEEP_EVERY_SECONDS,
+    run: async () => {
+      const result = await sweepQueuedChecks({
+        db: deps.db,
+        queue: { send: (name, data, options) => deps.queue.send(name, data, options) },
+        graceSeconds: aiCheck.sweep?.graceSeconds ?? SWEEP_GRACE_SECONDS,
+        ...(deps.now === undefined ? {} : { now: deps.now }),
+      });
+      // Said only when there was something to do: a check without a job is worth a line.
+      if (result.sent > 0)
+        deps.log.warn(
+          { alert: "ai-check-requeued", sent: result.sent, alreadyQueued: result.alreadyQueued },
+          "checks that were stored without a job have been queued",
+        );
+    },
+  };
 }
 
 function aiCheckJob(aiCheck: AiCheckJobDeps): JobDefinition {

@@ -83,6 +83,7 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
       rollbackWindowBlocks: options.rollbackWindowBlocks,
       confirmationDepth: options.confirmationDepth,
       pollSeconds: options.pollSeconds,
+      queue,
       ...(options.aiCheck === undefined ? {} : { aiCheck: options.aiCheck }),
       onRun: (report) => {
         lastRun = report;

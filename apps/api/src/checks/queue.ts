@@ -8,7 +8,14 @@
  *   - a queue must exist before a job is sent to it: `createQueue` is a row in pg-boss's `queue`
  *     table, with the queue's retry settings, and does nothing if the queue is there already. The
  *     worker creates the same queue when it starts; whichever of the two comes first makes it;
- *   - `send(name, data)` gives the job's ID, or null when the queue refused it.
+ *   - `send(name, data, { id })` names the job. A queue holds one job for one ID: sending an ID
+ *     that is taken does nothing and gives null (the insert is `ON CONFLICT DO NOTHING` on the
+ *     job's primary key).
+ *
+ * The job's ID is the check's ID. One check therefore has at most one job, whoever sends it: this
+ * API, the same request sent again, or the worker's sweep for checks that were stored and never
+ * queued (apps/worker/src/checks/sweep.ts). A send that finds the job there already has nothing
+ * left to do, and is not an error.
  *
  * The queue is started at the first check, not when the API starts, so an API whose queue is not
  * installed yet still serves everything else. A start that fails is tried again at the next check.
@@ -32,7 +39,7 @@ export type PgBossCheckQueueOptions = {
 /** The queue could not take a job. The message is fixed: a queue's own error can hold a connection string. */
 export class CheckQueueError extends Error {
   override readonly name = "CheckQueueError";
-  constructor(readonly reason: "not-started" | "refused") {
+  constructor(readonly reason: "not-started") {
     super(`the check queue: ${reason}`);
   }
 }
@@ -79,9 +86,9 @@ export function pgBossCheckQueue(options: PgBossCheckQueueOptions): CheckQueue {
         options.onError?.(reasonOf(error));
         throw new CheckQueueError("not-started");
       }
-      // The job carries the check's ID and nothing of the documents.
-      const jobId = await boss.send(AI_CHECK_JOB, { checkId });
-      if (jobId === null) throw new CheckQueueError("refused");
+      // The job carries the check's ID and nothing of the documents, and is named by it. Null means
+      // the check has its job already, which is what was wanted.
+      await boss.send(AI_CHECK_JOB, { checkId }, { id: checkId });
     },
     async close() {
       if (closed) return;

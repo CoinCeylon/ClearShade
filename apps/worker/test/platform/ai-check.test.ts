@@ -26,6 +26,7 @@ import { CheckerKey } from "../../src/checks/checker-key.js";
 import { sealedFilesIn } from "../../src/checks/pg/storage-config.js";
 import { aiCheckJobHandler, type AiCheckJobLog } from "../../src/checks/register.js";
 import { aiCheckDeps } from "../../src/checks/start.js";
+import { sweepQueuedChecks } from "../../src/checks/sweep.js";
 import { pgBossQueue } from "../../src/runtime/queue.js";
 import { startWorker, type RunningWorker } from "../../src/runtime/worker.js";
 import { CONSISTENT, consistentModel, pdf, type FakeModel } from "../checks/extraction-fixtures.js";
@@ -38,7 +39,8 @@ import { collectLog, FakeChain, findDatabase, TARGETS } from "./harness.js";
  *
  *   the API (apps/api/src, built by `buildApp`)   upload, start a check, read it, read the event feed
  *   pg-boss 12 in the test database               installed by the owner role, used by the runtime role
- *   the worker's runtime (`startWorker`)          takes the `ai-check` job from the queue
+ *   the worker's runtime (`startWorker`)          takes the `ai-check` job from the queue, and sweeps
+ *                                                 for checks that were stored and never queued
  *   the check as `main.ts` puts it together       `aiCheckDeps`, on a pool of the role clearshade_worker:
  *                                                 its stores, the title's facts from the indexed title,
  *                                                 and `check.completed` through the platform's appendEvent
@@ -110,8 +112,20 @@ describe.skipIf(!found.ok)("an AI check from the route to the signed report, on 
       confirmationDepth: 3,
       pollSeconds: 3600,
       rollbackWindowBlocks: 20,
-      aiCheck: { deps: checkDeps(), log: (entry) => checkLog.push(entry) },
+      // The sweep every two seconds, not every minute: a worker that restarts takes up the sweep's
+      // own schedule, and a test should not wait a minute for the next run.
+      aiCheck: { deps: checkDeps(), log: (entry) => checkLog.push(entry), sweep: { everySeconds: 2 } },
     });
+  };
+
+  /** pg-boss as the runtime role, started, with nothing working its queues: for a sweep called by hand. */
+  const sweepQueue = async () => {
+    const { connectionString, options } = runtimeConnection(world, found.ok ? found.url : "");
+    const address = new URL(connectionString);
+    address.searchParams.set("options", options);
+    const queue = pgBossQueue({ connectionString: address.href, log: collectLog() });
+    await queue.start();
+    return queue;
   };
 
   beforeAll(async () => {
@@ -187,6 +201,40 @@ describe.skipIf(!found.ok)("an AI check from the route to the signed report, on 
         "select state, data, retry_count from pgboss.job where name = 'ai-check' order by created_on",
       )
     ).rows;
+  /** The jobs of one check: there is never more than one. */
+  const jobsOf = async (checkId: string) =>
+    (
+      await admin<{ id: string; state: string; data: unknown }>(
+        "select id, state, data from pgboss.job where name = 'ai-check' and data ->> 'checkId' = $1",
+        [checkId],
+      )
+    ).rows;
+  const eventsOf = async (checkId: string) =>
+    (await admin("select 1 from events where subject_id = $1", [checkId])).rowCount;
+  /**
+   * A check as the API stores it (its own role, the columns it may set, the latest document of each
+   * type), and nothing sent to the queue: what is left when the API stops between the two.
+   */
+  const storedWithoutJob = async (age: "just now" | "ten minutes ago"): Promise<string> => {
+    const [made] = (
+      await world.database.app.query<{ id: string }>(
+        `with c as (insert into ai_checks (title_id, requested_by, organisation_id, created_at)
+                    values ($1, $2, $3, now() - $4::interval) returning id),
+              d as (insert into ai_check_documents (check_id, document_id, type, sha256)
+                    select c.id, x.document_id, x.type, x.sha256 from c,
+                      (select distinct on (type) id as document_id, type, sha256 from documents
+                       where title_id = $1 order by type, created_at desc) x)
+         select id from c`,
+        [
+          TITLE_ID,
+          world.exporterUserId,
+          world.org["demo-tea-exports"],
+          age === "just now" ? "0 seconds" : "10 minutes",
+        ],
+      )
+    ).rows;
+    return made?.id ?? "";
+  };
 
   it("a check started through the route waits in the queue, is run by the worker's runtime, and is read back as a signed report", async () => {
     for (const [type, file] of CONSISTENT) await put(type, file);
@@ -345,19 +393,7 @@ describe.skipIf(!found.ok)("an AI check from the route to the signed report, on 
       [TITLE_ID],
     );
     await admin("update titles set datum = null, status = 'issuing' where title_id = $1", [TITLE_ID]);
-    const [made] = (
-      await world.database.app.query<{ id: string }>(
-        `with c as (insert into ai_checks (title_id, requested_by, organisation_id, created_at)
-                    values ($1, $2, $3, now()) returning id),
-              d as (insert into ai_check_documents (check_id, document_id, type, sha256)
-                    select c.id, x.document_id, x.type, x.sha256 from c,
-                      (select distinct on (type) id as document_id, type, sha256 from documents
-                       where title_id = $1 order by type, created_at desc) x)
-         select id from c`,
-        [TITLE_ID, world.exporterUserId, world.org["demo-tea-exports"]],
-      )
-    ).rows;
-    const checkId = made?.id ?? "";
+    const checkId = await storedWithoutJob("just now");
     try {
       for (const retryCount of [0, 1]) {
         const thrown = await handler({ id: "job-x", data: { checkId }, retryCount }).catch(
@@ -385,6 +421,98 @@ describe.skipIf(!found.ok)("an AI check from the route to the signed report, on 
         kept.rows[0]?.status,
       ]);
     }
+  });
+
+  it("a check that was stored and never queued is found by the worker's sweep and run once", async () => {
+    // The API stopped after it stored the check and before it sent the job.
+    const orphan = await storedWithoutJob("ten minutes ago");
+    expect(await statusOf(orphan)).toBe("queued");
+    expect(await jobsOf(orphan)).toEqual([]);
+
+    // The worker starts, and its sweep runs (here every two seconds; every minute otherwise).
+    await startRuntime();
+    const body = await completed(orphan);
+    expect(body.report?.outcome).toBe("pass");
+    expect(verifies(body)).toBe(true);
+    // One job, named by the check, and it ran once: one report, one event.
+    await expect
+      .poll(() => jobsOf(orphan))
+      .toEqual([{ id: orphan, state: "completed", data: { checkId: orphan } }]);
+    expect(await eventsOf(orphan)).toBe(1);
+    expect(runtimeLog.lines.filter((line) => line.alert === "ai-check-requeued")).toMatchObject([
+      { level: "warn", sent: 1 },
+    ]);
+
+    // A later sweep finds nothing to do: the check is no longer queued.
+    await worker?.stop({ timeoutMs: 20_000 });
+    worker = undefined;
+    const queue = await sweepQueue();
+    try {
+      expect(await sweepQueuedChecks({ db: createDb(world.database.app), queue })).toEqual({
+        found: 0,
+        sent: 0,
+        alreadyQueued: 0,
+      });
+    } finally {
+      await queue.stop({ timeoutMs: 5000 });
+    }
+    expect(await jobsOf(orphan)).toHaveLength(1);
+    expect(await eventsOf(orphan)).toBe(1);
+  });
+
+  it("a check that has its job is not queued again, however often the sweep runs; a new check is left alone for a minute", async () => {
+    // No worker is running. The API stored this check and sent its job, which waits.
+    const waiting = await begin();
+    await admin("update ai_checks set created_at = now() - interval '10 minutes' where id = $1", [waiting]);
+    expect(await jobsOf(waiting)).toEqual([{ id: waiting, state: "created", data: { checkId: waiting } }]);
+    // And this one was stored a moment ago, with no job.
+    const fresh = await storedWithoutJob("just now");
+
+    const db = createDb(world.database.app);
+    const queue = await sweepQueue();
+    try {
+      const [{ now: databaseNow } = { now: new Date() }] = (await admin<{ now: Date }>("select now() as now"))
+        .rows;
+      const at = (seconds: number) => () => new Date(databaseNow.getTime() + seconds * 1000);
+
+      // Now: the waiting check is found and has its job; the new one is within its minute.
+      expect(await sweepQueuedChecks({ db, queue, now: at(1) })).toEqual({
+        found: 1,
+        sent: 0,
+        alreadyQueued: 1,
+      });
+      expect(await jobsOf(fresh)).toEqual([]);
+
+      // A minute later the new one is found too, and its job is sent: once.
+      expect(await sweepQueuedChecks({ db, queue, now: at(62) })).toEqual({
+        found: 2,
+        sent: 1,
+        alreadyQueued: 1,
+      });
+      // Again, and twice at the same moment, as two workers would: nothing more is sent.
+      const more = await Promise.all([
+        sweepQueuedChecks({ db, queue, now: at(63) }),
+        sweepQueuedChecks({ db, queue, now: at(63) }),
+        sweepQueuedChecks({ db, queue, now: at(3600) }),
+      ]);
+      for (const result of more) expect(result).toEqual({ found: 2, sent: 0, alreadyQueued: 2 });
+      for (const checkId of [waiting, fresh])
+        expect(await jobsOf(checkId)).toEqual([{ id: checkId, state: "created", data: { checkId } }]);
+    } finally {
+      await queue.stop({ timeoutMs: 5000 });
+    }
+
+    // The worker starts and runs each of them once.
+    await startRuntime();
+    for (const checkId of [waiting, fresh]) {
+      expect((await completed(checkId)).report?.outcome).toBe("pass");
+      await expect
+        .poll(() => jobsOf(checkId))
+        .toEqual([{ id: checkId, state: "completed", data: { checkId } }]);
+      expect(await eventsOf(checkId)).toBe(1);
+    }
+    // The sweep that ran when the worker started sent nothing: every check had its job.
+    expect(runtimeLog.lines.filter((line) => line.alert === "ai-check-requeued")).toHaveLength(1);
   });
 
   it("the check's role cannot do the API's part, and the API's role cannot do the check's", async () => {

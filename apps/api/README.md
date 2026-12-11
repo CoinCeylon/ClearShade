@@ -301,9 +301,13 @@ entry that does not open is treated as absent, never believed.
 (`src/checks/queue.ts`): the job carries the check's ID and nothing else, and the queue runs it
 again twice after a transient failure. The API only sends; the worker's runtime takes the job
 (`apps/worker/src/runtime/jobs.ts`). pg-boss's schema is installed by `db:migrate`; where it is
-not, a check is refused with 503 and marked `failed` (`not-queued`), never left waiting. The check
-is stored first and queued second: if the API stops between the two, the check stays `queued` and
-nothing runs it. Nothing sweeps for such a check yet.
+not, a check is refused with 503 and marked `failed` (`not-queued`), never left waiting.
+
+The job's own ID is the check's ID, and a queue holds one job for one ID, so a check has at most
+one job whoever sends it. The check is stored first and queued second: if the API stops between
+the two, the check is `queued` with no job. The worker's sweep (`apps/worker/src/checks/sweep.ts`,
+every minute) sends the job of any check that has been `queued` for more than a minute; for a
+check that has its job already, that send does nothing.
 
 **The event.** When a report is stored, the exporter that ran the check gets `check.completed` in
 `GET /v1/events`: the check's ID, the title's ID and the outcome, and nothing else. The worker

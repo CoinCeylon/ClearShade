@@ -1,0 +1,12 @@
+{
+  "network": "preview",
+  "contractAddress": "1f0606c026e230df537736b2e6d5c9b6bdcf3bea888313a038946c2f39d3629c",
+  "deployTx": "00091e630731c2fc1e70f92bb091daa7469835ddb6f689fef61039680d8642e62d",
+  "deployBlock": 495983,
+  "deployedAt": "2026-12-11T13:43:24.508Z",
+  "toolchain": "0.37.0",
+  "languageVersion": "0.29.0",
+  "blockTimeUnit": "seconds",
+  "maxClaimLife": 31536000,
+  "memberCount": 3
+}

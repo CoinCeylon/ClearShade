@@ -172,7 +172,8 @@ spends exactly the title the bank verified, returns it to the title address with
 `Pledged` datum the bank encodes itself, carries the `Pledge` redeemer with exactly that pledge,
 takes its other inputs and collateral from the fee sponsor and pays change only to it, mints
 nothing, withdraws nothing, carries no certificate, names the holder and the one-time key as
-its only required signers, is for Preprod, and stops being valid within 10 minutes. Any
+its only required signers, is for Preprod, and stops being valid within 10 minutes (a Mode A
+release, which three parties sign in turn, within 120; no other action). Any
 difference is a refusal with its reasons recorded; nothing is ever fixed up, and no setting
 switches a check off. The transaction is decoded by a small strict reader of its own
 (`src/chain/tx-decode.ts`): a field it does not know is a refusal.
@@ -264,8 +265,17 @@ not:
   year of registration. The node rounds the date up to a whole week, so that the expiry does not
   show the tenor, and answers with the expiry it set. A claim whose loan is closed is not renewed:
   it is released.
-- **Not built yet.** `POST /api/loans/{id}/release-pledge` answers `501`: the platform does not
-  build a `ReleasePledge` transaction yet.
+- **Releasing a pledge on early repayment.** `POST /api/loans/{id}/release-pledge`, for an
+  approver, asks the platform for the `ReleasePledge` of the loan's title, checks it with the
+  signing policy (the title returns to Active with the same holder, the loan's one-time key is the
+  only required signer, ten minutes at most) and signs it with that key. When the transaction is
+  confirmed the loan is marked repaid and its claim is released through the release guard, which
+  reads for itself that the key no longer holds the pledge. A listed title is refused: its listing
+  is cancelled first. Demo mode changes nothing here.
+- **TODO: the repayment notice to core banking.** The core-banking client (`src/core-banking.ts`)
+  has one call, `disburse`. It has no call that tells the bank's own system a loan was repaid, so
+  none is made when a pledge is released. Add one to the client and call it where the loan is
+  marked repaid (`onConfirmed` in `src/console/flow.ts`).
 
 ## Reconciliation
 

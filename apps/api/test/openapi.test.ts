@@ -50,6 +50,7 @@ describe("OpenAPI", () => {
       "GET /readyz",
       "GET /v1/api-keys",
       "GET /v1/auth/session",
+      "GET /v1/banks",
       "GET /v1/bl-lookup",
       "GET /v1/checker-key",
       "GET /v1/checks/{id}",

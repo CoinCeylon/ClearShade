@@ -190,6 +190,7 @@ describe("routes", () => {
     expect(declared.sort()).toEqual([
       "GET /v1/api-keys api-key:manage-own",
       "GET /v1/auth/session public",
+      "GET /v1/banks organisation:list",
       "GET /v1/bl-lookup bl:lookup",
       "GET /v1/checker-key public",
       "GET /v1/checks/:id check:read",

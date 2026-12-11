@@ -498,18 +498,4 @@ describeWithDatabase("financing from the console", () => {
     ]);
     expect(audited.rowCount).toBe(0);
   });
-
-  it("answers 501 for what is not built yet: early repayment", async () => {
-    const booked = await bookedLoan(world);
-    const response = await world.call(
-      world.approver,
-      "POST",
-      `/api/loans/${booked.loanId}/release-pledge`,
-      {},
-    );
-    expect(response.statusCode).toBe(501);
-    expect(response.headers["content-type"]).toBe("application/problem+json; charset=utf-8");
-    expect(response.json()).toMatchObject({ status: 501, title: "Not built yet" });
-    expect(world.midnight.calls.releaseClaim).toBe(0);
-  });
 });

@@ -58,7 +58,8 @@ export function bankOffer(change: Record<string, unknown> = {}) {
     blNumber: "SOLU2612040017",
     settlement: "bank_confirmed",
     pledged: false,
-    buyerBank: { id: "bank-c", name: "Bank C", city: "Hamburg" },
+    // As the API names a bank: the display name carries the city.
+    buyerBank: { id: "bank-c", name: "Bank C (Hamburg)" },
     termsHash: "e8".repeat(32),
     ...change,
   };

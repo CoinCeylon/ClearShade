@@ -51,8 +51,15 @@ const ListingCreate = z
     z.strictObject({
       settlement: z.literal("bank_confirmed"),
       ...Buyer,
-      buyerBankOrganisationId: z.uuid().optional(),
-      buyerBankKeyHash: KeyHash.optional().describe("The buyer's bank's key in the Cardano registry."),
+      buyerBankOrganisationId: z
+        .uuid()
+        .optional()
+        .describe(
+          "The buyer's bank: a member bank from GET /v1/banks?purpose=settlement. The platform looks up its key in the Cardano registry.",
+        ),
+      buyerBankKeyHash: KeyHash.optional().describe(
+        "Instead of the organisation, or with it: the bank's key in the Cardano registry.",
+      ),
       expiresAt: z.number().int().positive(),
       terms: ModeATerms.optional().describe(
         "For a title that is NOT pledged, and required then: the platform hashes these terms, and so sees them. For a pledged title they are refused: its lender sends the hash and nothing else.",
@@ -120,6 +127,10 @@ const ListingView = z.strictObject({
   status: z.string().describe("awaiting_lender, pending, open, expired, sold, cancelled or failed."),
   pledged: z.boolean(),
   buyer: z.strictObject({ name: z.string().optional(), keyHash: KeyHash }),
+  buyerBank: z
+    .strictObject({ id: z.uuid(), name: z.string() })
+    .optional()
+    .describe("A bank-confirmed sale: the buyer's bank, where the platform knows which member bank it is."),
   seller: z.strictObject({ name: z.string().optional() }).optional(),
   price: z.string().optional(),
   lenderAmount: z.string().optional(),
@@ -238,6 +249,7 @@ export const listingRoutes: FastifyPluginCallbackZod = (app, _options, done) => 
       .from(titles)
       .where(eq(titles.titleId, listing.titleId));
     const buyerName = await nameOf(listing.buyerOrgId);
+    const buyerBankName = await nameOf(listing.buyerBankOrgId);
     const sellerName = role === "buyer" ? await nameOf(listing.sellerOrgId) : undefined;
     return {
       id: listing.id,
@@ -250,6 +262,10 @@ export const listingRoutes: FastifyPluginCallbackZod = (app, _options, done) => 
       status: await statusOf(listing),
       pledged: listing.pledged,
       buyer: { ...(buyerName === undefined ? {} : { name: buyerName }), keyHash: listing.buyerKeyHash },
+      // The buyer's bank is named to every party: the seller chose it. The lender never is.
+      ...(listing.buyerBankOrgId === null || buyerBankName === undefined
+        ? {}
+        : { buyerBank: { id: listing.buyerBankOrgId, name: buyerBankName } }),
       ...(role === "buyer" ? { seller: sellerName === undefined ? {} : { name: sellerName } } : {}),
       ...(listing.price === null ? {} : { price: listing.price.toString() }),
       ...(listing.lenderAmount === null ? {} : { lenderAmount: listing.lenderAmount.toString() }),
@@ -323,14 +339,13 @@ export const listingRoutes: FastifyPluginCallbackZod = (app, _options, done) => 
       if (body.settlement === "atomic_swap")
         settlement = { kind: "atomic_swap" as const, price: BigInt(body.price) };
       else {
-        // The platform has no record of which registry key is which bank's: it must be named.
-        if (body.buyerBankKeyHash === undefined)
+        if (body.buyerBankOrganisationId === undefined && body.buyerBankKeyHash === undefined)
           throw validationError([
-            { path: "buyerBankKeyHash", message: "the buyer's bank's key in the registry" },
+            { path: "buyerBankOrganisationId", message: "name the buyer's bank: a member bank" },
           ]);
         settlement = {
           kind: "bank_confirmed" as const,
-          buyerBankKeyHash: body.buyerBankKeyHash,
+          ...(body.buyerBankKeyHash === undefined ? {} : { buyerBankKeyHash: body.buyerBankKeyHash }),
           ...(body.buyerBankOrganisationId === undefined
             ? {}
             : { buyerBankOrganisationId: body.buyerBankOrganisationId }),

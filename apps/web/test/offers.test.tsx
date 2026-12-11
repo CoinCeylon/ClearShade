@@ -151,7 +151,7 @@ describe("the Offers page", () => {
     base([bankOffer()]);
     show();
     const sale = await card("Bill SOLU2612040017");
-    expect(sale.getByText("Through your bank: Bank C")).toBeVisible();
+    expect(sale.getByText("Through your bank: Bank C (Hamburg)")).toBeVisible();
     expect(sale.getByText(/Cardano holds only a hash of them/)).toBeVisible();
     expect(sale.getByText(/Pay through your bank\. Your bank confirms the payment/)).toBeVisible();
     expect(sale.queryByText(/tUSD-D/)).toBeNull();

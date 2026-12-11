@@ -26,11 +26,11 @@ import {
   renewLoanClaim,
   startCancel,
   startEnforce,
+  startReleasePledge,
   txView,
 } from "../console/flow.js";
 import { chainTxs, claims, inbox, listings, loans, sagaEvents, sagas } from "../db/schema.js";
 import { conflict, dependencyUnavailable, notFound } from "../http/errors.js";
-import { plainProblem } from "../http/guard.js";
 import { MidnightNotReady } from "../midnight/client.js";
 import { PlatformProblem } from "../platform/client.js";
 import { ReleaseRefused } from "../policy/release-guard.js";
@@ -71,6 +71,7 @@ const TxState = z.strictObject({
 });
 export const TxStateSchema = TxState;
 const Enforcement = z.strictObject({ cancelTx: TxState.nullable(), enforceTx: TxState.nullable() });
+const PledgeRelease = z.strictObject({ releaseTx: TxState.nullable() });
 
 const LOAN_EVENTS = [
   "approved",
@@ -301,6 +302,7 @@ export function loanRoutes(
         cancel_listing: "listing_cancelled",
         cancel_for_enforce: "listing_cancelled",
         enforce: "enforced",
+        release_pledge: "pledge_released",
         confirm_release: "title_released",
       };
       for (const tx of txs) {
@@ -394,23 +396,47 @@ export function loanRoutes(
     },
   );
 
-  // Early repayment. The platform builds the ReleasePledge (#43) and the client can ask for it
-  // (`requestReleasePledgeTransaction`); what this route still needs is the node's own half: a
-  // `release_pledge` transaction kind that is checked with `checkReleasePledgeTx`, signed with the
-  // loan's one-time key and followed, and on confirmation the loan set to repaid and its claim
-  // given up through the release guard.
+  // Early repayment: the exporter repaid outside the chain, and the bank gives the pledge up. The
+  // platform builds the ReleasePledge; this node checks it and signs with the loan's one-time key.
+  // When it is confirmed the loan is repaid and its claim is released through the guard. There is
+  // no way round the check: not in demo mode, not for an approver, not by a setting.
   app.post(
     "/loans/:id/release-pledge",
-    { config: approver, schema: { tags: ["Loans"], params: IdParams } },
+    { config: approver, schema: { tags: ["Loans"], params: IdParams, response: { 200: PledgeRelease } } },
     async (request, reply) => {
-      await findLoan(request.params.id);
-      return plainProblem(
-        request,
-        reply,
-        501,
-        "Not built yet",
-        "Releasing a pledge on early repayment is not started from this console yet.",
-      );
+      const loan = await findLoan(request.params.id);
+      if (loan.collateralMethod !== "claim_and_pledge" || loan.titleId === null)
+        throw conflict("This loan has no pledge to release.");
+      const by = request.session?.officer.id ?? "officer";
+      const moving = await latestTx(deps, { loanId: loan.id }, ["release_pledge"]);
+      // Asked again while it is on its way, or after it landed: the same answer, nothing new signed.
+      if (moving === null || moving.status === "expired") {
+        if (loan.status !== "active") throw conflict("Only an active loan's pledge can be released.");
+        if (deps.saga.cardano === null) throw conflict("This loan has no pledge to release.");
+        const { key } = await pledgeOf(deps, loan.id);
+        const title = await chain.titleByToken(loan.titleId);
+        if (title?.datum.status.kind === "Listed")
+          throw conflict("The title is listed: cancel the listing first, then release the pledge.");
+        const pledge = title ? pledgeOn(title.datum.status) : null;
+        if (title === null || key === null || pledge?.lender !== key.keyHash)
+          throw conflict("The title is not pledged to this loan on the chain.");
+        try {
+          const tx = await startReleasePledge(deps, loan.id, loan.titleId, by);
+          request.auditTx = tx.txHash;
+        } catch (error) {
+          // A transaction the policy refused was not signed; the officer is told why.
+          if (error instanceof PolicyRefused)
+            throw conflict(
+              `The transaction the platform built was refused and was not signed: ${error.reasons.join(", ")}.`,
+            );
+          if (error instanceof ActionConflict)
+            throw conflict("The pledge cannot be released as things stand on the chain.");
+          if (error instanceof PlatformProblem) throw conflict("The platform refused the request.");
+          throw error;
+        }
+      }
+      void reply.header("cache-control", "no-store");
+      return { releaseTx: txView(deps, await latestTx(deps, { loanId: loan.id }, ["release_pledge"])) };
     },
   );
 

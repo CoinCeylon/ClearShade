@@ -35,6 +35,18 @@ import { decodeTx, TxDecodeError, type DecodedTx, type OutRef, type TxOutput } f
 /** How long a title transaction may stay valid (DESIGN §7.1), and the clock margin on top. */
 export const MAX_VALIDITY_MS = 10 * 60_000;
 export const CLOCK_MARGIN_MS = 60_000;
+/**
+ * How long each action's transaction may stay valid: the one place that says so. Ten minutes for
+ * everything, and two hours for a ConfirmRelease only, because the Mode A release is signed in
+ * turn by the buyer's bank, the holder and the lender, each after people have decided. Two hours
+ * is the most the platform builds one for (its RELEASE_WINDOW_MINUTES) and the most its custody
+ * signs. The limit is chosen by the check of the action, never by the transaction or a caller.
+ */
+export const VALIDITY_LIMIT_MS = Object.freeze({
+  default: MAX_VALIDITY_MS,
+  confirmRelease: 120 * 60_000,
+} as const);
+export type ValidityLimit = keyof typeof VALIDITY_LIMIT_MS;
 
 /** Every reason the policy can refuse for. Each has a test that produces it. */
 export const REFUSALS = {
@@ -72,7 +84,8 @@ export const REFUSALS = {
   metadata_present: "The transaction carries metadata",
   wrong_required_signers: "The required signers are not exactly the expected ones",
   missing_upper_bound: "The transaction has no upper validity bound",
-  validity_too_long: "The transaction stays valid longer than 10 minutes",
+  validity_too_long:
+    "The transaction stays valid longer than this action allows (10 minutes; 120 for a release)",
   valid_past_expiry: "The transaction could still be valid when the listing has expired",
   starts_before_enforceable_after: "The transaction could be valid before the enforcement date",
 } as const;
@@ -122,6 +135,8 @@ export type TitleSpend = TitleFacts & {
   redeemer: string | ((data: string) => boolean);
   /** Exactly these key hashes, in any order. */
   requiredSigners: readonly string[];
+  /** Which limit the window is held to. Left out: ten minutes. Only a ConfirmRelease names another. */
+  validityLimit?: ValidityLimit;
   /** The transaction must stop being valid before this moment (a listing's `expires_at`). */
   validBeforeMs?: bigint;
   /** The transaction must not be valid before this moment (a pledge's `enforceable_after`). */
@@ -191,6 +206,8 @@ function commonChecks(
   /** The inputs the action itself spends, which its own checks judge. */
   actionSpends: (input: OutRef) => boolean,
   add: Add,
+  /** How long this action's transaction may stay valid. Ten minutes unless the action's check says otherwise. */
+  maxValidityMs: number = MAX_VALIDITY_MS,
 ): void {
   const { feeSponsorAddress } = facts;
 
@@ -242,7 +259,8 @@ function commonChecks(
     } catch {
       add("validity_too_long");
     }
-    if (boundMs !== undefined && boundMs > BigInt(facts.nowMs + MAX_VALIDITY_MS + CLOCK_MARGIN_MS))
+    // Before the limit and the margin have passed: a window that reaches that moment is too long.
+    if (boundMs !== undefined && boundMs >= BigInt(facts.nowMs + maxValidityMs + CLOCK_MARGIN_MS))
       add("validity_too_long");
   }
 }
@@ -267,7 +285,13 @@ export function checkTitleSpend(cborHex: string, spend: TitleSpend): PolicyVerdi
   if (!spend.startsFrom.ok) add(spend.startsFrom.refusal);
 
   if (!tx.inputs.some((input) => sameRef(input, title.ref))) add("wrong_title_input");
-  commonChecks(tx, spend, (input) => sameRef(input, title.ref), add);
+  commonChecks(
+    tx,
+    spend,
+    (input) => sameRef(input, title.ref),
+    add,
+    VALIDITY_LIMIT_MS[spend.validityLimit ?? "default"],
+  );
 
   // Outputs: the title back at its own address, and the fee sponsor's change.
   const titleOutputs = tx.outputs.filter((output) => output.address === title.address);

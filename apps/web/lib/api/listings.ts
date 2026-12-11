@@ -10,8 +10,8 @@ import { BankSchema } from "./financing";
  * transaction. The price is public. Mode A, `bank_confirmed`: the buyer pays through its bank and
  * the banks release the title. Cardano gets only a hash of the terms.
  *
- * TODO(#43): the request body is #43's. The answers, `GET /v1/listings/{id}` and the exporter's
- * `confirm-funds` are the shapes proposed on issue #45. Confirm them when #43 lands.
+ * The request body, the answers, `GET /v1/listings/{id}` and the exporter's `confirm-funds` are
+ * the shapes the API gives (#43, docs/API.md).
  */
 
 const hex32 = z.string().regex(/^[0-9a-f]{64}$/);
@@ -39,6 +39,10 @@ export const ListingSchema = z.object({
   /** Whether the title was pledged when it was listed: then its lender is party to the sale. */
   pledged: z.boolean().default(false),
   buyer: z.object({ name: z.string().optional(), keyHash: z.string().regex(/^[0-9a-f]{56}$/) }),
+  /**
+   * Mode A: the buyer's bank, as the seller named it: its organisation's ID and its display name
+   * ("Bank C (Hamburg)"). Absent when the platform does not know which member bank the key is.
+   */
   buyerBank: BankSchema.optional(),
   /** Mode B: tUSD-D base units, as a string of digits. */
   price: z.string().regex(/^\d+$/).optional(),

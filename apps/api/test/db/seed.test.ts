@@ -5,7 +5,15 @@ import { verifyPassword } from "../../src/auth/password.js";
 import { ScriptConfigError } from "../../src/db/cli.js";
 import { createDb, type Db } from "../../src/db/client.js";
 import { runMigrations } from "../../src/db/migrate.js";
-import { seed, SEED_API_KEYS, SEED_ORGANISATIONS, SEED_USERS, type SeedOptions } from "../../src/db/seed.js";
+import {
+  bankRegistryKeysFrom,
+  registryKeyVariable,
+  seed,
+  SEED_API_KEYS,
+  SEED_ORGANISATIONS,
+  SEED_USERS,
+  type SeedOptions,
+} from "../../src/db/seed.js";
 import {
   createTestDatabase,
   dumpEverything,
@@ -266,6 +274,63 @@ describe.skipIf(!found.ok)("seed", () => {
     );
     expect(rows[0]?.name).toBe("Bank A (Colombo)");
     expect((await storedKeys()).every((row) => row.scopes.length > 0)).toBe(true);
+  });
+});
+
+describe.skipIf(!found.ok)("the seeded banks' registry keys", () => {
+  /** Test values: key hashes of no key. */
+  const KEY_C = "c7".repeat(28);
+  const OTHER = "c8".repeat(28);
+  let database: TestDatabase;
+  const lines: string[] = [];
+  const run = (bankRegistryKeys?: Record<string, string>) =>
+    seed(createDb(database.app), {
+      demoPassword: FIRST_PASSWORD,
+      random: fixedBytes(),
+      print: (line) => lines.push(line),
+      ...(bankRegistryKeys === undefined ? {} : { bankRegistryKeys }),
+    });
+  const stored = async () =>
+    Object.fromEntries(
+      (
+        await database.admin.query<{ slug: string; registry_key_hash: string | null }>(
+          "select slug, registry_key_hash from organisations where kind = 'bank' order by slug",
+        )
+      ).rows.map((row) => [row.slug, row.registry_key_hash]),
+    );
+
+  beforeAll(async () => {
+    if (!found.ok) return;
+    database = await createTestDatabase(found.url);
+    await runMigrations(database.owner);
+  });
+  afterAll(async () => {
+    await database?.drop();
+  });
+
+  it("sets a bank's key from configuration only, and keeps it when configuration is silent", async () => {
+    await run();
+    expect(await stored()).toEqual({ "bank-a": null, "bank-b": null, "bank-c": null });
+    expect(lines.join("\n")).toContain("Registry key of bank-c: not given (BANK_C_REGISTRY_KEY_HASH)");
+
+    await run(bankRegistryKeysFrom({ BANK_C_REGISTRY_KEY_HASH: KEY_C, BANK_A_REGISTRY_KEY_HASH: "" }));
+    expect(await stored()).toEqual({ "bank-a": null, "bank-b": null, "bank-c": KEY_C });
+    // Run again without it: the key is kept, not cleared and not made up.
+    await run();
+    expect(await stored()).toEqual({ "bank-a": null, "bank-b": null, "bank-c": KEY_C });
+    await run({ "bank-c": OTHER });
+    expect((await stored())["bank-c"]).toBe(OTHER);
+  });
+
+  it("refuses a value that is not a key hash, a key for an organisation that is not a bank, and one key for two banks", async () => {
+    const before = await stored();
+    await expect(run({ "bank-a": "not-a-key-hash" })).rejects.toThrow(/BANK_A_REGISTRY_KEY_HASH/);
+    await expect(run({ "bank-a": KEY_C.toUpperCase() })).rejects.toThrow(/56 lowercase/);
+    await expect(run({ "demo-tea-exports": KEY_C })).rejects.toThrow(/not a seeded bank/);
+    // One bank per key: the database refuses the second, and the whole seed with it.
+    await expect(run({ "bank-b": OTHER })).rejects.toThrow();
+    expect(await stored()).toEqual(before);
+    expect(registryKeyVariable("bank-c")).toBe("BANK_C_REGISTRY_KEY_HASH");
   });
 });
 

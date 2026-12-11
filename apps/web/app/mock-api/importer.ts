@@ -234,11 +234,12 @@ export function findOffer(viewer: Viewer, listingId: string) {
 /* The Buy transaction */
 
 const TX_LIFE = 10 * 60_000;
-const MAX_USED_ADDRESSES = 100;
+const MAX_USED_ADDRESSES = 50;
 
 /** A transaction for the importer's wallet to check and sign. */
 type WalletTx = { transactionId: string; unsignedTx: string; validTo: string };
-type BuyAnswer = WalletTx & { summary: { lenderAmount: string; sellerAmount: string } };
+/** As the API answers (#43): the transaction and its hash. What it pays is read from its bytes, not told. */
+type BuyAnswer = WalletTx & { txHash: string };
 
 /** `POST /v1/listings/{id}/buy-transaction`: the Buy for the importer's wallet to check and sign. */
 export function buildBuy(
@@ -248,12 +249,16 @@ export function buildBuy(
 ): Outcome<BuyAnswer, "forbidden" | "invalid" | "not-found" | "state" | "busy"> {
   const refused = onlyImporter(viewer);
   if (refused) return refused;
-  const { changeAddress, usedAddresses } = body;
+  const { changeAddress } = body;
+  // As the API: the change address, and the wallet's other addresses if it sends them. Nothing
+  // else is taken: the wallet's outputs and its collateral are read from Cardano, never from here.
+  const usedAddresses: unknown = body.usedAddresses ?? [];
   const buyer = typeof changeAddress === "string" ? paymentKeyHashOf(changeAddress) : undefined;
   const change = typeof changeAddress === "string" ? testAddressBytes(changeAddress) : undefined;
   if (
     buyer === undefined ||
     change === undefined ||
+    Object.keys(body).some((name) => name !== "changeAddress" && name !== "usedAddresses") ||
     !Array.isArray(usedAddresses) ||
     usedAddresses.length > MAX_USED_ADDRESSES ||
     !usedAddresses.every((address) => typeof address === "string" && testAddressBytes(address) !== undefined)
@@ -323,7 +328,7 @@ export function buildBuy(
       transactionId: tx.id,
       unsignedTx,
       validTo: iso(validTo),
-      summary: { lenderAmount: String(lenderAmount), sellerAmount: String(sellerAmount) },
+      txHash: tx.txHash,
     },
   };
 }

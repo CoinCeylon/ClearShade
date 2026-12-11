@@ -48,7 +48,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
-      - run: pnpm turbo run typecheck lint test build
+      - run: pnpm turbo run typecheck lint build
+      # A test's default limit is vitest's five seconds, which is a laptop's figure: this runner takes
+      # 6 to 20 times as long for the same test (measured on runs of #95 to #103), and dozens of sound
+      # tests sit at 3 to 5 seconds here. The default is 30 seconds on the runner only. A test that sets
+      # its own limit keeps it, and on a developer's machine the default stays five seconds.
+      - run: pnpm turbo run test -- --testTimeout=30000
         env:
           DATABASE_URL: postgres://postgres:ci@localhost:5432/clearshade_test
       # docs/CONTRACTS.md, docs/API.md and the README hold blocks generated from the blueprint, the

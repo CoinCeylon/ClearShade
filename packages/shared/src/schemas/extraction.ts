@@ -155,7 +155,8 @@ export type GroundedExtractionField = z.infer<typeof GroundedExtractionField>;
 /**
  * How one document read:
  *  - `extracted`: the model answered and the PDF has a text layer;
- *  - `needs_human_review`: the model refused or its answer could not be parsed;
+ *  - `needs_human_review`: the model refused, its answer could not be parsed, or it could not be worked
+ *    out which text of the document a reader can see (#60). No field of such a document is used;
  *  - `needs_human_confirmation`: a scanned PDF with no text layer, so nothing could be grounded.
  */
 export const DocumentReadStatus = z.enum(["extracted", "needs_human_review", "needs_human_confirmation"]);
@@ -163,6 +164,36 @@ export type DocumentReadStatus = z.infer<typeof DocumentReadStatus>;
 
 /** The most entries a repeated field may have. Nothing is cut silently: a longer list is refused. */
 export const MAX_LIST_ENTRIES = 500;
+
+/** The most snippets of hidden text a document carries, and the most characters of each. */
+export const MAX_HIDDEN_TEXT_SNIPPETS = 5;
+export const MAX_HIDDEN_TEXT_SNIPPET_LENGTH = 80;
+
+/**
+ * Text that is in a document's text layer but that a reader cannot see on the page: white or in the
+ * colour of what is behind it, covered, too small to read, or drawn off the page (#60). Found by
+ * painting the pages, not by the model. For people: a warning shown beside the report. It is not part
+ * of the signed report, and no rule reads it.
+ *
+ * The snippets are text from an uploaded document that somebody chose to hide. They are shown as plain
+ * text, never as markup, and are never given to a model.
+ */
+export const HiddenText = z
+  .strictObject({
+    /** True if any run of text that cannot be seen holds three or more letters. */
+    found: z.boolean(),
+    /** The pages such runs are on, 1-based, in order. */
+    pages: z.array(z.number().int().min(1)).max(MAX_LIST_ENTRIES),
+    /** Up to five of them, cut to 80 characters each. */
+    snippets: z.array(z.string().max(MAX_HIDDEN_TEXT_SNIPPET_LENGTH)).max(MAX_HIDDEN_TEXT_SNIPPETS),
+  })
+  .refine((hidden) => hidden.found === hidden.pages.length > 0, {
+    message: "found is true exactly when a page is named",
+  })
+  .refine((hidden) => hidden.found || hidden.snippets.length === 0, {
+    message: "no snippets unless hidden text was found",
+  });
+export type HiddenText = z.infer<typeof HiddenText>;
 
 function groundedDocument<T extends DocumentType, S extends z.ZodRawShape>(type: T, fields: S) {
   return z.strictObject({
@@ -173,6 +204,8 @@ function groundedDocument<T extends DocumentType, S extends z.ZodRawShape>(type:
     /** Null when the model returned nothing for this document. */
     fields: z.strictObject(fields).nullable(),
     suspectedInstructions: SuspectedInstructions.max(MAX_LIST_ENTRIES),
+    /** What painting the pages found. Absent for a document whose pages were not painted. */
+    hiddenText: HiddenText.optional(),
   });
 }
 

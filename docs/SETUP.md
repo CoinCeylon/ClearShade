@@ -341,7 +341,23 @@ Rule R12 screens the party and vessel names of a check against a snapshot of san
 
 The two file layouts the script reads were written from the published descriptions and tested on made-up files only: check its counts against the official figures the first time it is run on real files. When the snapshot is more than 30 days old the worker has the alert `sanctions-snapshot-stale` to log.
 
-## 10. Deploying the title validator and freezing the validators (#26)
+## 10. A bank node (#30)
+
+Each bank runs its own node (`apps/bank-node`) with its own database, keys and Midnight wallet. The steps, the variables and the secret files are in [apps/bank-node/README.md](../apps/bank-node/README.md). In short, for Bank A:
+
+```bash
+cp apps/bank-node/.env.example apps/bank-node/.env.bank-a   # then fill it in; git-ignored
+pnpm --filter @clearshade/bank-node keys:init --bank a       # .keys/bank-a/one-time-root.seed; never overwrites
+pnpm --filter @clearshade/bank-node db:migrate --bank a
+pnpm --filter @clearshade/bank-node seed --bank a            # one officer; the password is printed once
+pnpm --filter @clearshade/bank-node dev:a                    # http://bank-a.localhost:4101
+```
+
+It needs the bank's Midnight wallet seed (section 5), its member secret and a deployed registry (section 8), the consortium's pepper in `.keys/bank-a/pepper.hex`, and the bank's platform API key. A missing variable or secret file stops the node with the variable's name or the file's path, never a value.
+
+The proof server sees the private inputs of every proof, so it runs beside the bank node on a network the bank controls: this machine by default, or a host named in `PROOF_SERVER_ALLOWED_HOSTS` for a node in a container. A public address is refused.
+
+## 11. Deploying the title validator and freezing the validators (#26)
 
 A person does this once, at the go/no-go point ([BUILD-PLAN.md](BUILD-PLAN.md)). The title script's hash is the policy ID of every title and its address is where every title lives, so it is deployed on its own and on purpose: `pnpm deploy:cardano` without `--only` deploys the registry and tUSD-D and only reports on the title. Test networks only; the deployer key stays in `.keys/`.
 

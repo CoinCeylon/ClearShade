@@ -10,7 +10,7 @@
  *
  * A run without --only deploys registry and deposit, and only reports on title. The title is
  * deployed on its own, with `--only title`: its policy ID is permanent, so it is a step a person
- * takes on purpose (docs/SETUP.md §10). Once a title is recorded, `--only title` refuses to run;
+ * takes on purpose (docs/SETUP.md §11). Once a title is recorded, `--only title` refuses to run;
  * `--redeploy-and-strand-every-title` replaces it, and only when plutus.json gives another script.
  *
  * Running it again submits nothing: each recorded component is checked against plutus.json and

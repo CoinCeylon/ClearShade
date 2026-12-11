@@ -24,6 +24,7 @@ export const PROBLEMS: Record<ProblemSlug, { status: number; title: string }> = 
   "rate-limited": { status: 429, title: "Too many requests" },
   "dependency-unavailable": { status: 503, title: "A service the API depends on is not available" },
   "internal-error": { status: 500, title: "Internal error" },
+  "documents-missing": { status: 422, title: "Documents are missing" },
 };
 
 export type FieldError = { path: string; message: string };

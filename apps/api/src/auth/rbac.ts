@@ -18,6 +18,8 @@ export const PERMISSIONS = {
   "title:approve-surrender": ["carrier"],
   "document:upload": ["exporter"],
   "check:run": ["exporter"],
+  // The exporter that ran it, and a bank that exporter asked for finance (checked on the check itself).
+  "check:read": ["exporter", "bank_node"],
   "financing:request": ["exporter"],
   "title:transfer": ["exporter", "importer"],
   "title:request-surrender": ["exporter", "importer"],
@@ -91,6 +93,7 @@ export const KEY_SCOPES = {
   bank_node: [
     "events:read",
     "bl:lookup",
+    "check:read",
     "tx:build-pledge",
     "tx:build-release",
     "tx:build-enforce",

@@ -11,7 +11,12 @@ import { z } from "zod";
 
 import { hex } from "./bytes.js";
 import { CheckReport, DocumentType, RuleResult } from "./schemas/check-report.js";
-import { CheckExtraction, DocumentReadStatus, SuspectedInstructions } from "./schemas/extraction.js";
+import {
+  CheckExtraction,
+  DocumentReadStatus,
+  HiddenText,
+  SuspectedInstructions,
+} from "./schemas/extraction.js";
 import { Hex32, TitleId } from "./schemas/primitives.js";
 
 /** An Ed25519 signature: 64 bytes as lower-case hex. */
@@ -57,6 +62,53 @@ export type CompletedCheck = z.infer<typeof CompletedCheck>;
 export const CheckRecord = z.discriminatedUnion("status", [PendingCheck, CompletedCheck]);
 export type CheckRecord = z.infer<typeof CheckRecord>;
 
+/** A row of `ai_checks`, as far as a check's record goes. The API and the check worker both read it. */
+export type StoredCheckRow = {
+  id: string;
+  titleId: string;
+  organisationId: string;
+  status: string;
+  extraction: unknown;
+  outcome: string | null;
+  reportCanonical: string | null;
+  reportHash: string | null;
+  signature: string | null;
+  signerPublicKey: string | null;
+  rulesetVersion: string | null;
+  modelId: string | null;
+  createdAt: Date;
+  completedAt: Date | null;
+};
+
+/**
+ * The record of a stored check. Everything that came out of the database is checked again here: a row
+ * that is not a check (an unknown status, a report with a part missing, an extraction of another shape)
+ * throws, and is never passed on half-read.
+ */
+export function checkRecordOfRow(row: StoredCheckRow): CheckRecord {
+  const base = {
+    id: row.id,
+    titleId: row.titleId,
+    requestedByOrganisationId: row.organisationId,
+    createdAt: row.createdAt.toISOString(),
+  };
+  if (row.status !== "completed")
+    return PendingCheck.parse({ ...base, status: row.status, extraction: row.extraction ?? null });
+  return CompletedCheck.parse({
+    ...base,
+    status: "completed",
+    extraction: row.extraction,
+    outcome: row.outcome,
+    reportCanonical: row.reportCanonical,
+    reportHash: row.reportHash,
+    signature: row.signature,
+    publicKey: row.signerPublicKey,
+    rulesetVersion: row.rulesetVersion,
+    model: row.modelId,
+    completedAt: row.completedAt?.toISOString(),
+  });
+}
+
 /** How each document read, and any text in it that addressed its reader. Not covered by the signature. */
 export const UnsignedExtraction = z.strictObject({
   signed: z.literal(false),
@@ -65,6 +117,11 @@ export const UnsignedExtraction = z.strictObject({
       type: DocumentType,
       status: DocumentReadStatus,
       suspectedInstructions: SuspectedInstructions,
+      /**
+       * Text in the file that cannot be seen on the page (#60). Present when the pages were painted:
+       * left out, nobody looked. Its snippets are a document's own hidden text: plain text, never markup.
+       */
+      hiddenText: HiddenText.optional(),
     }),
   ),
 });
@@ -93,6 +150,15 @@ function unsignedExtraction(extraction: CheckExtraction): UnsignedExtraction {
       type: document.type,
       status: document.status,
       suspectedInstructions: document.suspectedInstructions.map(({ quote, page }) => ({ quote, page })),
+      ...(document.hiddenText === undefined
+        ? {}
+        : {
+            hiddenText: {
+              found: document.hiddenText.found,
+              pages: [...document.hiddenText.pages],
+              snippets: [...document.hiddenText.snippets],
+            },
+          }),
     })),
   };
 }

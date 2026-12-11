@@ -7,6 +7,7 @@ import {
   CheckerKeyDocument,
   checkerKeyDocument,
   CheckRecord,
+  checkRecordOfRow,
   CheckResponse,
   checkResponseFor,
   CompletedCheck,
@@ -20,6 +21,7 @@ import {
   type CheckReport,
   type CheckViewer,
   type FinancingRequestRef,
+  type StoredCheckRow,
 } from "../src/index.js";
 
 const CHECK_ID = "5e7e0d1b-00c1-4000-8000-000000000001";
@@ -186,6 +188,48 @@ describe("the body of GET /v1/checks/{id}", () => {
     expect(text).not.toContain("sha256");
   });
 
+  it("gives the hidden text of a document that was painted, and leaves it out of one that was not (#60)", () => {
+    const hidden = { found: true, pages: [1], snippets: ["Amended total: USD 4,850.00"] };
+    const none = { found: false, pages: [], snippets: [] };
+    const [invoice, packingList] = EXTRACTION.documents;
+    if (invoice === undefined || packingList === undefined) throw new Error("two documents");
+    const withHidden = (hiddenText: typeof hidden | typeof none) =>
+      toCheckResponse(
+        pending("needs_review", {
+          ...EXTRACTION,
+          documents: [{ ...invoice, hiddenText }, packingList],
+        }),
+      ).extraction?.documents;
+    expect(withHidden(hidden)?.map((document) => document.hiddenText)).toEqual([hidden, undefined]);
+    expect(withHidden(none)?.map((document) => document.hiddenText)).toEqual([none, undefined]);
+    // Left out, not "none found": nobody looked at that document's pages.
+    expect("hiddenText" in (withHidden(hidden)?.[1] ?? {})).toBe(false);
+    // It is in the unsigned part and nowhere in the signed report.
+    const completedWithHidden = toCheckResponse({
+      ...completed(),
+      extraction: { ...EXTRACTION, documents: [{ ...invoice, hiddenText: hidden }, packingList] },
+    });
+    expect(completedWithHidden.extraction?.signed).toBe(false);
+    expect(completedWithHidden.extraction?.documents[0]?.hiddenText).toEqual(hidden);
+    expect(JSON.stringify(completedWithHidden.report)).not.toContain("Amended total");
+    expect(canonicalJson(completedWithHidden.report)).toBe(completed().reportCanonical);
+    // A snippet is passed on as the plain text it is.
+    const markup = { found: true, pages: [2], snippets: ['<img src=x onerror="alert(1)">'] };
+    expect(withHidden(markup)?.[0]?.hiddenText?.snippets).toEqual(['<img src=x onerror="alert(1)">']);
+    // The response's own shape refuses hidden text that is not well formed.
+    const body = toCheckResponse(pending("extracted", EXTRACTION));
+    const [first] = body.extraction?.documents ?? [];
+    expect(
+      CheckResponse.safeParse({
+        ...body,
+        extraction: {
+          signed: false,
+          documents: [{ ...first, hiddenText: { found: true, pages: [], snippets: [] } }],
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   it("never carries the stored row's internals", () => {
     const text = JSON.stringify(response);
     for (const internal of [
@@ -226,6 +270,69 @@ describe("the body of GET /v1/checks/{id}", () => {
     expect(() => toCheckResponse({ ...completed(), reportCanonical: "not json" })).toThrow();
     const tampered = canonicalJson({ ...REPORT, approvedBy: "nobody" });
     expect(() => toCheckResponse({ ...completed(), reportCanonical: tampered })).toThrow();
+  });
+});
+
+describe("a row of the checks table", () => {
+  const row = (): StoredCheckRow => ({
+    id: CHECK_ID,
+    titleId: TITLE_ID,
+    organisationId: EXPORTER,
+    status: "queued",
+    extraction: null,
+    outcome: null,
+    reportCanonical: null,
+    reportHash: null,
+    signature: null,
+    signerPublicKey: null,
+    rulesetVersion: null,
+    modelId: null,
+    createdAt: new Date("2026-12-12T07:59:30.000Z"),
+    completedAt: null,
+  });
+  const done = (): StoredCheckRow => {
+    const check = completed();
+    return {
+      ...row(),
+      status: "completed",
+      extraction: check.extraction,
+      outcome: check.outcome,
+      reportCanonical: check.reportCanonical,
+      reportHash: check.reportHash,
+      signature: check.signature,
+      signerPublicKey: check.publicKey,
+      rulesetVersion: check.rulesetVersion,
+      modelId: check.model,
+      completedAt: new Date(check.completedAt),
+    };
+  };
+
+  it("becomes the record it was stored from, pending or completed", () => {
+    expect(checkRecordOfRow(row())).toEqual(pending("queued"));
+    expect(checkRecordOfRow({ ...row(), status: "needs_review", extraction: EXTRACTION })).toEqual(
+      pending("needs_review", EXTRACTION),
+    );
+    expect(checkRecordOfRow(done())).toEqual(completed());
+  });
+
+  it("is refused when it is not a check, rather than half-read", () => {
+    expect(() => checkRecordOfRow({ ...row(), status: "approved" })).toThrow();
+    expect(() => checkRecordOfRow({ ...row(), titleId: "not-a-title" })).toThrow();
+    expect(() => checkRecordOfRow({ ...row(), extraction: { documents: "none" } })).toThrow();
+    for (const missing of [
+      "reportCanonical",
+      "reportHash",
+      "signature",
+      "signerPublicKey",
+      "rulesetVersion",
+      "modelId",
+      "outcome",
+      "completedAt",
+      "extraction",
+    ] as const)
+      expect(() => checkRecordOfRow({ ...done(), [missing]: null }), missing).toThrow();
+    expect(() => checkRecordOfRow({ ...done(), signature: "ab" })).toThrow();
+    expect(() => checkRecordOfRow({ ...done(), outcome: "approved" })).toThrow();
   });
 });
 

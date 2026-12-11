@@ -104,17 +104,24 @@ const EXPECTED: Record<string, string[]> = {
   ai_checks: [
     "title_id",
     "requested_by",
+    "organisation_id",
     "status",
+    "extraction",
     "outcome",
     "report_json",
+    "report_canonical",
     "report_hash",
     "signature",
     "signer_public_key",
     "ruleset_version",
     "model_id",
     "error",
+    "error_type",
     "completed_at",
   ],
+  ai_check_documents: ["check_id", "document_id", "type", "sha256"],
+  ai_extraction_cache: ["sha256", "doc_type", "prompt_version", "model", "sealed", "key_version"],
+  ai_page_cache: ["sha256", "page", "version", "sealed", "key_version"],
   financing_requests: ["title_id", "exporter_org_id", "bank_org_id", "check_id", "status"],
   listings: [
     "title_id",
@@ -273,6 +280,17 @@ describe.skipIf(!found.ok)("migrations", () => {
     const custody = actual.filter((column) => column.table_name === "custody_keys");
     for (const name of ["ciphertext", "iv", "auth_tag", "wrapped_dek", "dek_iv", "dek_auth_tag"])
       expect(custody.find((column) => column.column_name === name)?.data_type, name).toBe("bytea");
+    // The two caches of the AI check hold sealed bytes; the signed report is text, beside its jsonb.
+    for (const table of ["ai_extraction_cache", "ai_page_cache"])
+      expect(
+        actual.find((column) => column.table_name === table && column.column_name === "sealed")?.data_type,
+        table,
+      ).toBe("bytea");
+    const check = (name: string) =>
+      actual.find((column) => column.table_name === "ai_checks" && column.column_name === name)?.data_type;
+    expect(check("report_canonical")).toBe("text");
+    expect(check("report_json")).toBe("jsonb");
+    expect(check("extraction")).toBe("jsonb");
     // A time that mirrors an on-chain field is POSIX milliseconds.
     expect(
       actual.find((column) => column.table_name === "listings" && column.column_name === "expires_at")

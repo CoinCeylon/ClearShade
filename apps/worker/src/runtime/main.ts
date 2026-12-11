@@ -15,6 +15,7 @@
 import { koiosChainReader } from "@clearshade/api/chain";
 import { createDb, createPool } from "@clearshade/api/db";
 import { organisationOfKeyHash } from "@clearshade/api/events";
+import { createChainProvider, isOutage } from "@clearshade/cardano";
 
 import { aiCheckDeps, isAiCheckConfigError } from "../checks/start.js";
 import { loadTargets } from "../indexer/targets.js";
@@ -41,6 +42,11 @@ async function main(): Promise<void> {
   const targets = loadTargets(config.network);
   const pool = createPool({ connectionString: config.databaseUrl });
   const db = createDb(pool);
+  // Submission goes through the chain provider of @clearshade/cardano (Koios on Preprod).
+  const node = createChainProvider(
+    "preprod",
+    config.koiosApiToken === undefined ? {} : { koiosToken: config.koiosApiToken },
+  );
 
   // The AI check: its own pool, as its own role. What it logs are event names, IDs, codes and
   // counts (checks/ai-check.job.ts, checks/register.ts): never a document's text.
@@ -69,6 +75,7 @@ async function main(): Promise<void> {
 
   const worker = await startWorker({
     db,
+    submitter: { submitTx: (txCbor) => node.submitTx(txCbor), tipSlot: () => node.tipSlot(), isOutage },
     chain: koiosChainReader({
       baseUrl: config.koiosUrl,
       fetch: (url, init) => fetch(url, init),

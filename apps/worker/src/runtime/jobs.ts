@@ -26,6 +26,7 @@ import {
 } from "../checks/sweep.js";
 import { runConfirmations } from "../confirmations/confirm.js";
 import { runIndexer, type IndexerDeps } from "../indexer/run.js";
+import { runSubmit, type Submitter } from "../submit/submit.js";
 import type { Log } from "./logger.js";
 import type { JobAttempt, JobQueue, QueueRetry } from "./queue.js";
 
@@ -51,14 +52,20 @@ export type AiCheckJobDeps = {
 export type JobDeps = IndexerDeps & {
   confirmationDepth: number;
   pollSeconds: number;
+  /** The node signed transactions are handed to. Left out, `tx-submit` is not registered. */
+  submitter?: Submitter;
   /** The queue the jobs are on: a job that sends another job sends it here. */
   queue: Pick<JobQueue, "send">;
   /** Left out: this worker does not run AI checks, and neither `ai-check` nor its sweep is registered. */
   aiCheck?: AiCheckJobDeps;
 };
 
+/** How often signed transactions are looked for: a Pledge is valid for ten minutes, so soon. */
+export const SUBMIT_EVERY_SECONDS = 5;
+
 /** Every job of the worker. See the note at the top of this file. */
 export function jobDefinitions(deps: JobDeps): JobDefinition[] {
+  const { submitter } = deps;
   return [
     {
       name: "cardano-indexer",
@@ -74,7 +81,18 @@ export function jobDefinitions(deps: JobDeps): JobDefinition[] {
         await runConfirmations(deps);
       },
     },
-    // `tx-submit` (on demand) comes with the transaction service of #32, which has `submitTransaction(id)`.
+    // `tx-submit`: every signed transaction of the platform's transaction service (#32) goes to the node.
+    ...(submitter === undefined
+      ? []
+      : [
+          {
+            name: "tx-submit",
+            everySeconds: SUBMIT_EVERY_SECONDS,
+            run: async () => {
+              await runSubmit({ db: deps.db, submitter, log: deps.log });
+            },
+          },
+        ]),
     // The AI document check (#41, #42): sent by the API when an exporter starts a check. The handler
     // throws only for an error worth another attempt, and what it throws carries a code, not a text.
     ...(deps.aiCheck === undefined ? [] : [aiCheckJob(deps.aiCheck), aiCheckSweepJob(deps, deps.aiCheck)]),

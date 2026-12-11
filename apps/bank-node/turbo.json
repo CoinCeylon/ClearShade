@@ -3,7 +3,12 @@
   "extends": ["//"],
   "tasks": {
     "test": {
-      "env": ["DATABASE_URL", "CI"]
+      "env": ["DATABASE_URL", "CI"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "../../packages/cardano/test/chain-fixture.ts",
+        "../../packages/cardano/test/fixtures.ts"
+      ]
     }
   }
 }

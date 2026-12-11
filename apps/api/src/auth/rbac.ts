@@ -39,6 +39,13 @@ export const PERMISSIONS = {
   "title:verify": ["carrier", "exporter", "importer", "bank_node", "admin", "public"],
   // The event feed of the caller's own organisation (DESIGN §8.2: organisations and bank nodes).
   "events:read": ["carrier", "exporter", "importer", "bank_node", "admin"],
+  // Titles and transactions, to their parties (DESIGN §8.2). Which title or transaction is the endpoint's rule.
+  "title:read": ["carrier", "exporter", "importer", "bank_node"],
+  "tx:read": ["carrier", "exporter", "importer", "bank_node"],
+  // An outside signer's witness: a bank's node for its one-time key, a holder's or a buyer's own wallet.
+  "tx:witness": ["exporter", "importer", "bank_node"],
+  // The bank a financing request was addressed to says no, with a code (DESIGN §8.2).
+  "financing:decline": ["bank_node"],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -86,8 +93,7 @@ export function decide(caller: Caller, permission: RoutePermission): Decision {
 }
 
 /**
- * What a key of each role may be given as a scope: the permissions of its role, and the scope of
- * an endpoint that a later issue adds (adding a witness).
+ * What a key of each role may be given as a scope: permissions of its role.
  */
 export const KEY_SCOPES = {
   bank_node: [
@@ -99,6 +105,9 @@ export const KEY_SCOPES = {
     "tx:build-enforce",
     "tx:build-cancel",
     "tx:witness",
+    "tx:read",
+    "title:read",
+    "financing:decline",
   ],
-  carrier: ["title:issue", "title:approve-surrender", "events:read"],
+  carrier: ["title:issue", "title:approve-surrender", "events:read", "title:read", "tx:read"],
 } as const satisfies Record<Extract<Role, "bank_node" | "carrier">, readonly string[]>;

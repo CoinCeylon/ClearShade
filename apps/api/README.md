@@ -188,11 +188,53 @@ The runtime role can insert into `events` and read it, and cannot update or dele
 `policyAssets`, `scriptUtxos`, `assetTxs`, `txUtxos` and `tx`. The worker imports it as
 `@clearshade/api/chain`; custody's two reads are built from it in `src/chain/custody-reader.ts`.
 
-`src/chain/koios.ts` implements it over Koios's REST interface. **It has never been run against
-Koios.** It was written from Koios's published interface and is tested only against hand-written
-answers in `test/chain/koios-hand-written/` (see the README there). Before it is used on Preprod,
-each endpoint's field names must be checked against a real answer. No test opens a connection: the
-HTTP client is passed in.
+`src/chain/koios.ts` implements it over Koios's REST interface. It was written from Koios's
+published interface and is tested against hand-written answers in `test/chain/koios-hand-written/`
+(see the README there). No test opens a connection: the HTTP client is passed in.
+
+**Each of its reads was run once against Preprod, by hand, on 11 December 2026**, on the deployed
+title validator. The field names held and the datums decoded. One fault was found and corrected:
+`tx_info` sends an inline datum's bytes only when the request sets `_bytecode: true`. Paging past
+1,000 rows and the retries have not been seen against Koios, and the worker's indexer has not run
+against it.
+
+## Titles and transactions
+
+`POST /v1/titles` (carrier, multipart `data` + `document`), `GET /v1/titles`, `GET /v1/titles/{id}`,
+`POST /v1/titles/{id}/transfer`, `POST /v1/titles/{id}/pledge-transactions` (bank node),
+`GET /v1/transactions/{id}`, `POST /v1/transactions/{id}/witnesses`, `GET /v1/bl-lookup` and
+`POST /v1/financing-requests/{id}/decline` (bank node). The code is in `src/titles/`,
+`src/transactions/` and `src/sponsor/`.
+
+How one action goes (`src/titles/actions.ts`):
+
+1. One fee output and one collateral output of the fee sponsor are reserved under a database lock
+   (`pg_advisory_xact_lock(hashtext('fee-sponsor'))`); they stay reserved while the transaction's
+   row is `built`, `signed` or `submitted`. With none free the answer is 503
+   `sponsor-pool-exhausted`.
+2. The builder of `@clearshade/cardano` builds the transaction, valid for **ten minutes**. Not the
+   builders' default of thirty: custody refuses a transaction that outlives its 15-minute intent.
+3. For each key the platform holds, a custody intent is recorded from the request and the chain,
+   never from the built transaction.
+4. The transaction is stored (`transactions`) with its signers: `custody`, `external` or `sponsor`.
+5. `finalise`: once every outside witness is in, custody signs for its keys, then the fee sponsor
+   signs **last**, behind its own policy (`src/sponsor/sponsor.ts`). The row becomes `signed`.
+6. The worker's `tx-submit` job submits the stored body with the stored witnesses.
+
+The stored body is never re-encoded (`src/transactions/tx-bytes.ts` copies its bytes), a caller
+sends witness sets and never a transaction, and a validity window is never extended: an expired
+transaction is built again.
+
+To run these endpoints the server needs `FEE_SPONSOR_SKEY_FILE` (the key file `pnpm keys:generate`
+writes for the role `fee-sponsor`, for example `.keys/preprod/fee-sponsor.json`; the path only) and
+`CUSTODY_MASTER_KEY`. Without both they answer 503. The key file is read once at start and its
+content never leaves the signer.
+
+**Not yet shown on a chain:** every test builds and "submits" on the builders' chain in memory. No
+transaction of this API has been sent to Preprod.
+
+**Not built yet:** the surrender endpoints (the table `surrender_requests` exists), `sponsor:split`,
+the low-balance alert, and the list, buy, cancel, release and enforce endpoints of #43.
 
 ## Custody (demo)
 

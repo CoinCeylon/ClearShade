@@ -20,6 +20,7 @@ import type { Db } from "./db/client.js";
 import type { AppPool } from "./db/pool.js";
 import type { DocumentFiles } from "./documents/files.js";
 import { loggerOptions, type LogStream } from "./logging.js";
+import type { TitleActions } from "./titles/actions.js";
 import { authPlugin } from "./plugins/auth.js";
 import { healthPlugin, type ReadinessChecks } from "./plugins/health.js";
 import { openApiPlugin } from "./plugins/openapi.js";
@@ -54,6 +55,11 @@ export type AppDeps = {
   checkQueue?: CheckQueue;
   /** Which financing requests reference a check (#42). Left out, the `financing_requests` table is read. */
   financingRequests?: FinancingRequestLookup;
+  /**
+   * The on-chain actions on titles (#32): the builders over a chain provider, with the fee sponsor
+   * and custody. Left out, the endpoints that build or sign a transaction answer 503.
+   */
+  titleActions?: TitleActions;
 };
 
 declare module "fastify" {

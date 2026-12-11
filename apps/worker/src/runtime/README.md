@@ -3,12 +3,13 @@
 The Cardano indexer, the confirmation tracker and the job queue. The AI check lives beside it in
 `src/checks/`.
 
-| Folder               | What it is                                                                         |
-| -------------------- | ---------------------------------------------------------------------------------- |
-| `src/runtime/`       | Configuration, logger, health server, the queue, the list of jobs, start and stop  |
-| `src/indexer/`       | The registry and the titles, from the chain into the database, with rollbacks      |
-| `src/confirmations/` | `submitted` to `confirmed` or `expired`; `built` and `signed` to `expired`         |
-| `test/platform/`     | Tests: a real PostgreSQL, a chain in memory (`FakeChain`), pg-boss in two of them  |
+| Folder               | What it is                                                                        |
+| -------------------- | --------------------------------------------------------------------------------- |
+| `src/runtime/`       | Configuration, logger, health server, the queue, the list of jobs, start and stop |
+| `src/indexer/`       | The registry and the titles, from the chain into the database, with rollbacks     |
+| `src/confirmations/` | `submitted` to `confirmed` or `expired`; `built` and `signed` to `expired`        |
+| `src/submit/`        | `tx-submit`: signed transactions go to the node                                   |
+| `test/platform/`     | Tests: a real PostgreSQL, a chain in memory (`FakeChain`), pg-boss in two of them |
 
 ## Run it
 
@@ -45,13 +46,15 @@ after 30 seconds).
 
 ## Not yet done, or not yet shown
 
-- **The chain reader has never been run against Koios.** See the API's README, "Chain reader".
-- **`title` is not deployed** (`deployments/preprod.json` has `"title": null`). The worker then
-  indexes the registry only, says so once in its log and in `/readyz` (`titles: "not-deployed"`),
-  and picks the title up at its next start once the file records it. Title indexing is tested
-  against a chain in memory only.
-- **`tx-submit` is not registered.** It calls `submitTransaction(id)` of the transaction service
-  (#32), which does not exist yet.
+- **The worker has never run against Koios.** The chain reader's five reads were each run once
+  against Preprod by hand; see the API's README, "Chain reader". The indexer itself has not.
+- **Title indexing is tested against a chain in memory only.** `deployments/preprod.json` records
+  the title validator since 11 December 2026, so the worker indexes titles from its next start.
+  With `"title": null` it indexes the registry only and says so once in its log and in `/readyz`
+  (`titles: "not-deployed"`).
+- **Submission has never reached a node.** `tx-submit` runs every five seconds and hands every
+  signed transaction of the platform's transaction service (#32) to the chain provider of
+  `@clearshade/cardano`. It is tested with a node that is a function of the test.
 - **A transient failure of an on-demand job is retried by pg-boss, and that was not watched on a
   real queue.** `ai-check` waits 30 seconds, then about a minute, between its three runs, which is
   too long for a test. The retry settings are read back from the queue's row, and the three runs

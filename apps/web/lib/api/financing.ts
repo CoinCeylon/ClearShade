@@ -9,8 +9,8 @@ import { api, post } from "./client";
  * loan's terms are agreed with the bank and live only in that bank's node (DESIGN §8.6). Nothing
  * in this file has a field for one.
  *
- * TODO(#43): the request body and the statuses are #43's. `GET /v1/banks?purpose=` and the list of
- * requests are the shapes proposed on issue #45. Confirm them against the OpenAPI when #43 lands.
+ * `GET /v1/financing-requests` lists this exporter's requests. An invoice request has no title.
+ * `GET /v1/banks?purpose=` is the picker of member banks.
  */
 
 const hex32 = z.string().regex(/^[0-9a-f]{64}$/);
@@ -37,7 +37,8 @@ export type Instrument = (typeof INSTRUMENTS)[number];
 
 export const FinancingRequestSchema = z.object({
   id: z.string(),
-  titleId: hex32,
+  /** Absent when the request is against an invoice and names no title. */
+  titleId: hex32.optional(),
   blNumber: z.string(),
   bank: BankSchema,
   instrument: z.enum(INSTRUMENTS).default("title"),

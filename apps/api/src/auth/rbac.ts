@@ -17,6 +17,8 @@ export const PERMISSIONS = {
   "title:issue": ["carrier"],
   "title:approve-surrender": ["carrier"],
   "document:upload": ["exporter"],
+  // The same exporter, reading the documents it uploaded for a title it holds.
+  "document:read": ["exporter"],
   "check:run": ["exporter"],
   // The exporter that ran it, and a bank that exporter asked for finance (checked on the check itself).
   "check:read": ["exporter", "bank_node"],

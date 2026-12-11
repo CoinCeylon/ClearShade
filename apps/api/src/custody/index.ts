@@ -126,6 +126,17 @@ export async function keyHashOf(
   return row?.keyHash;
 }
 
+/**
+ * Every carrier member key's hash and the organisation it belongs to. A key hash is public.
+ * The sealed columns are not read. This is how a route outside custody may name those keys.
+ */
+export async function carrierMemberKeys(db: Db): Promise<{ keyHash: string; organisationId: string }[]> {
+  return db
+    .select({ keyHash: custodyKeys.keyHash, organisationId: custodyKeys.organisationId })
+    .from(custodyKeys)
+    .where(eq(custodyKeys.purpose, "carrier_member"));
+}
+
 export function createCustody(options: CustodyOptions): Custody {
   const { db, chain } = options;
   if (!/^[0-9a-f]{56}$/.test(options.titlePolicyId))

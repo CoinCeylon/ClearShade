@@ -12,6 +12,28 @@ import { formatDateTime } from "@/lib/format";
  * for everything and by a title's page for that title.
  */
 
+/**
+ * The same events when the feed has no bill number. The platform's feed never carries one;
+ * the stand-in does, and then `SENTENCE` is used instead.
+ */
+const WITHOUT_BILL: Record<string, string> = {
+  "title.issued": "A title was issued",
+  "title.transferred": "A title was transferred to a new holder",
+  "title.pledged": "A title was pledged to a lender",
+  "title.pledge_released": "A pledge was released",
+  "title.enforced": "A lender enforced a pledge",
+  "title.listed": "A title was listed for sale",
+  "title.listing_cancelled": "A listing was cancelled",
+  "title.sold": "A title was sold",
+  "title.surrender_requested": "Surrender was requested",
+  "title.surrendered": "A title was surrendered to the carrier",
+  "check.completed": "A document check was completed",
+  "financing_request.sent": "A financing request was sent",
+  "financing_request.declined": "A financing request was declined",
+  "listing.proposed": "A sale was proposed to the lender",
+  "listing.funds_confirmed": "You confirmed the funds received",
+};
+
 /** What happened, in a sentence. An event type that is not here is left out of the list. */
 const SENTENCE: Record<string, (bill: string) => string> = {
   "title.issued": (bill) => `Title issued for ${bill}`,
@@ -36,7 +58,9 @@ export type KnownEvent = { event: ActivityEvent; sentence: string };
 /** The events this app has words for, each with its sentence. */
 export function knownEvents(events: ActivityEvent[]): KnownEvent[] {
   return events.flatMap((event) => {
-    const sentence = SENTENCE[event.type]?.(event.blNumber ? `bill ${event.blNumber}` : "a title");
+    const sentence = event.blNumber
+      ? SENTENCE[event.type]?.(`bill ${event.blNumber}`)
+      : WITHOUT_BILL[event.type];
     return sentence ? [{ event, sentence }] : [];
   });
 }

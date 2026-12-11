@@ -592,6 +592,82 @@ describe.skipIf(!found.ok)("financing requests", () => {
     });
   });
 
+  describe("GET /v1/financing-requests", () => {
+    it("lists each caller's own requests, and keeps the bill number off a bank's list", async () => {
+      const titleRequest = await create();
+      api.advance(1000);
+      const invoice = await uploadInvoice();
+      api.advance(1000);
+      const invoiceRequest = await create(invoiceBody(invoice.documentId));
+
+      const response = await call(app, {
+        method: "GET",
+        url: "/v1/financing-requests",
+        headers: who.headers,
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.headers["cache-control"]).toBe("no-store");
+      const body = response.json<{ items: Record<string, unknown>[] }>();
+      expect(body.items.map((item) => item.id)).toEqual([invoiceRequest, titleRequest]);
+      expect(body.items[0]).toMatchObject({
+        id: invoiceRequest,
+        instrument: "invoice",
+        status: "open",
+        blNumber: "cs-dol 000123",
+        bank: { id: bank("bank-b"), name: "Bank B (Colombo)" },
+      });
+      expect(body.items[0]).not.toHaveProperty("titleId");
+      expect(body.items[1]).toMatchObject({
+        id: titleRequest,
+        instrument: "title",
+        titleId: TITLE_ID,
+        blNumber: BL_NUMBER,
+        bank: { id: bank("bank-a"), name: "Bank A (Colombo)" },
+      });
+      expect(JSON.stringify(body)).not.toContain(BL_SALT);
+
+      const bankA = await call(app, {
+        method: "GET",
+        url: "/v1/financing-requests",
+        headers: asBank("bank-a").headers,
+      });
+      expect(bankA.statusCode, bankA.body).toBe(200);
+      const aItems = bankA.json<{ items: Record<string, unknown>[] }>().items;
+      expect(aItems.map((item) => item.id)).toEqual([titleRequest]);
+      expect(aItems[0]).toMatchObject({ instrument: "title", titleId: TITLE_ID, status: "open" });
+      expect(aItems[0]).not.toHaveProperty("blNumber");
+      expect(aItems[0]).not.toHaveProperty("bank");
+      expect(bankA.body).not.toContain(BL_NUMBER);
+      expect(bankA.body).not.toContain("cs-dol");
+
+      const bankB = await call(app, {
+        method: "GET",
+        url: "/v1/financing-requests",
+        headers: asBank("bank-b").headers,
+      });
+      expect(bankB.json<{ items: { id: string }[] }>().items.map((item) => item.id)).toEqual([
+        invoiceRequest,
+      ]);
+      expect(bankB.body).not.toContain("cs-dol");
+      expect(bankB.body).not.toContain(BL_NUMBER);
+
+      const other = await otherExporter(app);
+      const others = await call(app, {
+        method: "GET",
+        url: "/v1/financing-requests",
+        headers: other.headers,
+      });
+      expect(others.json()).toEqual({ items: [] });
+
+      const carrier = await signIn(app, EMAIL.carrier);
+      expectProblem(
+        await call(app, { method: "GET", url: "/v1/financing-requests", headers: carrier.headers }),
+        403,
+        "forbidden",
+      );
+    });
+  });
+
   describe("pledged", () => {
     it("an open request becomes pledged when the pledge made for it is recorded; a declined one does not", async () => {
       const db = createDb(world.database.app);

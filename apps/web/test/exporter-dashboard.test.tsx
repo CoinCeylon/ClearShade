@@ -171,6 +171,31 @@ describe("the exporter's dashboard", () => {
     expect(await panel("Recent activity").findByText(/Nothing has happened yet/)).toBeVisible();
   });
 
+  it("reads the platform's event feed, which has no bill number", async () => {
+    stubApi({
+      ...FULL,
+      "GET /v1/events": json(200, {
+        data: [
+          {
+            cursor: "cursor-1",
+            type: "title.pledged",
+            occurredAt: "2026-12-04T12:00:00.000Z",
+            titleId: TITLE_ID,
+            data: { txHash: TX_HASH, status: "pledged" },
+          },
+        ],
+        nextCursor: "cursor-1",
+      }),
+    });
+    renderApp(<ExporterDashboard />);
+    const activity = panel("Recent activity");
+    expect(await activity.findByRole("link", { name: "A title was pledged to a lender" })).toHaveAttribute(
+      "href",
+      `/exporter/titles/${TITLE_ID}`,
+    );
+    expect(activity.getByRole("link", { name: /View transaction/ })).toBeVisible();
+  });
+
   it.each([
     ["Titles", "GET /v1/titles", "titles", json(200, { items: [titleSummary()], nextCursor: null })],
     ["Checks", "GET /v1/checks", "checks", items([CHECK])],

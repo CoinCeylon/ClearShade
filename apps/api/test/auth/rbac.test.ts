@@ -24,6 +24,8 @@ const DESIGN_8_3: [Permission, Role[]][] = [
   ["title:approve-surrender", ["carrier"]],
   // Upload documents, run check, request finance: exporter
   ["document:upload", ["exporter"]],
+  // The list of documents on a title: the exporter that holds it (issue #45).
+  ["document:read", ["exporter"]],
   ["check:run", ["exporter"]],
   // Read a check report: the exporter that ran it, a bank it asked for finance (issue #42)
   ["check:read", ["exporter", "bank_node"]],
@@ -75,14 +77,14 @@ describe("the permission matrix", () => {
   it("rbac_matrix_matches_design_8_3", () => {
     expect(Object.keys(PERMISSIONS).sort()).toEqual(DESIGN_8_3.map(([permission]) => permission).sort());
     expect(ROLES).toEqual(["carrier", "exporter", "importer", "bank_node", "admin", "public"]);
-    // Every permission against every role: 31 times 6 answers, each stated above.
+    // Every permission against every role: 32 times 6 answers, each stated above.
     let checked = 0;
     for (const [permission, allowed] of DESIGN_8_3)
       for (const role of ROLES) {
         expect(roleMay(role, permission), `${role} ${permission}`).toBe(allowed.includes(role));
         checked += 1;
       }
-    expect(checked).toBe(31 * 6);
+    expect(checked).toBe(32 * 6);
   });
 
   it("gives the public nothing but verifying a title", () => {
@@ -188,13 +190,19 @@ describe("routes", () => {
       }
     }
     expect(declared.sort()).toEqual([
+      "GET /v1/admin/audit-log member:manage",
+      "GET /v1/admin/health member:manage",
+      "GET /v1/admin/members member:manage",
+      "GET /v1/admin/midnight-members member:manage",
       "GET /v1/api-keys api-key:manage-own",
       "GET /v1/auth/session public",
       "GET /v1/banks organisation:list",
       "GET /v1/bl-lookup bl:lookup",
       "GET /v1/checker-key public",
+      "GET /v1/checks check:read",
       "GET /v1/checks/:id check:read",
       "GET /v1/events events:read",
+      "GET /v1/financing-requests financing:read",
       "GET /v1/financing-requests/:id financing:read",
       "GET /v1/listings listing:read",
       "GET /v1/listings/:id listing:read",
@@ -204,6 +212,7 @@ describe("routes", () => {
       "GET /v1/ping public",
       "GET /v1/titles title:read",
       "GET /v1/titles/:id title:read",
+      "GET /v1/titles/:id/documents document:read",
       "GET /v1/transactions/:id tx:read",
       "POST /v1/api-keys api-key:manage-own",
       "POST /v1/api-keys/:id/revoke api-key:manage-own",

@@ -247,4 +247,30 @@ describe.skipIf(!found.ok)("GET /v1/events", () => {
     }
     expect(pages[0]?.data.map((event) => event.titleId)).toEqual([TITLE_B]);
   });
+
+  it("reads the newest first, and can keep to one title", async () => {
+    await append("bank-a", { type: "title.issued", titleId: TITLE_A, data: { n: 1 } });
+    await append("bank-a", { type: "title.pledged", titleId: TITLE_B, data: { n: 2 } });
+    await append("bank-a", { type: "title.listed", titleId: TITLE_A, data: { n: 3 } });
+
+    const newest = await read(bankA(), "?order=desc&limit=2");
+    expect(newest.data.map((event) => event.data.n)).toEqual([3, 2]);
+    expect(newest.nextCursor).toBe(newest.data[1]?.cursor);
+
+    const older = await read(bankA(), `?order=desc&limit=2&before=${newest.nextCursor ?? ""}`);
+    expect(older.data.map((event) => event.data.n)).toEqual([1]);
+
+    const aboutA = await read(bankA(), `?order=desc&titleId=${TITLE_A}`);
+    expect(aboutA.data.map((event) => event.data.n)).toEqual([3, 1]);
+    // A forward read is unchanged by the new query names when they are left out.
+    expect((await read(bankA())).data.map((event) => event.data.n)).toEqual([1, 2, 3]);
+
+    for (const query of ["?order=desc&after=abc", "?order=nope", `?before=${newest.nextCursor ?? ""}`]) {
+      expectProblem(
+        await call(app, { method: "GET", url: `/v1/events${query}`, headers: bankA() }),
+        400,
+        "validation-error",
+      );
+    }
+  });
 });

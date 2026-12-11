@@ -32,6 +32,8 @@
     "cardano:send": "pnpm --filter @clearshade/scripts cardano:send --",
     "cardano:smoke": "pnpm --filter @clearshade/cardano build && pnpm --filter @clearshade/scripts cardano:smoke --",
     "docs:gen": "pnpm --filter @clearshade/shared --filter @clearshade/cardano build && pnpm --filter @clearshade/scripts docs:gen --",
+    "docs:openapi": "pnpm --filter @clearshade/api openapi && pnpm --filter @clearshade/bank-node openapi && node scripts/copy-bank-openapi.mjs && pnpm docs:gen",
+    "setup": "node scripts/setup.mjs",
     "docs:links": "pnpm --filter @clearshade/scripts docs:links --",
     "midnight:wallet": "pnpm --filter @clearshade/financing-registry --filter @clearshade/midnight build && pnpm --filter @clearshade/scripts midnight:wallet --",
     "checker:key": "pnpm --filter @clearshade/shared build && pnpm --filter @clearshade/scripts checker:key --",

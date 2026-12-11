@@ -94,7 +94,7 @@ describe("the documents of a title", () => {
     const file = sampleFile("invoice");
     const sha256 = sha256Hex(new Uint8Array(await file.arrayBuffer()));
     let stored: unknown[] = [];
-    const { calls } = page(() => stored, {
+    const { calls, fetchStub } = page(() => stored, {
       [`POST ${DOCUMENTS}`]: () => {
         stored = [storedDocument("invoice")];
         return json(201, { documentId: "doc-1", sha256 });
@@ -113,10 +113,17 @@ describe("the documents of a title", () => {
 
     const sent = uploads(calls);
     expect(sent).toHaveLength(1);
-    const body = sent[0]!.init!.body as FormData;
-    expect(body.get("type")).toBe("invoice");
-    expect((body.get("document") as File).name).toBe("invoice.pdf");
+    const uploadedFile = sent[0]!.init!.body;
+    expect(uploadedFile).toBeInstanceOf(File);
+    expect((uploadedFile as File).name).toBe("invoice.pdf");
+    expect(new Headers(sent[0]!.init!.headers).get("content-type")).toBe("application/pdf");
     expect(new Headers(sent[0]!.init!.headers).get("idempotency-key")).toMatch(/^[0-9a-f-]{36}$/);
+    const posted = fetchStub.mock.calls.find((call) => call[1]?.body instanceof File);
+    const target = posted?.[0];
+    if (typeof target !== "string") throw new Error("the upload was not sent to a URL");
+    const postedUrl = new URL(target, "http://localhost");
+    expect(postedUrl.searchParams.get("type")).toBe("invoice");
+    expect(postedUrl.searchParams.get("filename")).toBe("invoice.pdf");
   });
 
   it("says so when the platform stored a different file, and allows no check until it matches", async () => {

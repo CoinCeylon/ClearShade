@@ -7,14 +7,20 @@ import { DOCUMENT_TYPES } from "./documents";
 /*
  * The AI document check (DESIGN §10): started for a title, then read until it is done.
  *
- * TODO(#41, #42): `POST /v1/titles/{id}/checks` and `GET /v1/checks/{id}` are theirs. The list by
- * title, the status names and the shape of `extraction` are the ones proposed on issue #45.
- * Confirm them against the OpenAPI when #42 lands.
+ * `GET /v1/checks` is the list (no report). `GET /v1/checks/{id}` is one check, and once it is
+ * completed it carries the signed report. `needs_review` is a status of the check itself.
  */
 
 const hex32 = z.string().regex(/^[0-9a-f]{64}$/);
 
-export const CHECK_STATUSES = ["queued", "extracting", "extracted", "completed", "failed"] as const;
+export const CHECK_STATUSES = [
+  "queued",
+  "extracting",
+  "extracted",
+  "needs_review",
+  "completed",
+  "failed",
+] as const;
 export type CheckStatus = (typeof CHECK_STATUSES)[number];
 /** States a check never leaves. Polling stops at one of these. */
 export const FINAL_CHECK_STATUSES: readonly CheckStatus[] = ["completed", "failed"];

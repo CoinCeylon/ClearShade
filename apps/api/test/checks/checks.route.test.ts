@@ -17,6 +17,7 @@ import { auditRows, bearer, call, EMAIL, signIn, type SignedIn } from "../auth/h
 import { dumpEverything, findTestDatabase } from "../db/harness.js";
 import { expectProblem } from "../helpers.js";
 import {
+  BL_NUMBER,
   checkApp,
   checkWorld,
   exporter,
@@ -581,6 +582,105 @@ describe.skipIf(!found.ok)("the check endpoints", () => {
           expect(text, quote).not.toContain(quote);
       // The database does hold the report and the extraction: that is where they are kept.
       expect(await dumpEverything(world.database.admin)).toContain("Demo Importer GmbH");
+    });
+  });
+
+  describe("GET /v1/titles/{id}/documents and GET /v1/checks", () => {
+    it("lists the latest document of each type, and the checks of this exporter only", async () => {
+      await start();
+      await world.database.admin.query("delete from financing_requests");
+      await world.database.admin.query("delete from ai_check_documents");
+      await world.database.admin.query("delete from ai_checks");
+      await world.database.admin.query("delete from documents");
+      const who = await exporter(app);
+      const first = await upload(app, who, TITLE_ID, "invoice", small("first invoice"));
+      expect(first.statusCode).toBe(201);
+      api.advance(1000);
+      const second = await upload(app, who, TITLE_ID, "invoice", small("second invoice"), {
+        filename: "tea-invoice.pdf",
+      });
+      expect(second.statusCode).toBe(201);
+      const stored = second.json<{ documentId: string; sha256: string }>();
+
+      const listed = await call(app, {
+        method: "GET",
+        url: `/v1/titles/${TITLE_ID}/documents`,
+        headers: who.headers,
+      });
+      expect(listed.statusCode, listed.body).toBe(200);
+      expect(listed.headers["cache-control"]).toBe("no-store");
+      const documents = listed.json<{
+        items: {
+          id: string;
+          type: string;
+          fileName: string;
+          sizeBytes: number;
+          sha256: string;
+          uploadedAt: string;
+        }[];
+      }>();
+      expect(documents.items).toEqual([
+        {
+          id: stored.documentId,
+          type: "invoice",
+          fileName: "tea-invoice.pdf",
+          sizeBytes: small("second invoice").length,
+          sha256: stored.sha256,
+          uploadedAt: documents.items[0]?.uploadedAt,
+        },
+      ]);
+      expect(documents.items[0]?.uploadedAt).toBe(
+        new Date(documents.items[0]?.uploadedAt ?? "").toISOString(),
+      );
+      // The first upload is no longer the latest, and nothing of the file is in the answer.
+      expect(listed.body).not.toContain(first.json<{ documentId: string }>().documentId);
+      expect(listed.body).not.toContain("storage");
+
+      const started = await startCheck(app, who, TITLE_ID);
+      // Three types are still missing, so no check. Upload the rest, then start one.
+      expect(started.statusCode).toBe(422);
+      for (const type of TYPES) {
+        if (type === "invoice") continue;
+        expect((await upload(app, who, TITLE_ID, type, small(type))).statusCode).toBe(201);
+      }
+      const checkId = (await startCheck(app, who, TITLE_ID)).json<{ checkId: string }>().checkId;
+      const checks = await call(app, { method: "GET", url: "/v1/checks", headers: who.headers });
+      expect(checks.statusCode, checks.body).toBe(200);
+      const checkList = checks.json<{
+        items: { id: string; titleId: string; blNumber: string; status: string; createdAt: string }[];
+      }>();
+      expect(checkList.items).toEqual([
+        {
+          id: checkId,
+          titleId: TITLE_ID,
+          blNumber: BL_NUMBER,
+          status: "queued",
+          createdAt: checkList.items[0]?.createdAt,
+        },
+      ]);
+      expect(checkList.items[0]?.createdAt).toBe(new Date(checkList.items[0]?.createdAt ?? "").toISOString());
+      const ofTitle = await call(app, {
+        method: "GET",
+        url: `/v1/checks?titleId=${OTHER_TITLE_ID}`,
+        headers: who.headers,
+      });
+      expect(ofTitle.json()).toEqual({ items: [] });
+
+      const other = await otherExporter(app);
+      expectProblem(
+        await call(app, { method: "GET", url: `/v1/titles/${TITLE_ID}/documents`, headers: other.headers }),
+        404,
+        "not-found",
+      );
+      expect((await call(app, { method: "GET", url: "/v1/checks", headers: other.headers })).json()).toEqual({
+        items: [],
+      });
+      const carrier = await signIn(app, EMAIL.carrier);
+      expectProblem(
+        await call(app, { method: "GET", url: `/v1/titles/${TITLE_ID}/documents`, headers: carrier.headers }),
+        403,
+        "forbidden",
+      );
     });
   });
 

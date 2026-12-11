@@ -235,7 +235,11 @@ function Financing() {
       <ul>
         {requests.data?.slice(0, PANEL_ROWS).map((request) => (
           <li key={request.id} className={rowClass}>
-            <BillLink titleId={request.titleId} blNumber={request.blNumber} />
+            {request.titleId ? (
+              <BillLink titleId={request.titleId} blNumber={request.blNumber} />
+            ) : (
+              <span className="type-figures">{request.blNumber}</span>
+            )}
             <span>{bankLabel(request.bank)}</span>
             <FinancingBadge status={request.status} />
           </li>

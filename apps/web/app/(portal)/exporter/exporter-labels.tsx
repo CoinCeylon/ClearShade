@@ -59,6 +59,7 @@ export const INSTRUMENT_LABEL: Record<Instrument, string> = {
 
 export function CheckBadge({ check }: { check: Pick<CheckSummary, "status" | "outcome"> }) {
   if (check.status === "failed") return <Badge tone="refused">Could not be run</Badge>;
+  if (check.status === "needs_review") return <Badge tone="accent">Needs a person</Badge>;
   if (check.status !== "completed" || !check.outcome) return <Badge>Running</Badge>;
   if (check.outcome === "pass") return <Badge tone="ok">Passed</Badge>;
   if (check.outcome === "fail") return <Badge tone="refused">Failed</Badge>;

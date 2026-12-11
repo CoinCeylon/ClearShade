@@ -48,13 +48,19 @@ describe("OpenAPI", () => {
     expect(operations).toEqual([
       "GET /healthz",
       "GET /readyz",
+      "GET /v1/admin/audit-log",
+      "GET /v1/admin/health",
+      "GET /v1/admin/members",
+      "GET /v1/admin/midnight-members",
       "GET /v1/api-keys",
       "GET /v1/auth/session",
       "GET /v1/banks",
       "GET /v1/bl-lookup",
       "GET /v1/checker-key",
+      "GET /v1/checks",
       "GET /v1/checks/{id}",
       "GET /v1/events",
+      "GET /v1/financing-requests",
       "GET /v1/financing-requests/{id}",
       "GET /v1/listings",
       "GET /v1/listings/{id}",
@@ -64,6 +70,7 @@ describe("OpenAPI", () => {
       "GET /v1/ping",
       "GET /v1/titles",
       "GET /v1/titles/{id}",
+      "GET /v1/titles/{id}/documents",
       "GET /v1/transactions/{id}",
       "POST /v1/api-keys",
       "POST /v1/api-keys/{id}/revoke",
@@ -139,6 +146,44 @@ describe("OpenAPI", () => {
           });
         }
     expect(errorResponses).toBeGreaterThan(20);
+  });
+
+  it("describes hiddenText in the answer of GET /v1/checks/{id}: beside the signed report, as plain text (#60)", async () => {
+    type Schema = {
+      type?: string | string[];
+      properties?: Record<string, Schema>;
+      items?: Schema;
+      required?: string[];
+      maxItems?: number;
+      maxLength?: number;
+      enum?: unknown[];
+      additionalProperties?: boolean;
+    };
+    const doc = (await document()) as unknown as {
+      paths: Record<
+        string,
+        Record<string, { responses: Record<string, { content?: Record<string, { schema?: Schema }> }> }>
+      >;
+    };
+    const answer = doc.paths["/v1/checks/{id}"]?.get?.responses["200"]?.content?.["application/json"]?.schema;
+    expect(answer?.properties).toBeDefined();
+    const extraction = answer?.properties?.extraction;
+    expect(extraction?.properties?.signed?.enum).toEqual([false]);
+    const painted = extraction?.properties?.documents?.items;
+    const hidden = painted?.properties?.hiddenText;
+    expect(Object.keys(hidden?.properties ?? {}).sort()).toEqual(["found", "pages", "snippets"]);
+    expect(hidden?.required?.slice().sort()).toEqual(["found", "pages", "snippets"]);
+    expect(hidden?.properties?.found?.type).toBe("boolean");
+    expect(hidden?.properties?.pages?.items?.type).toBe("integer");
+    expect(hidden?.additionalProperties).toBe(false);
+    const snippets = hidden?.properties?.snippets;
+    expect(snippets?.type).toBe("array");
+    expect(snippets?.maxItems).toBe(5);
+    expect(snippets?.items).toEqual({ type: "string", maxLength: 80 });
+    expect(painted?.required).not.toContain("hiddenText");
+    const report = answer?.properties?.report;
+    expect(report).toBeDefined();
+    expect(JSON.stringify(report)).not.toContain("hiddenText");
   });
 
   it("serves the Swagger UI at /docs", async () => {

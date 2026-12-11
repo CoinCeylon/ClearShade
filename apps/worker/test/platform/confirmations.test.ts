@@ -187,4 +187,47 @@ describe.skipIf(!found.ok)("the confirmation tracker", () => {
     });
     expect(JSON.stringify(feed)).not.toContain(base.org["bank-a"]);
   });
+
+  it("a confirmed Pledge marks the financing request its custody intent was bound to", async () => {
+    const title = hex(0xda, 32);
+    await base.issueTitle(title, "DEMO 000402");
+    const bodyHash = hex(0xdb, 32);
+    const txHash = include();
+    const user = await base.database.admin.query<{ id: string }>(
+      `insert into users (email, password_hash, display_name) values ('exporter-pledge@demo.clearshade.test', '$argon2id$v=19$m=1,t=1,p=1$aa$bb', 'Exporter') returning id`,
+    );
+    const check = await base.database.admin.query<{ id: string }>(
+      `insert into ai_checks (title_id, requested_by, organisation_id, status) values ($1, $2, $3, 'queued') returning id`,
+      [title, user.rows[0]?.id, base.org.exporter],
+    );
+    const request = await base.database.admin.query<{ id: string }>(
+      `insert into financing_requests (instrument, title_id, exporter_org_id, bank_org_id, check_id, status)
+       values ('title', $1, $2, $3, $4, 'open') returning id`,
+      [title, base.org.exporter, base.org["bank-a"], check.rows[0]?.id],
+    );
+    const key = await base.database.admin.query<{ id: string }>(
+      `insert into custody_keys (organisation_id, purpose, key_hash, public_key, ciphertext, iv, auth_tag, wrapped_dek, dek_iv, dek_auth_tag, master_key_version)
+       values ($1, 'holder', $2, $3, '\\x00', '\\x000000000000000000000000', '\\x00000000000000000000000000000000', '\\x00', '\\x000000000000000000000000', '\\x00000000000000000000000000000000', 1)
+       returning id`,
+      [base.org.exporter, hex(0xdc, 28), hex(0xdd, 32)],
+    );
+    await base.database.admin.query(
+      `insert into custody_intents (action, organisation_id, custody_key_id, title_id, financing_request_id, requesting_bank_org_id, expected, status, expires_at, consumed_tx_hash)
+       values ('pledge', $1, $2, $3, $4, $5, '{}', 'consumed', now() + interval '1 hour', $6)`,
+      [base.org.exporter, key.rows[0]?.id, title, request.rows[0]?.id, base.org["bank-a"], bodyHash],
+    );
+    const id = await base.database.admin.query<{ id: string }>(
+      `insert into transactions (purpose, title_id, cbor_unsigned, body_hash, status, tx_hash, valid_to_slot, created_by_org)
+       values ('pledge', $1, '84a0', $2, 'submitted', $3, $4, $5) returning id`,
+      [title, bodyHash, txHash, (await slot()) + 600, base.org["bank-a"]],
+    );
+    chain.advance(3);
+    expect((await run()).confirmed).toBe(1);
+    const pledged = await base.database.admin.query<{ status: string }>(
+      "select status from financing_requests where id = $1",
+      [request.rows[0]?.id],
+    );
+    expect(pledged.rows[0]?.status).toBe("pledged");
+    expect(id.rows[0]?.id).toBeTruthy();
+  });
 });

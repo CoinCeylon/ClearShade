@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { CompletedCheck, hex, sha256, utf8, verifyCheckReport } from "@clearshade/shared";
 import { sql } from "drizzle-orm";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createDb } from "../../src/db/client.js";
 import { appendEvent, EventRefused } from "../../src/events/append.js";
@@ -28,6 +28,7 @@ import {
 import { WITHHELD_MARK } from "../../../worker/src/checks/text-layer.js";
 import type { PageVisibility } from "../../../worker/src/checks/visibility.js";
 import { consistent, NOW, SANCTIONS, TEST_KEY, TITLE } from "../../../worker/test/checks/fixtures.js";
+import { SLOW_MACHINE_MS } from "../../../worker/test/checks/slow-machine.js";
 import { findTestDatabase } from "../db/harness.js";
 import {
   checkApp,
@@ -48,6 +49,10 @@ import { appendToRealFeed, countingBytes, WORKER_DOCUMENT_KEY, type CheckEventAp
  * The checks are made the way the API makes them, and the documents are uploaded through the API.
  * No model is called and no page is painted here.
  */
+// Creating the database and sealing four documents is the slow part. CI gives each test 30 seconds
+// and each hook 10; on a loaded runner the hook is the one that runs out.
+vi.setConfig({ testTimeout: SLOW_MACHINE_MS, hookTimeout: SLOW_MACHINE_MS });
+
 const found = await findTestDatabase();
 
 const TYPES = ["invoice", "packing_list", "bill_of_lading", "lc_terms"] as const;

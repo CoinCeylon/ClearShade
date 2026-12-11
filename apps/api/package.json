@@ -36,6 +36,7 @@
     "db:seed": "tsx --env-file-if-exists=../../.env src/db/seed.ts",
     "db:studio": "node --env-file-if-exists=../../.env node_modules/drizzle-kit/bin.cjs studio",
     "custody:key-hash": "tsx --env-file-if-exists=../../.env src/custody/key-hash-cli.ts",
+    "openapi": "tsx src/cli/openapi.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run"

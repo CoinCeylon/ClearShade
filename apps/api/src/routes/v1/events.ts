@@ -5,15 +5,19 @@
  * the organisation comes from the session or the API key, never from the request. Bank nodes and
  * the simulators poll it; a key needs the scope `events:read`.
  *
- *   GET /v1/events                 the first page, from the beginning
- *   GET /v1/events?after=<cursor>  what came after the event with that cursor
+ *   GET /v1/events                         the first page, from the beginning, oldest first
+ *   GET /v1/events?after=<cursor>          what came after that event (how a bank node polls)
+ *   GET /v1/events?order=desc              the newest first, for a person's own screen
+ *   GET /v1/events?order=desc&before=<cursor>  older than that event
+ *   GET /v1/events?titleId=<id>            only events about that title
  *
  * A cursor is opaque: pass back `nextCursor`, or the `cursor` of the last event handled. When a
  * page is empty, `nextCursor` is the `after` that was sent (null if none was), so a poller always
  * has a cursor to send next.
  */
+import { TitleId } from "@clearshade/shared";
 import type { FastifyPluginCallbackZod } from "fastify-type-provider-zod";
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lt } from "drizzle-orm";
 import { z } from "zod";
 
 import { events } from "../../db/schema.js";
@@ -42,6 +46,11 @@ const EventsQuery = z.strictObject({
     .max(32)
     .optional()
     .describe("A cursor from an earlier answer. Events after it are returned. Left out: from the beginning."),
+  before: z
+    .string()
+    .max(32)
+    .optional()
+    .describe("With `order=desc`: events older than this cursor. Left out: the newest."),
   limit: z.coerce
     .number()
     .int()
@@ -49,6 +58,11 @@ const EventsQuery = z.strictObject({
     .max(EVENTS_MAX_LIMIT)
     .default(EVENTS_DEFAULT_LIMIT)
     .describe(`How many events at most: 1 to ${EVENTS_MAX_LIMIT}.`),
+  order: z
+    .enum(["asc", "desc"])
+    .default("asc")
+    .describe("`asc` reads forward from `after`, which is how a node polls. `desc` reads the newest first."),
+  titleId: TitleId.optional().describe("Only events about this title."),
 });
 
 const FeedEvent = z.strictObject({
@@ -69,7 +83,9 @@ const EventsPage = z
     nextCursor: z
       .string()
       .nullable()
-      .describe("The cursor to send next: that of the last event here, or the one sent if there is none."),
+      .describe(
+        "The cursor of the last event on this page. Send it as `after` when reading forward, or as `before` when reading the newest first. When the page is empty it is the cursor that was sent, or null.",
+      ),
   })
   .describe("The caller's organisation's events after the cursor, oldest first.");
 
@@ -92,14 +108,28 @@ export const eventRoutes: FastifyPluginCallbackZod = (app, _options, done) => {
     async (request) => {
       const principal = request.principal;
       if (principal.kind === "public") throw unauthenticated();
-      const { after, limit } = request.query;
-      let afterId = 0n;
-      if (after !== undefined) {
-        const id = decodeCursor(after);
+      const { after, before, limit, order, titleId } = request.query;
+      // The two directions do not share a cursor: `after` walks forward, `before` walks back.
+      if (order === "desc" && after !== undefined)
+        throw validationError([
+          { path: "after", message: "reads forward; leave it out, or send before, to read the newest first" },
+        ]);
+      if (order === "asc" && before !== undefined)
+        throw validationError([
+          { path: "before", message: "is for reading the newest first; send after to read forward" },
+        ]);
+      const cursorText = order === "desc" ? before : after;
+      let bound: bigint | undefined;
+      if (cursorText !== undefined) {
+        const id = decodeCursor(cursorText);
         if (id === undefined)
-          throw validationError([{ path: "after", message: "not a cursor of this feed" }]);
-        afterId = id;
+          throw validationError([
+            { path: order === "desc" ? "before" : "after", message: "not a cursor of this feed" },
+          ]);
+        bound = id;
       }
+      // Reading forward still starts after 0, so a cursor of 0 means "from the beginning".
+      const newerThan = order === "desc" ? undefined : (bound ?? 0n);
 
       // The organisation is the caller's own. There is no parameter that names another.
       const rows = await db
@@ -111,8 +141,15 @@ export const eventRoutes: FastifyPluginCallbackZod = (app, _options, done) => {
           createdAt: events.createdAt,
         })
         .from(events)
-        .where(and(eq(events.audienceOrgId, principal.organisationId), gt(events.id, afterId)))
-        .orderBy(asc(events.id))
+        .where(
+          and(
+            eq(events.audienceOrgId, principal.organisationId),
+            titleId === undefined ? undefined : eq(events.titleId, titleId),
+            newerThan === undefined ? undefined : gt(events.id, newerThan),
+            order === "desc" && bound !== undefined ? lt(events.id, bound) : undefined,
+          ),
+        )
+        .orderBy(order === "desc" ? desc(events.id) : asc(events.id))
         .limit(limit);
 
       const data = rows.map((row) => ({
@@ -122,7 +159,8 @@ export const eventRoutes: FastifyPluginCallbackZod = (app, _options, done) => {
         titleId: row.titleId,
         data: row.data as Record<string, unknown>,
       }));
-      return { data, nextCursor: data.at(-1)?.cursor ?? after ?? null };
+      const sent = order === "desc" ? (before ?? null) : (after ?? null);
+      return { data, nextCursor: data.at(-1)?.cursor ?? sent };
     },
   );
   done();

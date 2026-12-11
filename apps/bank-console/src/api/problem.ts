@@ -3,8 +3,11 @@ import { z } from "zod";
 /*
  * Turns what the bank node answers into words an officer can act on.
  *
- * The node speaks RFC 9457 problem details. Its own problem types arrive with the console API
- * (#39); until then a failure is explained by its HTTP status, which every type also carries.
+ * The node speaks RFC 9457 problem details. A failure is explained by its HTTP status, which
+ * every problem carries. Two statuses are the node refusing an action for a reason only it
+ * knows: 409 (the claim cannot be released while the title is pledged, the pledge cannot be
+ * enforced before its date) and 403 (the action needs an approver, the page is out of date).
+ * For those the node's own sentence, its `detail`, is what the officer reads.
  */
 
 export const ProblemSchema = z.object({
@@ -47,13 +50,22 @@ export type Explained = {
   requestId?: string;
 };
 
+/** The statuses whose reason the node gives in words written for the officer. */
+const REASON_FROM_NODE = new Set([403, 409]);
+
+/** A sentence of the node's that fits on a screen: one line of plain text, not a page. */
+const isSentence = (text: string | undefined): text is string =>
+  text !== undefined && text.trim().length > 0 && text.length <= 300 && !/[\n\r<>]/.test(text);
+
 export function explainProblem(problem: Problem, retryAfterSeconds?: number): Explained {
   const nodeFault = problem.status >= 500;
   const entry = BY_STATUS[problem.status] ?? (nodeFault ? NODE_FAULT : NOT_VALID);
   const message =
     problem.status === 429 && retryAfterSeconds !== undefined && retryAfterSeconds > 0
       ? `Too many attempts. Try again in ${retryAfterSeconds} ${retryAfterSeconds === 1 ? "second" : "seconds"}.`
-      : entry.message;
+      : REASON_FROM_NODE.has(problem.status) && isSentence(problem.detail)
+        ? problem.detail.trim()
+        : entry.message;
   return {
     message,
     retry: entry.retry,

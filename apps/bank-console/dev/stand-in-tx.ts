@@ -1,7 +1,7 @@
 /*
  * The stand-in's Cardano transactions. Like its saga, each one is a clock: it is built, collects
  * its signatures, is sent, and is confirmed by the seconds that have passed. No chain is involved
- * and the hashes exist nowhere. TODO(#39): delete with the rest of this folder.
+ * and the hashes exist nowhere. Kept for work on the screens (see stand-in.ts).
  */
 
 export type StandInSigner = "importer_bank" | "holder" | "lender";
@@ -58,3 +58,20 @@ export function txAt(at: number, tx: StandInTx) {
     confirmations: { have: BLOCKS_NEEDED, need: BLOCKS_NEEDED },
   };
 }
+
+/** The title of a problem by its status, as the real node words it; the reason is the detail. */
+const STATUS_TITLES: Record<number, string> = {
+  400: "The request is not valid",
+  401: "Not signed in",
+  403: "Not allowed",
+  404: "Not found",
+  409: "Conflict",
+  429: "Too many requests",
+};
+/** A problem document in the shape of the real node's: a title for the status, the reason as `detail`. */
+export const problemBody = (status: number, reason: string) => ({
+  type: "about:blank",
+  title: STATUS_TITLES[status] ?? `HTTP ${status}`,
+  status,
+  detail: reason,
+});

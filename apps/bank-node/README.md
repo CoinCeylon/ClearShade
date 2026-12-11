@@ -123,7 +123,11 @@ an unknown email exactly as it answers a wrong password and does the same work f
 is limited to 5 attempts per email in 15 minutes and 30 per address in 5 minutes.
 
 Open each console on its own host name (`http://bank-a.localhost:4101`), never on plain
-`localhost`: browsers do not keep cookies apart by port.
+`localhost`: browsers do not keep cookies apart by port, so a cookie set for `localhost` would
+also be sent to the web app and to the other banks' nodes on this machine. Set `CONSOLE_ORIGIN`
+to that address and the node sees to it: a page asked for under any other name is sent there
+(308), and sign-in is refused anywhere else, so the session cookie is only ever set for that
+host. The API, the health checks and the other banks' nodes are answered under any name.
 
 `GET /api/me` gives the signed-in officer the CSRF token of the session. Every request under `/api`
 that is not a `GET` must send it back in `x-csrf-token`, sign-out included; without it the answer
@@ -200,6 +204,31 @@ described in [`openapi.json`](openapi.json) (OpenAPI 3.1; a signed-in officer al
 ```sh
 pnpm --filter @clearshade/bank-node openapi
 ```
+
+**The console and the node are held together by a test.** The console's requests, and the schemas
+it reads the answers with, are plain functions without React in
+`apps/bank-console/src/api/contract/`. `test/console-contract.test.ts` imports them and runs a
+loan through two nodes with them, from sign-in to sign-out, behind a small browser that keeps
+cookies as a browser does. An answer the console's schema refuses fails there; so does a call of
+the console that is left out or meets no route. `test/console-session.test.ts` does the same for
+sign-in, the cookie and the CSRF token while the node serves the console's page. The console's
+own stand-in (`apps/bank-console/dev/`) is driven by the same functions in the console's tests,
+so the node, the stand-in and the console cannot drift apart unseen.
+
+To see the console on the real node in a browser, with no network and no keys:
+
+```sh
+pnpm turbo run build --filter=@clearshade/bank-console --filter=@clearshade/bank-node
+DATABASE_URL=postgres://<user>:<password>@127.0.0.1:<port>/<database> \
+  pnpm --filter @clearshade/bank-node console:preview
+```
+
+It starts Bank A on `http://bank-a.localhost:4101` and Bank C on `http://bank-c.localhost:4103`
+and prints two test officers. The node's own code is real for everything a browser touches
+(pages, sign-in, cookie, roles, CSRF, every route, the saga, the signing policy, reconciliation,
+a PostgreSQL database). The chains, the platform and the Midnight wallet are the stand-ins of the
+node's tests, so nothing leaves the machine; `test/console-preview.ts` says exactly what is what.
+It makes two throwaway databases on that server and drops them on Ctrl+C.
 
 Every route under `/api` declares who may call it, and the node does not start with one that does
 not:

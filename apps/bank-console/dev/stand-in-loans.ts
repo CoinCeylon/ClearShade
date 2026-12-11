@@ -6,7 +6,7 @@
  * Fictional companies, amounts and bill numbers, held in memory. Transaction hashes exist on no
  * chain. `GET /api/portfolio`, `/api/claims`, `/api/alerts` and `POST /api/loans/:id/enforce` are
  * the paths in issues #39 and #40; `GET /api/loans/:id` and `POST /api/shipments/check` are
- * proposals for #39. TODO(#39): delete with the rest of this folder.
+ * proposals for #39. Kept for work on the screens (see stand-in.ts).
  */
 import { createHash, randomBytes } from "node:crypto";
 
@@ -22,7 +22,7 @@ import {
   type FinancingContext,
   type SharedRegistry,
 } from "./stand-in-financing.ts";
-import { confirmedAt, txAt, type StandInTx } from "./stand-in-tx.ts";
+import { confirmedAt, problemBody, txAt, type StandInTx } from "./stand-in-tx.ts";
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -312,8 +312,12 @@ export function registerLoans(
 ): void {
   const { bankId, now, officer, registry, book } = context;
   const iso = (ms: number) => new Date(ms).toISOString();
-  const problem = (reply: FastifyReply, status: number, title: string) =>
-    reply.code(status).type("application/problem+json").send({ type: "about:blank", title, status });
+  const problem = (reply: FastifyReply, status: number, reason: string) =>
+    reply
+      .code(status)
+      .header("cache-control", "no-store")
+      .type("application/problem+json")
+      .send(problemBody(status, reason));
 
   /** The loans whose saga is over. */
   const booked = () => book.loans.filter((loan) => loan.bookedAt <= now());

@@ -91,9 +91,20 @@ pnpm build && pnpm test
 | `pnpm infra:reset` | Deletes all local data and starts again (asks first; `--yes` skips the question) |
 | `pnpm infra:cardano-local` | Starts Yaci DevKit and creates a local Cardano devnet node |
 
-### The bank console, before the bank node exists
+### The bank console, without a bank node set up
 
-The bank console (`apps/bank-console`) is served by each bank node. Until the node has officer sign-in (#30, #39), three stand-in nodes serve it with the real security headers and one fictional officer each, held in memory:
+The bank console (`apps/bank-console`) is served by each bank node ([§10](#10-a-bank-node-30)). There are two ways to see it without setting a node up.
+
+**On the real node's code, with stand-ins for the chains** (`apps/bank-node/test/console-preview.ts`): pages, sign-in, the cookie, roles, the CSRF check, every route, the saga and a PostgreSQL database are the node's own; the two chains, the platform and the Midnight wallet are the stand-ins of the node's tests, so nothing leaves the machine. It needs a PostgreSQL server on this machine whose user may create databases, and makes and drops two throwaway databases:
+
+```bash
+pnpm turbo run build --filter=@clearshade/bank-console --filter=@clearshade/bank-node
+DATABASE_URL=postgres://<user>:<password>@127.0.0.1:<port>/<database> pnpm --filter @clearshade/bank-node console:preview
+```
+
+It serves Bank A on `http://bank-a.localhost:4101` and Bank C on `http://bank-c.localhost:4103`, and prints two test officers and their password.
+
+**On the console's own stand-in** (`apps/bank-console/dev/`), for work on the screens: three stand-in nodes serve the console with the real security headers and one fictional officer each, held in memory. It needs no database. The same calls and schemas that test the real node test the stand-in, so the two cannot drift apart:
 
 ```bash
 pnpm turbo run build --filter=@clearshade/bank-console

@@ -95,12 +95,38 @@ describe("api", () => {
     expect(error).toBeInstanceOf(ApiError);
     // The status of the answer wins over what the document claims.
     expect((error as ApiError).status).toBe(409);
+    // A 409 is the node refusing for a reason it gives: the officer reads the node's sentence.
     expect(explainError(error)).toEqual({
-      message: "This changed while you were working. Reload to see the latest state.",
+      message: "The loan changed.",
       detail: "The loan changed.",
       retry: "never",
       requestId: "req-7",
     });
+  });
+
+  it("reads the node's reason for a 403 and a 409, and its own words for everything else", () => {
+    const explain = (status: number, detail?: string) =>
+      explainError(new ApiError({ type: "about:blank", title: "x", status, ...(detail ? { detail } : {}) }))
+        .message;
+    expect(explain(403, "This action needs an approver.")).toBe("This action needs an approver.");
+    expect(explain(409, "The title is still pledged to this loan.")).toBe(
+      "The title is still pledged to this loan.",
+    );
+    // No reason given: the console's own sentence for the status.
+    expect(explain(403)).toBe("Your account does not allow this action.");
+    expect(explain(409)).toBe("This changed while you were working. Reload to see the latest state.");
+    // Other statuses keep the console's words, whatever the node adds.
+    expect(explain(400, "body/amount: Invalid input")).toBe(
+      "The request was not valid. Check what you entered and try again.",
+    );
+    expect(explain(401, "No session")).toBe("Your session has ended. Sign in again to continue.");
+    expect(explain(404, "No claim has this ID.")).toBe("Your bank node has nothing at that address.");
+    expect(explain(503, "The registry cannot be read.")).toBe(
+      "Your bank node could not do that. Nothing was changed. Try again shortly.",
+    );
+    // What is not one plain sentence is not shown: a page of text, markup, several lines.
+    for (const odd of ["x".repeat(301), "<b>bold</b>", "one\ntwo", "   "])
+      expect(explain(409, odd)).toBe("This changed while you were working. Reload to see the latest state.");
   });
 
   it("still reports the failure when the answer is not a problem document", async () => {

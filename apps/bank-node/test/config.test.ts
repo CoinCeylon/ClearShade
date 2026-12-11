@@ -90,15 +90,18 @@ describe("config_refuses_missing_variables", () => {
     expect(base.PEER_SECRETS_FILE).toBeUndefined();
     expect(base.LOAN_SYSTEM_API_KEY_FILE).toBeUndefined();
     expect(base.WEB_ORIGIN).toBeUndefined();
+    expect(base.CONSOLE_ORIGIN).toBeUndefined();
     const config = loadConfig({
       ...ENV,
       PEER_SECRETS_FILE: "/keys/bank-a/peer-secrets.json",
       LOAN_SYSTEM_API_KEY_FILE: "/keys/bank-a/loan-system-api-key",
       WEB_ORIGIN: "https://app.clearshade.test",
+      CONSOLE_ORIGIN: "http://bank-a.localhost:4101",
     });
     expect(config.PEER_SECRETS_FILE).toBe("/keys/bank-a/peer-secrets.json");
     expect(config.LOAN_SYSTEM_API_KEY_FILE).toBe("/keys/bank-a/loan-system-api-key");
     expect(config.WEB_ORIGIN).toBe("https://app.clearshade.test");
+    expect(config.CONSOLE_ORIGIN).toBe("http://bank-a.localhost:4101");
   });
 
   it.each([
@@ -132,6 +135,9 @@ describe("config_refuses_missing_variables", () => {
     ["BANK_THEME", "bank-z"],
     ["CARDANO_TX_URL_TEMPLATE", "https://explorer.example/tx/"],
     ["WEB_ORIGIN", "http://localhost:3000/"],
+    ["CONSOLE_ORIGIN", "http://bank-a.localhost:4101/"],
+    ["CONSOLE_ORIGIN", "http://bank-a.localhost:4101/inbox"],
+    ["CONSOLE_ORIGIN", "bank-a.localhost:4101"],
     ["WEB_ORIGIN", "http://localhost:3000/faucet"],
     ["WEB_ORIGIN", "ftp://localhost:3000"],
     ["WEB_ORIGIN", "localhost:3000"],

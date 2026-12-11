@@ -101,6 +101,21 @@ export async function buildApp(config: Config, deps: AppDeps) {
   // Sessions, roles, the CSRF check, idempotency keys and audit rows, for every route under /api.
   await app.register(guardPlugin);
 
+  if (config.CONSOLE_ORIGIN !== undefined) {
+    // A page is served on the console's own origin only. Asked for under another name of this
+    // machine ("localhost", an IP address), the browser is sent to the right one, so the session
+    // cookie is only ever set for that host. The API, the health checks and the other banks'
+    // nodes are not browsers looking for a page, and are answered under any name.
+    const origin = config.CONSOLE_ORIGIN;
+    const { host } = new URL(origin);
+    app.addHook("onRequest", async (request, reply) => {
+      const path = request.url.split("?")[0] ?? "";
+      const page = !path.startsWith("/api/") && path !== "/api" && path !== "/healthz" && path !== "/readyz";
+      if (page && (request.method === "GET" || request.method === "HEAD") && request.headers.host !== host)
+        return reply.redirect(`${origin}${request.url}`, 308);
+    });
+  }
+
   if (config.CONSOLE_DIST === undefined) {
     // The API alone returns JSON, never a page: its policy allows nothing at all.
     await app.register(helmet, {

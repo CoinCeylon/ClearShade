@@ -165,6 +165,9 @@ export const guardPlugin = fp(
     // as done without its record.
     app.addHook("onSend", async (request, reply, payload: unknown) => {
       const route = request.routeOptions.url;
+      // What an officer's screen reads is the bank's own data, and is the state of a moment: no
+      // browser and nothing between it and the node keeps a copy.
+      if (isApi(route) && !reply.hasHeader("cache-control")) void reply.header("cache-control", "no-store");
       if (request.is404 || !isApi(route) || SAFE_METHODS.has(request.method)) return payload;
       const ok = reply.statusCode >= 200 && reply.statusCode < 300;
       const replay = reply.getHeader("idempotent-replay") === "true";

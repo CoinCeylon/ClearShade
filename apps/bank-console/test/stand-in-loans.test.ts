@@ -271,7 +271,7 @@ describe("the stand-in's loan book", () => {
     // A live pledge must always have a live claim: the node refuses, whatever the screen offered.
     const refused = await a.call("POST", `/api/claims/${claim.id}/release`, undefined, key("key-0002"));
     expect(refused.statusCode).toBe(409);
-    expect(refused.json<{ title: string }>().title).toBe("Your pledge on Cardano is still active");
+    expect(refused.json<{ detail: string }>().detail).toBe("Your pledge on Cardano is still active");
     expect((await claims(a)).items.find((candidate) => candidate.id === claim.id)?.state).toBe("live");
 
     // Bank B now finds the title Pledged and the shipment financed.

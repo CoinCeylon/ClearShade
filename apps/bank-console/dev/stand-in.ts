@@ -6,8 +6,10 @@
  * it fakes is the officer session: one fictional officer per bank, held in memory, gone when the
  * process stops. It is never deployed and no part of it is in the console's bundle.
  *
- * TODO(#39): delete this folder when the bank node has officer sign-in. The paths and shapes here
- * are the contract proposed on issue #36.
+ * The real node now has all of this (#30, #39). The stand-in stays for work on the screens: it
+ * needs no database, chain or wallet, and its story has every state a screen can show. What keeps
+ * it honest is test/stand-in-contract.test.ts, which drives it with the console's own calls and
+ * schemas, the same ones that drive the real node in apps/bank-node/test/console-contract.test.ts.
  *
  * This file is run by Node directly (type stripping), so it uses only syntax that can be erased.
  */
@@ -20,6 +22,7 @@ import { z } from "zod";
 import { registerFinancing, type FinancingContext, type SharedRegistry } from "./stand-in-financing.ts";
 import { createLoanBook, registerLoans } from "./stand-in-loans.ts";
 import { registerSales } from "./stand-in-sales.ts";
+import { problemBody } from "./stand-in-tx.ts";
 
 /** The three banks of the demo. Fictional names, on addresses that exist only on this machine. */
 export const STAND_IN_BANKS = {
@@ -90,12 +93,13 @@ type Session = { csrfToken: string; expiresAt: number };
 
 const digest = (text: string) => createHash("sha256").update(text).digest();
 
-function problem(reply: FastifyReply, status: number, title: string, headers: Record<string, string> = {}) {
+function problem(reply: FastifyReply, status: number, reason: string, headers: Record<string, string> = {}) {
   return reply
     .code(status)
     .headers(headers)
+    .header("cache-control", "no-store")
     .type("application/problem+json")
-    .send({ type: "about:blank", title, status });
+    .send(problemBody(status, reason));
 }
 
 /** One cookie name per bank, so three consoles open in one browser never read each other's. */
@@ -125,6 +129,13 @@ export async function buildStandIn(options: StandInOptions): Promise<FastifyInst
       if (request.headers.host !== host) return reply.redirect(`http://${host}${request.url}`, 308);
     });
   }
+
+  // As on the real node: nothing a screen reads may be kept by a browser or anything in between.
+  app.addHook("onSend", async (request, reply, payload) => {
+    if (request.url.startsWith("/api/") && !reply.hasHeader("cache-control"))
+      void reply.header("cache-control", "no-store");
+    return payload;
+  });
 
   await registerConsoleHost(app, {
     config: consoleConfigFromEnv({

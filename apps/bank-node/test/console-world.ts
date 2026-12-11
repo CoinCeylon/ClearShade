@@ -277,9 +277,12 @@ export type ConsoleWorldOptions = {
 };
 
 export async function signIn(node: TestApp, email: string): Promise<Signed> {
+  // A node that is given the console's own origin signs officers in on that host only.
+  const origin = node.config.CONSOLE_ORIGIN;
   const response = await node.app.inject({
     method: "POST",
     url: "/api/auth/sign-in",
+    ...(origin === undefined ? {} : { headers: { host: new URL(origin).host } }),
     payload: { email, password: PASSWORD },
   });
   if (response.statusCode !== 200) throw new Error(`sign-in answered ${response.statusCode}`);

@@ -1,9 +1,9 @@
 /*
  * Reconciliation for the console (#40): the alerts, acknowledging one, and a run on demand.
  *
- * The console (#46) knows five kinds of alert. The job tells more conditions apart than that, so
- * each alert carries both: `kind`, one of the console's five, and `type`, the job's own word.
- * The two conditions the console has no kind for are listed apart, under `notices`.
+ * The job tells more conditions apart than the console has kinds of alert, so each alert
+ * carries both: `kind`, one of the console's (apps/bank-console/src/api/contract/loans.ts), and
+ * `type`, the job's own word. Every condition has a kind, so every alert is on the screen.
  */
 import { and, desc, eq, isNotNull, ne } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -27,11 +27,13 @@ export const ALERT_KINDS = [
   "pledge_without_claim",
   "claim_without_loan",
   "claim_near_cap",
+  "renewal_failed",
+  "enforce_available",
 ] as const;
 type AlertKind = (typeof ALERT_KINDS)[number];
 
-/** The console's kind for each of the job's conditions. Null: the console has no kind for it. */
-export const KIND_OF: Record<AlertType, AlertKind | null> = {
+/** The console's kind for each of the job's conditions. */
+export const KIND_OF: Record<AlertType, AlertKind> = {
   loan_without_claim: "loan_without_claim",
   pledge_missing: "pledge_missing",
   pledge_without_claim: "pledge_without_claim",
@@ -40,8 +42,8 @@ export const KIND_OF: Record<AlertType, AlertKind | null> = {
   claim_without_loan: "claim_without_loan",
   cap_approaching: "claim_near_cap",
   cap_reached: "claim_near_cap",
-  enforce_available: null,
-  renewal_failed: null,
+  enforce_available: "enforce_available",
+  renewal_failed: "renewal_failed",
 };
 
 const Common = {
@@ -55,10 +57,8 @@ const Common = {
   acknowledgedAt: Time.nullable(),
 };
 const Alert = z.strictObject({ ...Common, kind: z.enum(ALERT_KINDS) });
-const Notice = z.strictObject(Common);
 const Alerts = z.strictObject({
   items: z.array(Alert),
-  notices: z.array(Notice),
   /** When the node last compared its loans, claims and pledges. Null before the first run. */
   lastRunAt: Time.nullable(),
 });
@@ -104,11 +104,10 @@ export function alertRoutes(
         .limit(1);
 
       const items: z.infer<typeof Alert>[] = [];
-      const notices: z.infer<typeof Notice>[] = [];
       for (const row of rows) {
         const type = ALERT_TYPES.find((known) => known === row.type);
         if (type === undefined) continue;
-        const common = {
+        items.push({
           id: row.id,
           type,
           severity: row.severity as "info" | "warning" | "critical",
@@ -117,13 +116,11 @@ export function alertRoutes(
           loanId: row.loanId,
           claimId: row.claimId,
           acknowledgedAt: row.acknowledgedAt?.toISOString() ?? null,
-        };
-        const kind = KIND_OF[type];
-        if (kind === null) notices.push(common);
-        else items.push({ ...common, kind });
+          kind: KIND_OF[type],
+        });
       }
       void reply.header("cache-control", "no-store");
-      return { items, notices, lastRunAt: last?.finishedAt?.toISOString() ?? null };
+      return { items, lastRunAt: last?.finishedAt?.toISOString() ?? null };
     },
   );
 

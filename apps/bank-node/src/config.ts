@@ -98,6 +98,14 @@ export const Env = z.object({
     .optional(),
   // The built console (apps/bank-console/dist). Left out, the node serves its API only.
   CONSOLE_DIST: path.optional(),
+  // The one origin officers open the console on, such as http://bank-a.localhost:4101. With it,
+  // a page asked for under any other host name is sent there, and nobody signs in anywhere else:
+  // the session cookie is then never set for plain "localhost", where a browser would send it to
+  // every other port of the machine as well (the web app's, another bank's).
+  CONSOLE_ORIGIN: z
+    .url({ protocol: /^https?$/ })
+    .refine((value) => URL.canParse(value) && new URL(value).origin === value)
+    .optional(),
   DEMO_MODE: flag,
 });
 
@@ -150,6 +158,7 @@ const EXPECTED: Record<EnvKey, string> = {
   PEER_SECRETS_FILE: "the path of the peer secrets file (.keys/<bank>/peer-secrets.json), or left out",
   LOAN_SYSTEM_API_KEY_FILE: "the path of the file holding the loan system's API key, or left out",
   WEB_ORIGIN: "the web app's origin, such as http://localhost:3000, with no path, or left out",
+  CONSOLE_ORIGIN: "the console's own origin, such as http://bank-a.localhost:4101, with no path, or left out",
   CONSOLE_DIST: "the folder of the built console, or left out",
   DEMO_MODE: "true or false",
 };

@@ -40,7 +40,9 @@ function asciiText(hex: string): string | null {
 export function decodeRegistryDatum(data: unknown): RegistryDatum {
   const fields = constr(data, 0, 5);
   const version = int(fields[0]);
-  if (version !== 1) throw new DatumError(`unknown registry version ${version}`);
+  // The version counts the registry's revisions: each update raises it, so any whole number from 1 is
+  // valid (the same rule as the registry codec in packages/cardano).
+  if (version < 1) throw new DatumError(`registry version ${version} is below 1`);
   // `Pairs` in Aiken is a Plutus map.
   const carriers = map(fields[1]).map(({ key, value }) => {
     const codeHex = bytes(value);

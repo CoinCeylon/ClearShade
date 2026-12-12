@@ -20,6 +20,7 @@ export {
   type DocumentSource,
 } from "./ai-check.job.js";
 export { createAnthropicModelClient, type AnthropicClientOptions } from "./anthropic-client.js";
+export { createGeminiModelClient, type GeminiClientOptions } from "./gemini-client.js";
 export { CHECKER_SECRET_ENV, CheckerKey, CheckerKeyConfigError, loadCheckerKey } from "./checker-key.js";
 export {
   checkCompletedEvent,

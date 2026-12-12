@@ -18,6 +18,7 @@ import { appendEvent } from "@clearshade/api/events";
 import { AiCheckConfigError, aiCheckSettingsFromEnv } from "./ai-check.config.js";
 import type { AiCheckDeps, AiCheckLogEntry } from "./ai-check.job.js";
 import { createAnthropicModelClient } from "./anthropic-client.js";
+import { createGeminiModelClient } from "./gemini-client.js";
 import { CheckerKeyConfigError } from "./checker-key.js";
 import type { ModelClient } from "./extract.js";
 import { checkCompletedAppender } from "./pg/check-event.js";
@@ -37,6 +38,7 @@ import type { AiCheckJobLog } from "./register.js";
 import { SanctionsSnapshotError } from "./sanctions/snapshot.js";
 
 export const MODEL_API_KEY_ENV = "ANTHROPIC_API_KEY";
+export const GEMINI_API_KEY_ENV = "GEMINI_API_KEY";
 
 export type AiCheckWorkerPorts = {
   /** A pool connected as the role `clearshade_worker`. */
@@ -46,7 +48,8 @@ export type AiCheckWorkerPorts = {
   /** The environment (`process.env`). */
   env: Readonly<Record<string, string | undefined>>;
   /**
-   * The model. Left out, the real client, with the API key from `ANTHROPIC_API_KEY`. Nothing is
+   * The model. Left out, the real client of `AI_PROVIDER`, with the API key from `ANTHROPIC_API_KEY`
+   * or `GEMINI_API_KEY`. Nothing is
    * sent until a job runs. Every test gives a fake.
    */
   model?: ModelClient;
@@ -76,13 +79,17 @@ export function aiCheckDeps(ports: AiCheckWorkerPorts): AiCheckDeps {
   const files = ports.files ?? sealedFilesIn(documentStoreFolderFromEnv(ports.env));
   let model = ports.model;
   if (model === undefined) {
-    const apiKey = ports.env[MODEL_API_KEY_ENV]?.trim() ?? "";
-    if (apiKey === "") throw new AiCheckConfigError(`${MODEL_API_KEY_ENV} is not set`);
-    model = createAnthropicModelClient({
-      apiKey,
-      model: settings.modelId,
-      serverSideFallback: settings.serverSideFallback,
-    });
+    const keyEnv = settings.provider === "gemini" ? GEMINI_API_KEY_ENV : MODEL_API_KEY_ENV;
+    const apiKey = ports.env[keyEnv]?.trim() ?? "";
+    if (apiKey === "") throw new AiCheckConfigError(`${keyEnv} is not set`);
+    model =
+      settings.provider === "gemini"
+        ? createGeminiModelClient({ apiKey, model: settings.modelId })
+        : createAnthropicModelClient({
+            apiKey,
+            model: settings.modelId,
+            serverSideFallback: settings.serverSideFallback,
+          });
   }
   return {
     // The report and `check.completed` go into one transaction, the event through the platform's own

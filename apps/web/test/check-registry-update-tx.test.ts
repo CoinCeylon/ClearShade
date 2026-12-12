@@ -269,9 +269,13 @@ describe("the new registry", () => {
       },
     ],
     ["a carrier code in lower case", { carriers: [{ key: f.CARRIER, codeHex: "64656d6f", code: "demo" }] }],
-    ["another version", { version: 2 }],
+    ["a version of zero", { version: 0 }],
   ])("is refused with %s", (_, patch) => {
     expect(withDatum(encodeRegistryDatum(signedRegistry(patch)))).toBe("registry-datum");
+  });
+
+  it("passes when it raises the version, as each update by the registry script does", () => {
+    expect(refusalOf(updateTx(undefined, signedRegistry({ version: 2 })))).toBe("passed");
   });
 
   it("passes when it changes nothing: Cardano would accept it, and the page says it changes nothing", () => {

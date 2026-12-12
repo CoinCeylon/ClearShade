@@ -17,6 +17,13 @@ describe("decodeRegistryDatum", () => {
     });
   });
 
+  it("reads a registry that has been updated since it was deployed", () => {
+    // Each update raises the version: Preprod held version 3 by December 2026.
+    const datum = f.registryData() as { constructor: number; fields: unknown[] };
+    const updated = { ...datum, fields: datum.fields.with(0, f.int(3)) };
+    expect(decodeRegistryDatum(updated).version).toBe(3);
+  });
+
   it("keeps carriers in the order they are stored", () => {
     const registry = decodeRegistryDatum(
       f.registryData([
@@ -49,7 +56,8 @@ describe("decodeRegistryDatum", () => {
   it.each<[string, unknown]>([
     ["a wrong constructor", { ...(f.registryData() as object), constructor: 1 }],
     ["a field missing", withFields((all) => all.slice(0, 4))],
-    ["a version it does not know", withFields((all) => all.with(0, f.int(9)))],
+    ["a version of zero", withFields((all) => all.with(0, f.int(0)))],
+    ["a negative version", withFields((all) => all.with(0, f.int(-1)))],
     ["carriers stored as a list", withFields((all) => all.with(1, f.list()))],
     ["a carrier key of the wrong length", f.registryData([[f.CARRIER.slice(2), f.DEMO_CODE]])],
     ["a bank that is not bytes", withFields((all) => all.with(2, f.list(f.int(1))))],

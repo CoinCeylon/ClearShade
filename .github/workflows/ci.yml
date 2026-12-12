@@ -27,7 +27,9 @@ env:
 jobs:
   node:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Tests finish near twenty minutes on this runner. The generated-doc and link checks
+    # run after them, so the job needs room past the test step (pull request 127).
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16.16 # keep in step with infra/docker-compose.yml (#5)

@@ -8,7 +8,7 @@ ClearShade turns a shipment's bill of lading into a digital title that a bank ca
 
 Built for **UniHack 2026**, Sri Lanka's Cardano and Midnight hackathon.
 
-> **Status:** runnable on the test networks, as of 12 December 2026. The contracts are deployed and frozen. The web app, API, worker and three bank nodes run locally against Cardano Preprod and Midnight Preview. A single recorded demo transaction table and the demo video are still to come. See [Project status](#project-status).
+> **Status:** runnable on the test networks, as of 13 December 2026. The contracts are deployed and frozen. The web app, API, worker and three bank nodes run locally against Cardano Preprod and Midnight Preview. The demo transaction table is still empty. The demo video is kept outside this repository. See [Project status](#project-status).
 >
 > **For reviewers:** this page explains the idea. [Run it](docs/RUN.md) starts the product. The [technical design](docs/DESIGN.md) gives the contracts, the cross-chain protocol, the API and the threat model in full, and the [build plan](docs/BUILD-PLAN.md) shows how it was delivered. Three reference documents go with them: the [contracts reference](docs/CONTRACTS.md) (what is deployed, each validator's types and rules, the tests), the [API reference](docs/API.md) and the [adoption brief](docs/ADOPTION.md) (who it is for, who pays, how it rolls out). The [setup reference](docs/SETUP.md) covers Windows, WSL and a first deploy.
 
@@ -26,7 +26,7 @@ Built for **UniHack 2026**, Sri Lanka's Cardano and Midnight hackathon.
 - [Demo limits](#demo-limits)
 - [Tech stack](#tech-stack)
 - [Project status](#project-status)
-- [Try it](#try-it)
+- [Set it up locally](#set-it-up-locally)
 - [Licence](#licence)
 
 ## The problem
@@ -221,11 +221,25 @@ As of 12 December 2026. "Done" means it is on the main branch and its tests pass
 | Security review | Done ([review](docs/SECURITY-REVIEW.md)) |
 | Final run on the test networks | Not run as one demo. The [demo transactions](#demo-on-the-test-networks) stay empty until that run |
 | Playwright smoke | Done for the portals and the three bank consoles (`pnpm e2e:smoke`). A full chain walk is still the manual demo, because one run spends test funds |
-| Demo video | Not recorded |
+| Demo video | Recorded locally. It is not committed |
 
-## Try it
+## Set it up locally
 
-**Run it.** Follow [docs/RUN.md](docs/RUN.md). In short, from a checkout with Node 22.12 or later, pnpm 10 and Docker:
+Everything below runs on test networks. Never commit `.env`, `.keys/`, seed phrases or API keys. Windows, WSL and a first contract deploy are in [docs/SETUP.md](docs/SETUP.md). The same start path, shorter, is [docs/RUN.md](docs/RUN.md).
+
+### Tools
+
+| Tool | Version |
+| --- | --- |
+| Node.js | 22.12 or later. Not 23 or 24. `.nvmrc` says 22. `fnm` or `nvm` can install it |
+| pnpm | 10, through Corepack (`corepack enable`) |
+| Docker | Current, with the engine running |
+
+If something else already listens on port 5432, set `POSTGRES_PORT=5433` in `.env` and use `5433` in every database URL.
+
+### 1. Install
+
+From the repository root:
 
 ```bash
 corepack enable
@@ -233,7 +247,57 @@ corepack pnpm install
 cp .env.example .env
 ```
 
-Fill the passwords named in `.env.example`, set `DEMO_MODE=true`, then:
+### 2. Local secrets (you generate these)
+
+Nothing here is issued by Cardano or Midnight. Make a fresh value for each (`openssl rand -base64 32`):
+
+- `POSTGRES_PASSWORD`
+- `CLEARSHADE_OWNER_PASSWORD`, `CLEARSHADE_APP_PASSWORD`, `CLEARSHADE_WORKER_PASSWORD`
+- `BANK_A_DB_PASSWORD`, `BANK_B_DB_PASSWORD`, `BANK_C_DB_PASSWORD`
+- `SESSION_SECRET`, `CUSTODY_MASTER_KEY`, `DOCUMENT_ENCRYPTION_KEY`
+
+Put the same passwords into `DATABASE_URL`, `DATABASE_MIGRATION_URL` and `WORKER_DATABASE_URL`, and point those URLs at `127.0.0.1` and your `POSTGRES_PORT`.
+
+Set `DEMO_MODE=true`. That is what shows the four one-click organisation buttons on the sign-in page.
+
+The checker key signs AI reports. Generate it once and copy the printed public key into both `CHECKER_PUBLIC_KEY` and `NEXT_PUBLIC_CHECKER_PUBLIC_KEY`. Copy the secret it writes under `.keys/checker/` into `CHECKER_ED25519_SECRET`:
+
+```bash
+corepack pnpm checker:key
+```
+
+### 3. API keys you have to obtain
+
+| Key | Where it goes | Where to get it |
+| --- | --- | --- |
+| Anthropic | `ANTHROPIC_API_KEY`, with `AI_PROVIDER=anthropic` | [Anthropic console](https://console.anthropic.com/settings/keys). The account needs credit. Without it, documents are stored and the check is marked failed. Invoice finance does not need a completed check. A pledge does. `ANTHROPIC_MODEL=claude-haiku-5-5` is enough for the demo |
+| Gemini, instead of Anthropic | `GEMINI_API_KEY`, with `AI_PROVIDER=gemini` and `GEMINI_MODEL` set to a model id | [Google AI Studio](https://aistudio.google.com/apikey) |
+| Koios, optional but needed once the public tier is used up | `KOIOS_API_TOKEN` | A free token from [Koios](https://koios.rest). The public Preprod API needs no account until it answers `Exceeded Tier Limit`. The verify page and the consortium member list read the chain through the web app, which sends this token upstream and never to the browser. Leave it empty to use the public tier |
+| Cardano Preprod ada | the fee-sponsor key under `.keys/preprod/` | [Preprod faucet](https://docs.cardano.org/cardano-testnets/tools/faucet). Only if you submit transactions. Reading a title does not spend ada |
+
+Koios is the chain API. Blockfrost is not used: it stopped new accounts and is closing Preprod.
+
+There is no Midnight API key. The proof server is the local Docker container. Bank wallets sync against Midnight Preview using seeds created on this machine.
+
+### 4. Cardano and Midnight key files
+
+```bash
+corepack pnpm keys:generate -- --network preprod
+```
+
+That writes gitignored keys under `.keys/preprod/` (admins, fee sponsor, and the roles the deploy scripts name). Fund the fee sponsor from the Preprod faucet before any transaction.
+
+The contracts in the table above are already deployed. A reviewer does not deploy them again.
+
+`pnpm --filter @clearshade/api db:seed` creates the demo carrier's custody key. A new seed is a new key. Issuing a title then fails with "not in the consortium registry" until that key's hash replaces the on-chain `DEMO` carrier. Two of the three admin keys from `keys:generate` must sign that change:
+
+```bash
+corepack pnpm registry:update -- --network preprod --datum <datum.json> --admin admin-1 --admin admin-2
+```
+
+The datum file is the current registry with the DEMO carrier hash replaced. [docs/SETUP.md](docs/SETUP.md) has the exact steps. If you were given an existing `.keys/` tree by the team, use that instead of generating a second set, or the on-chain registry will not match.
+
+### 5. Database, proof server and seed
 
 ```bash
 corepack pnpm infra:up
@@ -241,12 +305,79 @@ corepack pnpm --filter @clearshade/api db:migrate
 corepack pnpm --filter @clearshade/api db:seed
 ```
 
-Start the API, the worker, the web app and the three bank nodes with the commands in [docs/RUN.md](docs/RUN.md). Then open http://localhost:3000/sign-in. The four demo users appear when `DEMO_MODE=true`. Bank consoles are at http://bank-a.localhost:4101, http://bank-b.localhost:4102 and http://bank-c.localhost:4103. Officer passwords are written into gitignored `.keys/bank-*/officer-seed.txt` by the bank seed.
+`infra:up` starts PostgreSQL and the Midnight proof server on `127.0.0.1:6300`. The proof server has to stay up for a bank to register a financing claim.
 
-With that stack up, `corepack pnpm e2e:smoke` signs in as each demo user and opens each bank console.
+The seed writes the platform password to `.keys/platform/seed-demo-password`. The same password signs in `carrier@demo.clearshade.test`, `exporter@demo.clearshade.test`, `importer@demo.clearshade.test` and `admin@demo.clearshade.test`.
 
-- **Check a title.** http://localhost:3000/verify reads a title from Cardano Preprod without a login. Paste a title ID from a carrier issue. The deployed contracts are in the table above.
-- **Demo video.** The link will be added here at submission. The longer setup reference is [docs/SETUP.md](docs/SETUP.md).
+Copy `apps/bank-node/.env.example` to `.env.bank-a`, `.env.bank-b` and `.env.bank-c`. Point each `DATABASE_URL` at that bank's database on the same Postgres port, and set `DEMO_MODE=true` in each file. Then:
+
+```bash
+for bank in a b c; do
+  corepack pnpm --filter @clearshade/bank-node db:migrate -- --bank "$bank"
+  corepack pnpm --filter @clearshade/bank-node seed -- --bank "$bank"
+done
+```
+
+Each officer email and password is written once to `.keys/bank-a/officer-seed.txt` (and `bank-b`, `bank-c`). The seed also writes that bank's Midnight seed, member secret and pepper under `.keys/bank-*`. Those files are gitignored.
+
+### 6. Start it
+
+Six terminals, from the repository root, on Node 22:
+
+```bash
+corepack pnpm --filter @clearshade/api dev
+corepack pnpm exec tsx watch --env-file=.env apps/worker/src/runtime/main.ts
+corepack pnpm --filter @clearshade/web dev
+corepack pnpm --filter @clearshade/bank-node dev:a
+corepack pnpm --filter @clearshade/bank-node dev:b
+corepack pnpm --filter @clearshade/bank-node dev:c
+```
+
+Bank nodes need a minute while their Midnight wallets sync. Wait until each `/readyz` says `"status":"ready"`.
+
+| What | Address |
+| --- | --- |
+| Web | http://localhost:3000/sign-in |
+| API | http://127.0.0.1:4000/readyz |
+| Worker | http://127.0.0.1:4100/readyz |
+| Bank A | http://bank-a.localhost:4101 |
+| Bank B | http://bank-b.localhost:4102 |
+| Bank C | http://bank-c.localhost:4103 |
+| Verify, no login | http://localhost:3000/verify |
+
+Open the bank consoles as `bank-a.localhost`, not `localhost:4101`. Browsers do not keep cookies apart by port, so three banks on `localhost` share one session.
+
+### 7. Walk one shipment
+
+Use fictional documents only.
+
+1. **Carrier.** Issue a title. The bill number and the PDF stay off-chain. Cardano receives salted hashes.
+2. **Exporter.** Open the title. Upload an invoice and request invoice finance from one bank, or upload the documents, run the check, and pledge. Ask one bank at a time.
+3. **That bank.** Sign in on its console and open the request. Due diligence is read by the bank's own node. Invoice finance does not include the exporter's name or a title id.
+4. **The other lending bank.** The same bill comes back as already financed, and Midnight does not name the first bank.
+5. **Importer.** Connect Lace or Eternl on **Cardano Preprod** (not Preview, and not an empty wallet). Link the wallet on the Wallet page. Offers appear only after a listing on Cardano names that key.
+6. **Verify.** http://localhost:3000/verify with the title id. If it says the chain could not be read and "too many chain requests", the public Koios tier is used up: set `KOIOS_API_TOKEN` and restart the web app.
+
+### 8. Smoke test
+
+With the six processes up:
+
+```bash
+corepack pnpm --filter @clearshade/e2e exec playwright install chromium
+corepack pnpm e2e:smoke
+```
+
+### If it will not start
+
+| What you see | What to do |
+| --- | --- |
+| Postgres rejected on port 5432 | Set `POSTGRES_PORT=5433` and the same port in every URL, then `pnpm infra:up` again |
+| Bank `/readyz` says the Midnight wallet is unavailable | Wait for sync, and confirm the proof server is on port 6300 |
+| Issue says the carrier key is not in the registry | The seed created a new custody key. Update the on-chain DEMO carrier, or restore the `.keys/` tree that matches the deployment |
+| The document check fails at once | The Anthropic or Gemini account has no credit. Invoice finance still works |
+| "The chain could not be read" / too many chain requests | Set `KOIOS_API_TOKEN` from [Koios](https://koios.rest) and restart the web app |
+| Lace will not connect | Switch the wallet to Preprod and wait until it shows a balance |
+| Bank cookies overwrite each other | Use `bank-a.localhost`, `bank-b.localhost` and `bank-c.localhost` |
 
 ## Licence
 

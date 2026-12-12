@@ -44,6 +44,40 @@ describe("the settings of the ai-check job", () => {
     });
   });
 
+  it("default to Anthropic, and read Gemini with its own model setting when AI_PROVIDER=gemini", () => {
+    expect(aiCheckSettingsFromEnv(env(), NOW).provider).toBe("anthropic");
+    expect(aiCheckSettingsFromEnv(env({ AI_PROVIDER: "" }), NOW).provider).toBe("anthropic");
+    const gemini = aiCheckSettingsFromEnv(
+      env({ AI_PROVIDER: "gemini", ANTHROPIC_MODEL: "claude-sonnet-5-5" }),
+      NOW,
+    );
+    expect(gemini).toMatchObject({
+      provider: "gemini",
+      modelId: "gemini-3.6-flash",
+      serverSideFallback: false,
+    });
+    expect(
+      aiCheckSettingsFromEnv(env({ AI_PROVIDER: " gemini ", GEMINI_MODEL: " gemini-3.8-flash " }), NOW)
+        .modelId,
+    ).toBe("gemini-3.8-flash");
+    expect(aiCheckSettingsFromEnv(env({ GEMINI_MODEL: "gemini-3.8-flash" }), NOW).modelId).toBe(
+      "claude-opus-5-5",
+    );
+  });
+
+  it("refuse a provider it does not know, a Gemini model ID that is not one, and fallbacks with Gemini", () => {
+    for (const value of ["openai", "Gemini", "google", "claude"])
+      expect(() => aiCheckSettingsFromEnv(env({ AI_PROVIDER: value }), NOW), value).toThrow(
+        "AI_PROVIDER must be anthropic or gemini",
+      );
+    expect(() =>
+      aiCheckSettingsFromEnv(env({ AI_PROVIDER: "gemini", GEMINI_MODEL: "Gemini Flash" }), NOW),
+    ).toThrow("GEMINI_MODEL is not a model ID");
+    expect(() =>
+      aiCheckSettingsFromEnv(env({ AI_PROVIDER: "gemini", AI_SERVER_SIDE_FALLBACK: "true" }), NOW),
+    ).toThrow("AI_SERVER_SIDE_FALLBACK works with AI_PROVIDER=anthropic only");
+  });
+
   it("report a sanctions snapshot that is more than 30 days old", () => {
     const later = new Date("2027-02-01T00:00:00.000Z");
     const settings = aiCheckSettingsFromEnv(env({ SANCTIONS_MANIFEST_FILE: FICTIONAL_MANIFEST }), later);

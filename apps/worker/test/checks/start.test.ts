@@ -153,6 +153,28 @@ describe("aiCheckDeps: the check put together from its ports and the environment
       expect(thrown).toBeInstanceOf(AiCheckConfigError);
       expect((thrown as Error).message).toBe("ANTHROPIC_API_KEY is not set");
     }
+
+    // With AI_PROVIDER=gemini the Gemini key is the one asked for, and the Anthropic key does not stand in.
+    for (const env of [
+      { ...ENV, AI_PROVIDER: "gemini", ANTHROPIC_API_KEY: "FAKE-ANTHROPIC-KEY" },
+      { ...ENV, AI_PROVIDER: "gemini", GEMINI_API_KEY: "  " },
+    ]) {
+      let thrown: unknown;
+      try {
+        aiCheckDeps({ ...withoutModel, env });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(AiCheckConfigError);
+      expect((thrown as Error).message).toBe("GEMINI_API_KEY is not set");
+    }
+    // With the key, the Gemini client is made. Nothing is sent until a job runs.
+    const deps = aiCheckDeps({
+      ...withoutModel,
+      env: { ...ENV, AI_PROVIDER: "gemini", GEMINI_API_KEY: "FAKE-GEMINI-KEY" },
+    });
+    expect(deps.modelId).toBe("gemini-3.6-flash");
+    expect(deps.allowOtherModels).toBe(false);
   });
 
   it("names the setting at fault and never quotes a value; start-up can tell these errors from any other", () => {

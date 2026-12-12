@@ -89,8 +89,11 @@ function Frame({ session }: { session: Session }) {
       </header>
 
       <div className="mx-auto grid w-full max-w-[90rem] flex-1 content-start gap-x-8 px-4 sm:px-8 md:grid-cols-[13.5rem_minmax(0,1fr)]">
-        <nav aria-label={`${displayName} menu`} className="min-w-0 py-4 md:py-8">
-          <ul className="flex gap-1 overflow-x-auto md:sticky md:top-24 md:grid md:overflow-visible">
+        <nav
+          aria-label={`${displayName} menu`}
+          className="bank-nav min-w-0 rounded-panel px-2 py-3 md:sticky md:top-24 md:self-start md:py-4"
+        >
+          <ul className="flex gap-1 overflow-x-auto md:grid md:overflow-visible">
             {navFor(roles).map((item) => {
               const active = item.href === current?.href;
               return (

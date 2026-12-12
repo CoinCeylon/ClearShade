@@ -86,7 +86,7 @@ describe("the shell", () => {
     expect(screen.getByText("This console talks only to your bank’s own node.")).toBeVisible();
     const footer = screen.getByRole("contentinfo");
     expect(footer).toHaveTextContent(`Served by your bank node at ${window.location.origin}`);
-    expect(footer).toHaveTextContent("Test networks only: Cardano Preprod, Midnight Preview.");
+    expect(footer).toHaveTextContent("Cardano Preprod, Midnight Preview.");
   });
 
   it("walks the menu: each page names itself and reads its own list from the node", async () => {

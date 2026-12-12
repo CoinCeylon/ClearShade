@@ -16,7 +16,7 @@ import {
   TrendCard,
 } from "@/components/illustrations";
 import { SiteHeader } from "@/components/site-header";
-import { CargoArt, SeaLanes, SHIP_HERO, type CargoKind } from "@/components/cargo";
+import { CargoArt, CargoOrbit, SeaLanes, SHIP_HERO, type CargoKind } from "@/components/cargo";
 import { Wordmark } from "@/components/wordmark";
 
 export const metadata: Metadata = { title: "ClearShade: one cargo, pledged once" };
@@ -114,6 +114,7 @@ export default function Home() {
             <PledgeCard className="top-[60%] left-[6%] -rotate-12 max-xl:hidden" />
             <StagesCard className="top-[10%] right-[13%] max-lg:hidden" />
             <SettlementCard className="top-[58%] right-[7%] -rotate-[16deg] max-xl:hidden" />
+            <CargoOrbit />
           </div>
 
           <div className="relative z-10 mx-auto -mt-9 w-[min(56rem,calc(100%-2.5rem))]">
@@ -259,8 +260,7 @@ export default function Home() {
         <div className="mx-auto flex max-w-[82rem] flex-wrap items-center justify-between gap-x-10 gap-y-4 px-5 py-8 text-sm text-muted sm:px-10">
           <Wordmark />
           <p className="max-w-[44rem]">
-            A UniHack 2026 project. It runs on test networks only: Cardano Preprod and Midnight Preview. The
-            cards drawn on this page are illustrations, and their figures are examples.
+            Titles on Cardano, financing checks on Midnight. The cards drawn on this page are illustrations.
           </p>
         </div>
       </footer>

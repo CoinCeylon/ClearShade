@@ -44,8 +44,7 @@ export function ServedBy() {
           Served by your bank node at <span className="type-figures text-ink">{window.location.origin}</span>
         </p>
         <p>
-          Test networks only: Cardano {capitalise(networks.cardano)}, Midnight {capitalise(networks.midnight)}
-          .
+          Cardano {capitalise(networks.cardano)}, Midnight {capitalise(networks.midnight)}.
         </p>
       </div>
     </footer>

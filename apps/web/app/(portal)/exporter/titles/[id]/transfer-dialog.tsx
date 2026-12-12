@@ -194,8 +194,7 @@ export function TransferDialog({
               </p>
               {demoMode ? (
                 <p className="text-sm">
-                  Demo mode: you can send it anyway to see the Cardano node refuse it. Nothing changes
-                  on-chain.
+                  You can send it anyway. The Cardano node will refuse it, and nothing changes on-chain.
                 </p>
               ) : null}
             </Notice>

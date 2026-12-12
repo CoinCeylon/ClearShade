@@ -324,7 +324,7 @@ describe("transferring a pledged title", () => {
 
     expect(dialog.getByText("This title is pledged.")).toBeVisible();
     expect(dialog.getByText(/The title contract will\s+reject a transfer\./)).toBeVisible();
-    expect(dialog.getByText(/Demo mode: you can send it anyway/)).toBeVisible();
+    expect(dialog.getByText(/You can send it anyway/)).toBeVisible();
 
     await user.selectOptions(dialog.getByLabelText("New holder"), OTHER_EXPORTER.name);
     const send = dialog.getByRole("button", { name: "Transfer the title" });

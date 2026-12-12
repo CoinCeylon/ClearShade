@@ -115,7 +115,9 @@ export async function dueDiligence(deps: SagaDeps, request: Request): Promise<Di
       } catch {
         add("carrier_registered", "unknown");
       }
-      if (request.source === "platform") {
+      // Only a pledge shares the holder, the bill salt and the signed report (DESIGN §7.4). An
+      // invoice names the bill alone, so those three are not checks and a missing value is not a fail.
+      if (request.source === "platform" && request.instrument === "title") {
         add("holder_matches", request.holderKeyHash === found.datum.holder ? "pass" : "fail");
         add(
           "bill_number_matches",
@@ -130,7 +132,7 @@ export async function dueDiligence(deps: SagaDeps, request: Request): Promise<Di
     }
   }
 
-  if (request.source === "platform") {
+  if (request.source === "platform" && request.instrument === "title") {
     const canonical = (request.report as { canonical?: unknown } | null)?.canonical;
     if (typeof canonical === "string" && request.reportHash !== null && request.reportSignature !== null) {
       const verdict = verifyCheckReport(

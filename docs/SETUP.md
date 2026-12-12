@@ -1,6 +1,6 @@
 # Setup
 
-First draft (issue #5). Issue #51 completes it and runs the clean-machine test.
+The short path that starts the product is [RUN.md](RUN.md). This page is the full reference: Windows, WSL, a first deploy, and what to do when a service will not start.
 
 ClearShade runs on **test networks only** (Cardano Preprod, Midnight Preview, local networks). Never commit `.env`, keys, seed phrases or API keys.
 

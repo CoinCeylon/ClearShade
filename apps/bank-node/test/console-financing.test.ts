@@ -462,6 +462,38 @@ describeWithDatabase("financing from the console", () => {
     ]);
   });
 
+  it("does not fail an invoice request for the holder, the bill salt or a report it was not given", async () => {
+    world.platform.titlesByBill.set(normaliseBlNumber(BL_NUMBER), TITLE_ID);
+    world.platform.feed.push({
+      id: "evt-invoice-console",
+      type: "financing_request.received",
+      request: {
+        id: "3b1f0c2e-5a4d-4c6b-8e7f-9a0b1c2d3e4f",
+        instrument: "invoice",
+        carrierCode: CARRIER_CODE,
+        blNumber: BL_NUMBER,
+        invoice: { documentId: "9c0d2b4a-6c8e-4f1a-8d3f-5c1e8a2b4e6f", sha256: "1c".repeat(32) },
+        createdAt: "2027-01-12T09:00:00.000Z",
+      },
+    });
+    await world.runner.pollIntake();
+    await world.runner.runDue();
+
+    const inbox = await get<Inbox>("/api/inbox");
+    expect(inbox.items[0]).toMatchObject({
+      kind: "invoice_finance",
+      titleId: null,
+      status: "awaiting_decision",
+    });
+    const report = await get<Diligence>(`/api/inbox/${inbox.items[0]!.id}/due-diligence`);
+    expect(report.checks.map((check) => [check.id, check.result])).toEqual([
+      ["title_found_by_lookup", "pass"],
+      ["title_active", "pass"],
+      ["carrier_registered", "pass"],
+    ]);
+    expect(report.registry.result).toBe("free");
+  });
+
   it("checks one shipment without storing or logging its bill number", async () => {
     const check = (body: Record<string, unknown>) =>
       world.call(world.officer, "POST", "/api/shipments/check", body);

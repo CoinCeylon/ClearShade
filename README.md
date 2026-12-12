@@ -8,9 +8,9 @@ ClearShade turns a shipment's bill of lading into a digital title that a bank ca
 
 Built for **UniHack 2026**, Sri Lanka's Cardano and Midnight hackathon.
 
-> **Status:** in development, as of 10 December 2026. The design is final. The member registry and the test deposit token are deployed on Cardano Preprod. The title contract, the Midnight contract and the API are not built yet. See [Project status](#project-status).
+> **Status:** runnable on the test networks, as of 12 December 2026. The contracts are deployed and frozen. The web app, API, worker and three bank nodes run locally against Cardano Preprod and Midnight Preview. A single recorded demo transaction table and the demo video are still to come. See [Project status](#project-status).
 >
-> **For reviewers:** this page explains the idea. The [technical design](docs/DESIGN.md) gives the contracts, the cross-chain protocol, the API and the threat model in full, and the [build plan](docs/BUILD-PLAN.md) shows how it is delivered by 14 December. Three reference documents go with them: the [contracts reference](docs/CONTRACTS.md) (what is deployed, each validator's types and rules, the tests), the [API reference](docs/API.md) and the [adoption brief](docs/ADOPTION.md) (who it is for, who pays, how it rolls out). The [setup guide](docs/SETUP.md) says how to run it.
+> **For reviewers:** this page explains the idea. [Run it](docs/RUN.md) starts the product. The [technical design](docs/DESIGN.md) gives the contracts, the cross-chain protocol, the API and the threat model in full, and the [build plan](docs/BUILD-PLAN.md) shows how it was delivered. Three reference documents go with them: the [contracts reference](docs/CONTRACTS.md) (what is deployed, each validator's types and rules, the tests), the [API reference](docs/API.md) and the [adoption brief](docs/ADOPTION.md) (who it is for, who pays, how it rolls out). The [setup reference](docs/SETUP.md) covers Windows, WSL and a first deploy.
 
 ## Contents
 
@@ -208,7 +208,7 @@ Everything runs on test networks. The deposit token (tUSD-D) is a test token wit
 
 ## Project status
 
-As of 11 December 2026. "Done" means it is on the main branch and its tests pass in CI.
+As of 12 December 2026. "Done" means it is on the main branch and its tests pass in CI.
 
 | Part | Status |
 | --- | --- |
@@ -220,13 +220,33 @@ As of 11 December 2026. "Done" means it is on the main branch and its tests pass
 | AI document check | Done. Rules decide; hidden text is reported beside the signed report |
 | Security review | Done ([review](docs/SECURITY-REVIEW.md)) |
 | Final run on the test networks | Not run as one demo. The [demo transactions](#demo-on-the-test-networks) stay empty until that run |
+| Playwright smoke | Done for the portals and the three bank consoles (`pnpm e2e:smoke`). A full chain walk is still the manual demo, because one run spends test funds |
 | Demo video | Not recorded |
 
 ## Try it
 
-- **Run it.** `pnpm setup` checks Node, installs, starts Docker and migrates the database. The [setup guide](docs/SETUP.md) covers the test-network wallets and the first deployment. Filling passwords, the faucet and Lace are still done by hand.
-- **Check a title.** The verify page, `/verify` in the web app, reads a title from Cardano without a login. A demo title ID will be given here after the final run; no title exists yet.
-- **Demo video.** The link will be added here at submission.
+**Run it.** Follow [docs/RUN.md](docs/RUN.md). In short, from a checkout with Node 22.12 or later, pnpm 10 and Docker:
+
+```bash
+corepack enable
+corepack pnpm install
+cp .env.example .env
+```
+
+Fill the passwords named in `.env.example`, set `DEMO_MODE=true`, then:
+
+```bash
+corepack pnpm infra:up
+corepack pnpm --filter @clearshade/api db:migrate
+corepack pnpm --filter @clearshade/api db:seed
+```
+
+Start the API, the worker, the web app and the three bank nodes with the commands in [docs/RUN.md](docs/RUN.md). Then open http://localhost:3000/sign-in. The four demo users appear when `DEMO_MODE=true`. Bank consoles are at http://bank-a.localhost:4101, http://bank-b.localhost:4102 and http://bank-c.localhost:4103. Officer passwords are written into gitignored `.keys/bank-*/officer-seed.txt` by the bank seed.
+
+With that stack up, `corepack pnpm e2e:smoke` signs in as each demo user and opens each bank console.
+
+- **Check a title.** http://localhost:3000/verify reads a title from Cardano Preprod without a login. Paste a title ID from a carrier issue. The deployed contracts are in the table above.
+- **Demo video.** The link will be added here at submission. The longer setup reference is [docs/SETUP.md](docs/SETUP.md).
 
 ## Licence
 

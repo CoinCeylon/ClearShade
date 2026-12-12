@@ -6,6 +6,7 @@ import { defineConfig } from "@playwright/test";
  */
 export default defineConfig({
   testDir: "tests",
+  globalSetup: "./global-setup.ts",
   // One at a time and in order: the steps of a demo run build on each other.
   fullyParallel: false,
   workers: 1,
@@ -15,6 +16,7 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
+    baseURL: "http://localhost:3000",
     // Kept only when a test fails, so a passing run leaves nothing behind to search for secrets.
     trace: "retain-on-failure",
     screenshot: "only-on-failure",

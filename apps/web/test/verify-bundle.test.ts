@@ -91,6 +91,8 @@ describe("secretsIn", () => {
       ANTHROPIC_API_KEY: "not a real key: a test value only",
       POSTGRES_PASSWORD: "not a real password at all",
       NEXT_PUBLIC_CHECKER_PUBLIC_KEY: "ab".repeat(32),
+      CHECKER_PUBLIC_KEY: "ab".repeat(32),
+      BANK_A_REGISTRY_KEY_HASH: "cd".repeat(28),
       NEXT_PUBLIC_APP_URL: "http://localhost:3000",
       KOIOS_URL: "https://preprod.koios.rest/api/v1",
       CUSTODY_MASTER_KEY_VERSION: "1",

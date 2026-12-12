@@ -5,7 +5,8 @@
  * It reads every file under .next/static (the client bundle) and looks for:
  *   - a Blockfrost project ID (the same pattern as the repository's gitleaks rule);
  *   - the value of any secret-looking variable in the repository's .env or in the environment
- *     (a name with KEY, SECRET, TOKEN, PASSWORD, SEED or MNEMONIC that is not NEXT_PUBLIC_*).
+ *     (a name with KEY, SECRET, TOKEN, PASSWORD, SEED or MNEMONIC that is not NEXT_PUBLIC_*, nor a
+ *     public key or key hash: *PUBLIC_KEY, *KEY_HASH).
  *
  * It also reads .next/server, and fails if the end-to-end test wallet (#62) is in either: that
  * wallet is for tests only, and no build of the app may know it.
@@ -18,6 +19,11 @@ import { fileURLToPath } from "node:url";
 
 const BLOCKFROST_PROJECT_ID = /\b(?:mainnet|preprod|preview)[A-Za-z0-9]{32}\b/;
 const SECRET_NAME = /KEY|SECRET|TOKEN|PASSWORD|SEED|MNEMONIC/;
+/**
+ * Names that hold KEY but are public by design: a public key (CHECKER_PUBLIC_KEY, which the verify
+ * page shows as NEXT_PUBLIC_CHECKER_PUBLIC_KEY) or a key hash (public on Cardano).
+ */
+const PUBLIC_NAME = /(?:PUBLIC_KEY|KEY_HASH)$/;
 /** Shorter values are too likely to appear in code by chance to mean anything. */
 const MIN_SECRET_LENGTH = 16;
 
@@ -38,6 +44,7 @@ export function secretsIn(variables) {
     value !== undefined &&
     SECRET_NAME.test(name) &&
     !name.startsWith("NEXT_PUBLIC_") &&
+    !PUBLIC_NAME.test(name) &&
     value.length >= MIN_SECRET_LENGTH
       ? [{ name, value }]
       : [],

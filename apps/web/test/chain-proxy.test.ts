@@ -182,6 +182,25 @@ describe("the chain relay", () => {
     );
   });
 
+  it("sends the configured Koios token upstream, and not the caller's", async () => {
+    const sent: Sent[] = [];
+    const relay = createRelay({
+      upstream: UPSTREAM,
+      koiosToken: "koios-token",
+      fetch: vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        sent.push({ url, init: init ?? {} });
+        return Promise.resolve(Response.json([{ block_height: 1 }]));
+      }),
+    });
+    await relay.handle(get({ authorization: "Bearer s3cret" }), "tip");
+    expect(sent[0]?.init.headers).toMatchObject({
+      accept: "application/json",
+      authorization: "Bearer koios-token",
+    });
+    expect(JSON.stringify(sent)).not.toContain("s3cret");
+  });
+
   it("returns none of Koios's headers to the caller", async () => {
     const { relay } = relayWith(
       () =>

@@ -41,11 +41,12 @@ describe("home page", () => {
     for (const sample of samples) expect(sample.closest("[aria-hidden]")).not.toBeNull();
   });
 
-  it("says the network is a test network and the figures are examples", () => {
+  it("names the two chains and says the cards are illustrations", () => {
     renderApp(<Home />);
     const footer = screen.getByRole("contentinfo");
-    expect(footer).toHaveTextContent(/test networks only/i);
-    expect(footer).toHaveTextContent(/figures are examples/i);
+    expect(footer).toHaveTextContent(/Cardano/);
+    expect(footer).toHaveTextContent(/Midnight/);
+    expect(footer).toHaveTextContent(/illustrations/i);
   });
 
   it("has no serious accessibility problems", async () => {

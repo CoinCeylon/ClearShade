@@ -108,9 +108,58 @@
   }
 }
 
+/* Three cargo faces, already rendered from the Blender scene, turning as one object. */
+.cargo-orbit {
+  position: absolute;
+  right: 8%;
+  bottom: 8%;
+  width: min(16rem, 28vw);
+  height: min(16rem, 28vw);
+  perspective: 900px;
+}
+
+.cargo-orbit-spin {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  animation: cargo-orbit 28s linear infinite;
+}
+
+.cargo-orbit-face {
+  position: absolute;
+  inset: 12%;
+  display: grid;
+  place-items: center;
+  backface-visibility: hidden;
+}
+
+.cargo-orbit-face img {
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 18px 18px rgb(14 15 20 / 0.16));
+}
+
+.cargo-orbit-face:nth-child(1) {
+  transform: rotateY(0deg) translateZ(7rem);
+}
+.cargo-orbit-face:nth-child(2) {
+  transform: rotateY(120deg) translateZ(7rem);
+}
+.cargo-orbit-face:nth-child(3) {
+  transform: rotateY(240deg) translateZ(7rem);
+}
+
+@keyframes cargo-orbit {
+  to {
+    transform: rotateY(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .float-card,
-  .cargo-sway {
+  .cargo-sway,
+  .cargo-orbit-spin {
     animation: none;
   }
 }

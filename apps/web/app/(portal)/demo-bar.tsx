@@ -30,11 +30,12 @@ export function DemoBar({ session }: { session: Session }) {
   const [resetOffered, setResetOffered] = useState(true);
 
   return (
-    <aside aria-label="Demo mode" className="border-b border-line bg-wash text-sm print:hidden">
+    <aside aria-label="Organisations" className="border-b border-line bg-wash text-sm print:hidden">
       <div className="mx-auto flex w-full max-w-[90rem] flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2 sm:px-8">
         <p className="mr-auto">
-          <strong className="font-semibold text-ink">Demo mode:</strong> test networks only.
-          {config.standIn ? " Sign-in is a local stand-in until the platform API is connected." : ""}
+          <strong className="font-semibold text-ink">Organisations.</strong> Switch role without signing in
+          again.
+          {config.standIn ? " Sign-in is local until the platform API is connected." : ""}
         </p>
 
         {demoUsers.data?.length ? (

@@ -10,7 +10,11 @@ import { createRelay, upstreamBase } from "@/lib/chain/relay";
 
 export const dynamic = "force-dynamic";
 
-const relay = createRelay({ upstream: upstreamBase(process.env) });
+const koiosToken = process.env.KOIOS_API_TOKEN?.trim();
+const relay = createRelay({
+  upstream: upstreamBase(process.env),
+  ...(koiosToken ? { koiosToken } : {}),
+});
 
 type Context = { params: Promise<{ endpoint: string }> };
 

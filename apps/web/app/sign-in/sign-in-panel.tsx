@@ -114,9 +114,9 @@ export function SignInPanel() {
         <section aria-labelledby={`${id}-demo`} className="grid gap-3">
           <div>
             <h2 id={`${id}-demo`} className="type-title text-lg">
-              Or continue as a demo user
+              Or continue as an organisation
             </h2>
-            <p className="text-sm text-muted">Fictional companies on test networks. No password needed.</p>
+            <p className="text-sm text-muted">No password needed.</p>
           </div>
           <ul className="grid gap-2 sm:grid-cols-2">
             {demoUsers.data.map((user) => (

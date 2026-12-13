@@ -69,6 +69,24 @@ export function SeaLanes({ className }: { className?: string }) {
   );
 }
 
+/**
+ * The issued, pledged and delivered container, turning together. The pictures are the Blender
+ * renders. Decorative: the words beside the ship say what they are.
+ */
+export function CargoOrbit({ className }: { className?: string }) {
+  return (
+    <div aria-hidden className={cn("cargo-orbit max-md:hidden", className)}>
+      <div className="cargo-orbit-spin">
+        {(["issue", "lock", "lift"] as const).map((kind) => (
+          <div key={kind} className="cargo-orbit-face">
+            <CargoArt kind={kind} className="h-auto w-full" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** A whole-page wait: a container swinging gently on its cables, with what is being waited for said in words. */
 export function CargoLoading({ label }: { label: string }) {
   return (

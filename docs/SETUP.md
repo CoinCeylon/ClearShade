@@ -1,6 +1,6 @@
 # Setup
 
-The short path that starts the product is [RUN.md](RUN.md). This page is the full reference: Windows, WSL, a first deploy, and what to do when a service will not start.
+**New to the project? Start with [RUN.md](RUN.md).** It is the step-by-step guide from an empty machine to the whole system running, with every `.env` value, the keys, Docker, the prover keys and the three bank nodes. This page is the reference behind it: the tools in detail, Windows and WSL, creating wallets and keys for a new consortium, and deploying the contracts.
 
 ClearShade runs on **test networks only** (Cardano Preprod, Midnight Preview, local networks). Never commit `.env`, keys, seed phrases or API keys.
 
@@ -66,7 +66,7 @@ The same steps by hand:
 cp .env.example .env
 ```
 
-Fill in at least `POSTGRES_PASSWORD`, `CLEARSHADE_OWNER_PASSWORD`, `CLEARSHADE_APP_PASSWORD` and `BANK_A/B/C_DB_PASSWORD` with random values (`openssl rand -base64 24`). Put the same app and owner passwords into `DATABASE_URL` and `DATABASE_MIGRATION_URL`.
+Fill in the passwords and secrets as [RUN.md step 4](RUN.md#step-4-fill-in-env) lists them. Use hexadecimal for database passwords (`node -e "console.log(require('crypto').randomBytes(16).toString('hex'))"`): base64 can contain `/`, `+` and `=`, which break the database URLs.
 
 ```bash
 pnpm install
@@ -78,7 +78,7 @@ pnpm build && pnpm test
 
 | Service | Address (127.0.0.1 only) | Notes |
 | --- | --- | --- |
-| PostgreSQL 16.16 | `127.0.0.1:5432` | Databases `clearshade`, `clearshade_test`, `bank_a`, `bank_b`, `bank_c` |
+| PostgreSQL 16.16 | `127.0.0.1:5432`, or `POSTGRES_PORT` | Databases `clearshade`, `clearshade_test`, `bank_a`, `bank_b`, `bank_c` |
 | Midnight proof server 9.0.2 | `http://127.0.0.1:6300` | Sees private inputs: never expose it |
 | Midnight node (network ID `undeployed`) | `http://127.0.0.1:9944` | Chain lives in the container; `infra:down` starts a fresh chain |
 | Midnight indexer | `http://127.0.0.1:8088/api/v4/graphql` | WebSocket: `ws://127.0.0.1:8088/api/v4/graphql/ws` |
@@ -164,7 +164,11 @@ The chain is reached through Koios (`https://preprod.koios.rest/api/v1`), which 
    corepack pnpm deploy:cardano --network preprod
    ```
    A second run submits nothing and prints "already deployed" with explorer links. If a validator changed since it was deployed, it stops with the freeze message (#26). `--only registry` or `--only deposit` deploys one part.
-5. **Update the registry** with a threshold of admin signatures (2 of 3). Write the new datum to a JSON file `{ "version", "carriers": [{ "keyHash", "code" }], "banks", "admins", "threshold" }`, then:
+5. **Update the registry** with a threshold of admin signatures (2 of 3). Start from the registry as it is on the chain now, which writes it to a file in the shape the update takes, `{ "version", "carriers": [{ "keyHash", "code" }], "banks", "admins", "threshold" }`:
+   ```powershell
+   corepack pnpm registry:show registry-v2.json
+   ```
+   Change what you need in that file and add 1 to `version`. A carrier's key hash comes from `corepack pnpm --filter @clearshade/api custody:key-hash -- --org <organisation slug>` (the demo carrier is `demo-ocean-line`). Then:
    ```powershell
    corepack pnpm registry:update --network preprod --datum registry-v2.json --admin admin-1 --admin admin-2
    ```
@@ -241,10 +245,10 @@ Verified on Ubuntu under WSL 2 on 10 December 2026. `compact --version` reported
 
 ## 6. Still to write (#51)
 
-- Anthropic API key.
 - Installing Aiken 1.1.24.
-- Deploy scripts (#10, #26, #27), seed data (#14) and demo reset.
-- The clean-machine test and timings.
+- Clean-machine timings.
+
+The AI keys, the seed data and starting from scratch are in [RUN.md](RUN.md) (steps 4f, 8 and "Start again from scratch"); the deploy scripts are in §4, §8 and §11 below.
 
 ## 7. AI checker key (#42)
 
@@ -271,7 +275,7 @@ pnpm --filter @clearshade/financing-registry test
 To deploy it on the local network (network ID `undeployed`) and call it:
 
 1. **Start the local services:** `pnpm infra:up` (node, indexer and proof server; see [§2](#2-first-run)).
-2. **Write the prover keys.** They are not in git (90 MB for the five circuits), and the proof server needs them. This needs the Compact toolchain 0.37.0:
+2. **Write the prover keys.** They are not in git (90 MB for the five circuits), and the proof server needs them, on the local network and on Preview alike: a bank node cannot register a claim without them. This needs the Compact toolchain 0.37.0 ([RUN.md step 10](RUN.md#step-10-get-the-midnight-prover-keys) shows it from WSL on a Windows checkout):
    ```bash
    pnpm --filter @clearshade/financing-registry compact
    git status --short contracts/midnight/managed   # must print nothing: the committed files do not change
@@ -407,7 +411,7 @@ pnpm --filter @clearshade/bank-node seed --bank a            # one officer; the 
 pnpm --filter @clearshade/bank-node dev:a                    # http://bank-a.localhost:4101
 ```
 
-It needs the bank's Midnight wallet seed (section 5), its member secret and a deployed registry (section 8), the consortium's pepper in `.keys/bank-a/pepper.hex`, and the bank's platform API key. A missing variable or secret file stops the node with the variable's name or the file's path, never a value.
+It needs the bank's Midnight wallet seed (section 5), its member secret and a deployed registry (section 8), the consortium's pepper in `.keys/bank-a/pepper.hex`, and the bank's platform API key in `.keys/bank-a/platform-api-key` (printed once by the platform's `db:seed`). Set `CHECKER_PUBLIC_KEY` to the platform's checker key, `CONSOLE_DIST=../bank-console/dist` to serve the console, and `FEE_SPONSOR_ADDRESS` to pledge titles. [RUN.md step 11](RUN.md#step-11-write-the-three-bank-env-files) has every line for the three banks. A missing variable or secret file stops the node with the variable's name or the file's path, never a value.
 
 The proof server sees the private inputs of every proof, so it runs beside the bank node on a network the bank controls: this machine by default, or a host named in `PROOF_SERVER_ALLOWED_HOSTS` for a node in a container. A public address is refused.
 

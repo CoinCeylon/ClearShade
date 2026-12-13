@@ -1,0 +1,8 @@
+{
+  "_REPLACE_THIS_FILE": "From the team bundle. Pays every Cardano fee. Must hold tADA from the Preprod faucet. Its address goes into each bank env file as FEE_SPONSOR_ADDRESS.",
+  "role": "fee-sponsor",
+  "network": "preprod",
+  "mnemonic": "<24 words: NEVER commit, paste or share outside the team>",
+  "address": "addr_test1...",
+  "keyHash": "<56 hex>"
+}

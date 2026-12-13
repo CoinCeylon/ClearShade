@@ -1,0 +1,8 @@
+{
+  "_REPLACE_THIS_FILE": "From the team bundle. The early test carrier (code SMOKE). Not needed to run the demo: the demo carrier's key is made by db:seed.",
+  "role": "carrier",
+  "network": "preprod",
+  "mnemonic": "<24 words: NEVER commit, paste or share outside the team>",
+  "address": "addr_test1...",
+  "keyHash": "<56 hex>"
+}

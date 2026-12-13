@@ -4,15 +4,17 @@
 
 **One title per shipment. One loan per title.**
 
-<video src="demo.mp4" controls width="100%"></video>
+[Watch the demo](https://github.com/JaninduRSD/BlockChainHack/blob/main/demo.mp4)
 
-The walkthrough above is [demo.mp4](demo.mp4). A longer technical explanation is [technical-explaination.mp4](technical-explaination.mp4).
+https://github.com/JaninduRSD/BlockChainHack/blob/main/demo.mp4
+
+The longer technical explanation is [technical-explaination.mp4](https://github.com/JaninduRSD/BlockChainHack/blob/main/technical-explaination.mp4).
 
 ClearShade turns a shipment's bill of lading into a digital title that a bank can check, pledge and settle against, so no two member banks can finance the same cargo. The title and its settlement live on **Cardano**, which shows publicly that a title is pledged but not to whom. **Midnight** lets member banks see that a shipment is already financed without seeing each other's loans.
 
 Built for **UniHack 2026**, Sri Lanka's Cardano and Midnight hackathon.
 
-> **Status:** runnable on the test networks, as of 13 December 2026. The contracts are deployed and frozen. The web app, API, worker and three bank nodes run locally against Cardano Preprod and Midnight Preview. The demo transaction table is still empty. The walkthrough is [demo.mp4](demo.mp4) at the top of this page. See [Project status](#project-status).
+> **Status:** runnable on the test networks, as of 13 December 2026. The contracts are deployed and frozen. The web app, API, worker and three bank nodes run locally against Cardano Preprod and Midnight Preview. The demo transaction table is still empty. The walkthrough is [demo.mp4](https://github.com/JaninduRSD/BlockChainHack/blob/main/demo.mp4) at the top of this page. See [Project status](#project-status).
 >
 > **For reviewers:** this page explains the idea. [Run it](docs/RUN.md) starts the product. The [technical design](docs/DESIGN.md) gives the contracts, the cross-chain protocol, the API and the threat model in full, and the [build plan](docs/BUILD-PLAN.md) shows how it was delivered. Three reference documents go with them: the [contracts reference](docs/CONTRACTS.md) (what is deployed, each validator's types and rules, the tests), the [API reference](docs/API.md) and the [adoption brief](docs/ADOPTION.md) (who it is for, who pays, how it rolls out). The [setup reference](docs/SETUP.md) covers Windows, WSL and a first deploy.
 
@@ -225,7 +227,7 @@ As of 12 December 2026. "Done" means it is on the main branch and its tests pass
 | Security review | Done ([review](docs/SECURITY-REVIEW.md)) |
 | Final run on the test networks | Not run as one demo. The [demo transactions](#demo-on-the-test-networks) stay empty until that run |
 | Playwright smoke | Done for the portals and the three bank consoles (`pnpm e2e:smoke`). A full chain walk is still the manual demo, because one run spends test funds |
-| Demo video | [demo.mp4](demo.mp4), with [technical-explaination.mp4](technical-explaination.mp4) |
+| Demo video | [demo.mp4](https://github.com/JaninduRSD/BlockChainHack/blob/main/demo.mp4), with [technical-explaination.mp4](https://github.com/JaninduRSD/BlockChainHack/blob/main/technical-explaination.mp4) |
 
 ## Set it up locally
 

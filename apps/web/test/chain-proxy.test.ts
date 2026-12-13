@@ -194,7 +194,10 @@ describe("the chain relay", () => {
       }),
     });
     await relay.handle(get({ authorization: "Bearer s3cret" }), "tip");
-    expect(sent[0]?.init.headers).toMatchObject({ accept: "application/json", authorization: "Bearer koios-token" });
+    expect(sent[0]?.init.headers).toMatchObject({
+      accept: "application/json",
+      authorization: "Bearer koios-token",
+    });
     expect(JSON.stringify(sent)).not.toContain("s3cret");
   });
 

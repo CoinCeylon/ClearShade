@@ -364,7 +364,7 @@ function Body({ title }: { title: TitleDetail }) {
               id="listing-price"
               label="Price, in tUSD-D"
               error={errors.price}
-              hint="Whole tUSD-D, the test stablecoin of this demonstration. It has no value."
+              hint="Whole tUSD-D, the settlement token on Cardano."
             >
               <Input
                 id="listing-price"
@@ -430,7 +430,7 @@ function Body({ title }: { title: TitleDetail }) {
               id="listing-remittance"
               label="Remittance reference"
               error={errors.remittance}
-              hint="The reference the buyer’s bank quotes with the payment. Do not enter a real account number in this demonstration."
+              hint="The reference the buyer’s bank quotes with the payment."
             >
               <Input
                 id="listing-remittance"

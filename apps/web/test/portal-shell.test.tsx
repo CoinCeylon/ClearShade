@@ -106,7 +106,7 @@ describe("portal shell", () => {
     });
     renderShell();
 
-    expect(await screen.findByText(/test networks only/i)).toBeVisible();
+    expect(await screen.findByText(/Switch role without signing in again/i)).toBeVisible();
     expect(await screen.findByLabelText("View as")).toHaveValue("demo-exporter");
     expect(screen.getByRole("button", { name: "Reset demo" })).toBeEnabled();
   });

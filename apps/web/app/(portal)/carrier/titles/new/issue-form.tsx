@@ -399,7 +399,7 @@ export function IssueForm() {
               </p>
             ) : (
               <p id="bl-pdf-hint" className="text-sm text-muted">
-                A PDF of at most 10 MB. Use a fictional bill only: this is a test network.
+                A PDF of at most 10 MB.
               </p>
             )}
             <div role="status" className="grid gap-1 empty:hidden">

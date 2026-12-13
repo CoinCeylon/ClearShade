@@ -304,7 +304,7 @@ function Balance({ connection }: { connection: Connection }) {
               ) : (
                 <>
                   <p className="type-figures text-lg text-ink">{formatTusd(balance.data.tusd)}</p>
-                  <Note>The test stablecoin of this demonstration. It has no value.</Note>
+                  <Note>The settlement token for a purchase on Cardano.</Note>
                 </>
               )}
             </Fact>
@@ -363,9 +363,7 @@ function TestTusd({ address }: { address: string }) {
       >
         Request test tUSD-D from Bank C (Hamburg)
       </Button>
-      <Note>
-        Demo mode only. Your bank mints test tUSD-D to this wallet&rsquo;s address in a Cardano transaction.
-      </Note>
+      <Note>Bank C mints tUSD-D to this wallet&rsquo;s address in a Cardano transaction.</Note>
       {request.isSuccess ? (
         <Notice tone="ok" role="status">
           <strong className="font-semibold">Requested.</strong> Bank C (Hamburg) has been asked to mint to

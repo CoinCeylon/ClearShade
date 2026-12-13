@@ -4,3 +4,23 @@
 
 /* Classes used only inside the design system would be dropped without this line. */
 @source "../../../packages/ui/src";
+
+/* Same ledger as the platform, tinted so the three consoles are not mistaken for each other. */
+[data-theme="bank-a"] {
+  --color-wash: #e7f3f4;
+}
+[data-theme="bank-b"] {
+  --color-wash: #f8eef4;
+}
+[data-theme="bank-c"] {
+  --color-wash: #f8f1e6;
+}
+
+.bank-nav {
+  border: 1px solid color-mix(in srgb, var(--color-accent) 28%, var(--color-line));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--color-accent) 14%, white),
+    var(--color-wash) 42%
+  );
+}

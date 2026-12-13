@@ -183,8 +183,7 @@ function Body({ title }: { title: TitleDetail }) {
         ) : (
           <>
             <p className="max-w-[70ch] text-muted">
-              PDF only, at most 10 MB each. Use fictional documents only: this is a test network. A new upload
-              replaces the one before it.
+              PDF only, at most 10 MB each. A new upload replaces the one before it.
             </p>
             <ul className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {DOCUMENT_TYPES.map((type) => (

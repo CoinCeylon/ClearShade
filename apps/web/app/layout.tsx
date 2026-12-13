@@ -7,8 +7,7 @@ import { Providers } from "./providers";
 
 export const metadata: Metadata = {
   title: { default: "ClearShade", template: "%s · ClearShade" },
-  description:
-    "Trade titles on Cardano, with each bank's lending kept private on Midnight. Test networks only.",
+  description: "Trade titles on Cardano, with each bank's lending kept private on Midnight.",
 };
 
 export const viewport: Viewport = { themeColor: "#ffffff", colorScheme: "light" };

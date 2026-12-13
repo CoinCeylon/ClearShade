@@ -593,9 +593,7 @@ describe("the balance", () => {
     const balance = await screen.findByRole("region", { name: "Balance" });
     expect(await within(balance).findByText("50,000 tUSD-D")).toBeVisible();
     expect(within(balance).getByText("50.00 ADA")).toBeVisible();
-    expect(
-      within(balance).getByText(/test stablecoin of this demonstration\. It has no value/),
-    ).toBeVisible();
+    expect(within(balance).getByText(/settlement token for a purchase on Cardano/)).toBeVisible();
     expect(within(balance).queryByText(/not deployed/)).toBeNull();
   });
 
@@ -671,7 +669,7 @@ describe("test tUSD-D in demo mode", () => {
     await connect();
     await screen.findByText("200.00 ADA");
     expect(screen.queryByRole("button", { name: BUTTON })).toBeNull();
-    expect(screen.queryByText(/Demo mode only/)).toBeNull();
+    expect(screen.queryByText(/Bank C mints tUSD-D/)).toBeNull();
   });
 
   it("asks the platform once, for the wallet's address, and says what happens next", async () => {
@@ -682,7 +680,7 @@ describe("test tUSD-D in demo mode", () => {
     await connect();
 
     const button = await screen.findByRole("button", { name: BUTTON });
-    expect(screen.getByText(/Demo mode only\. Your bank mints test tUSD-D/)).toBeVisible();
+    expect(screen.getByText(/Bank C mints tUSD-D to this wallet/)).toBeVisible();
     await userEvent.click(button);
 
     const notice = await screen.findByText("Requested.");

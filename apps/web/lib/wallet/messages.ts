@@ -26,7 +26,7 @@ export function explainWalletError(code: WalletErrorCode, wallet: string): Walle
     case "mainnet-refused":
       return {
         title: "This wallet is on mainnet",
-        message: `ClearShade is a demonstration on test networks only, so a mainnet wallet is refused. In ${wallet}, switch the network to Preprod, then connect again.`,
+        message: `a mainnet wallet is refused. In ${wallet}, switch the network to Preprod, then connect again.`,
         retry: true,
       };
     case "not-on-preprod":

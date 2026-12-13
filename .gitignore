@@ -48,3 +48,14 @@ contracts/midnight/managed/**/keys/*.prover
 
 # the core-banking stub's ledger, when it is kept between runs (#44)
 simulators/bank-core/data/
+
+# pitch, interviews and recordings stay off the submitted tree
+docs/pitch/
+docs/interviews.md
+e2e/record-demo.mjs
+e2e/record-pitch.mjs
+*.mp4
+!/demo.mp4
+!/technical-explaination.mp4
+*.webm
+*.mov

@@ -85,6 +85,8 @@ export type RelayOptions = {
   perClientPerMinute?: number;
   /** Requests the relay as a whole may send to Koios per minute, whoever asks. */
   upstreamPerMinute?: number;
+  /** Optional Koios token. Sent only upstream, never back to the browser. */
+  koiosToken?: string;
 };
 
 const CACHE_MS = 20_000;
@@ -148,6 +150,7 @@ export function createRelay(options: RelayOptions) {
   const now = options.now ?? Date.now;
   const perClient = options.perClientPerMinute ?? 60;
   const perRelay = options.upstreamPerMinute ?? 240;
+  const koiosToken = options.koiosToken?.trim() || undefined;
 
   const answers = new Map<string, { body: string; at: number }>();
   const inFlight = new Map<string, Promise<Outcome>>();
@@ -186,6 +189,7 @@ export function createRelay(options: RelayOptions) {
         method: body === undefined ? "GET" : "POST",
         headers: {
           accept: "application/json",
+          ...(koiosToken ? { authorization: `Bearer ${koiosToken}` } : {}),
           ...(body === undefined ? {} : { "content-type": "application/json" }),
         },
         ...(body === undefined ? {} : { body }),

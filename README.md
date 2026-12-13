@@ -4,6 +4,8 @@
 
 **One title per shipment. One loan per title.**
 
+![The ClearShade home page: one cargo, one title, pledged only once](docs/images/clearshade-home.jpg)
+
 <table>
   <tr>
     <td align="center" width="50%">

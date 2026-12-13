@@ -1,0 +1,15 @@
+{
+  "_REPLACE_THIS_FILE": "From the team bundle. Each bank's leaf and index in the Midnight member tree.",
+  "bank-a": {
+    "leaf": "<64 hex>",
+    "index": 0
+  },
+  "bank-b": {
+    "leaf": "<64 hex>",
+    "index": 1
+  },
+  "bank-c": {
+    "leaf": "<64 hex>",
+    "index": 2
+  }
+}

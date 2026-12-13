@@ -1,0 +1,8 @@
+{
+  "_REPLACE_THIS_FILE": "From the team bundle. Bank C's Cardano member key (bank-confirmed sales, tUSD-D faucet). Named in .env.bank-c as CARDANO_MEMBER_KEY_FILE.",
+  "role": "bank-c-member",
+  "network": "preprod",
+  "mnemonic": "<24 words: NEVER commit, paste or share outside the team>",
+  "address": "addr_test1...",
+  "keyHash": "<56 hex>"
+}

@@ -1,0 +1,8 @@
+{
+  "_REPLACE_THIS_FILE": "From the team bundle. Deployed the contracts. Not needed to run the demo.",
+  "role": "deployer",
+  "network": "preprod",
+  "mnemonic": "<24 words: NEVER commit, paste or share outside the team>",
+  "address": "addr_test1...",
+  "keyHash": "<56 hex>"
+}

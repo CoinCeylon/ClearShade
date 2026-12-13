@@ -29,6 +29,7 @@
     "cardano:balances": "pnpm --filter @clearshade/cardano build && pnpm --filter @clearshade/scripts cardano:balances --",
     "deploy:cardano": "pnpm --filter @clearshade/cardano build && pnpm --filter @clearshade/scripts deploy:cardano --",
     "registry:update": "pnpm --filter @clearshade/cardano build && pnpm --filter @clearshade/scripts registry:update --",
+    "registry:show": "node --env-file-if-exists=.env scripts/registry-show.mjs",
     "cardano:send": "pnpm --filter @clearshade/scripts cardano:send --",
     "cardano:smoke": "pnpm --filter @clearshade/cardano build && pnpm --filter @clearshade/scripts cardano:smoke --",
     "docs:gen": "pnpm --filter @clearshade/shared --filter @clearshade/cardano build && pnpm --filter @clearshade/scripts docs:gen --",

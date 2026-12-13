@@ -1,0 +1,1 @@
+REPLACE THIS FILE: Bank A's API key for YOUR platform, one line starting with cs_test_. It is printed ONCE by: pnpm --filter @clearshade/api db:seed (the line for bank-a / bank-node). Never take this file from someone else's bundle: a key from another database is refused.

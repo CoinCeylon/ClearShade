@@ -55,5 +55,7 @@ docs/interviews.md
 e2e/record-demo.mjs
 e2e/record-pitch.mjs
 *.mp4
+!/demo.mp4
+!/technical-explaination.mp4
 *.webm
 *.mov

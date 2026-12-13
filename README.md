@@ -13,7 +13,7 @@
       <br><strong><a href="https://youtu.be/315cXKdQR7A">▶ Demo</a></strong>
     </td>
     <td align="center" width="50%">
-      <a href="https://youtu.be/j_D0beyXQNU"><img src="https://img.youtube.com/vi/j_D0beyXQNU/maxresdefault.jpg" alt="Watch the ClearShade introduction on YouTube" width="100%"></a>
+      <a href="https://youtu.be/j_D0beyXQNU"><img src="docs/images/clearshade-intro.jpg" alt="Watch the ClearShade introduction on YouTube" width="100%"></a>
       <br><strong><a href="https://youtu.be/j_D0beyXQNU">▶ Introduction</a></strong>
     </td>
   </tr>

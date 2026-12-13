@@ -4,11 +4,9 @@
 
 **One title per shipment. One loan per title.**
 
-[Watch the demo](https://github.com/CoinCeylon/ClearShade/blob/main/demo.mp4)
+[![Watch the ClearShade demo, 4 minutes 30 seconds](docs/images/demo-poster.jpg)](https://github.com/CoinCeylon/ClearShade/blob/main/demo.mp4)
 
-https://github.com/CoinCeylon/ClearShade/blob/main/demo.mp4
-
-The longer technical explanation is [technical-explaination.mp4](https://github.com/CoinCeylon/ClearShade/blob/main/technical-explaination.mp4).
+**[Watch the demo](https://github.com/CoinCeylon/ClearShade/blob/main/demo.mp4)** (4:30). For the longer technical explanation, see [technical-explaination.mp4](https://github.com/CoinCeylon/ClearShade/blob/main/technical-explaination.mp4).
 
 ClearShade turns a shipment's bill of lading into a digital title that a bank can check, pledge and settle against, so no two member banks can finance the same cargo. The title and its settlement live on **Cardano**, which shows publicly that a title is pledged but not to whom. **Midnight** lets member banks see that a shipment is already financed without seeing each other's loans.
 

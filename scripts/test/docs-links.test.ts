@@ -284,6 +284,7 @@ describe("the committed documents", () => {
     "docs/BUILD-PLAN.md",
     "docs/CONTRACTS.md",
     "docs/DESIGN.md",
+    "docs/RUN.md",
     "docs/SETUP.md",
   ];
   const files = Object.fromEntries(paths.map((path) => [path, readFileSync(resolve(ROOT, path), "utf8")]));

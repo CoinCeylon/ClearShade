@@ -1,22 +1,27 @@
 # ClearShade
 
-[![CI](https://github.com/JaninduRSD/BlockChainHack/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JaninduRSD/BlockChainHack/actions/workflows/ci.yml)
+[![CI](https://github.com/CoinCeylon/ClearShade/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CoinCeylon/ClearShade/actions/workflows/ci.yml)
 
 **One title per shipment. One loan per title.**
 
-[Watch the demo](https://github.com/JaninduRSD/BlockChainHack/blob/main/demo.mp4)
+![The ClearShade home page: one cargo, one title, pledged only once](docs/images/clearshade-home.jpg)
 
-https://github.com/JaninduRSD/BlockChainHack/blob/main/demo.mp4
-
-The longer technical explanation is [technical-explaination.mp4](https://github.com/JaninduRSD/BlockChainHack/blob/main/technical-explaination.mp4).
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="https://youtu.be/315cXKdQR7A"><img src="https://img.youtube.com/vi/315cXKdQR7A/maxresdefault.jpg" alt="Watch the ClearShade demo on YouTube" width="100%"></a>
+      <br><strong><a href="https://youtu.be/315cXKdQR7A">▶ Demo</a></strong>
+    </td>
+    <td align="center" width="50%">
+      <a href="https://youtu.be/j_D0beyXQNU"><img src="https://img.youtube.com/vi/j_D0beyXQNU/maxresdefault.jpg" alt="Watch the ClearShade introduction on YouTube" width="100%"></a>
+      <br><strong><a href="https://youtu.be/j_D0beyXQNU">▶ Introduction</a></strong>
+    </td>
+  </tr>
+</table>
 
 ClearShade turns a shipment's bill of lading into a digital title that a bank can check, pledge and settle against, so no two member banks can finance the same cargo. The title and its settlement live on **Cardano**, which shows publicly that a title is pledged but not to whom. **Midnight** lets member banks see that a shipment is already financed without seeing each other's loans.
 
 Built for **UniHack 2026**, Sri Lanka's Cardano and Midnight hackathon.
-
-> **Status:** runnable on the test networks, as of 13 December 2026. The contracts are deployed and frozen. The web app, API, worker and three bank nodes run locally against Cardano Preprod and Midnight Preview. The demo transaction table is still empty. The walkthrough is [demo.mp4](https://github.com/JaninduRSD/BlockChainHack/blob/main/demo.mp4) at the top of this page. See [Project status](#project-status).
->
-> **For reviewers:** this page explains the idea. [Run it](docs/RUN.md) is the step-by-step guide that starts the whole system from an empty machine. The [technical design](docs/DESIGN.md) gives the contracts, the cross-chain protocol, the API and the threat model in full, and the [build plan](docs/BUILD-PLAN.md) shows how it was delivered. Three reference documents go with them: the [contracts reference](docs/CONTRACTS.md) (what is deployed, each validator's types and rules, the tests), the [API reference](docs/API.md) and the [adoption brief](docs/ADOPTION.md) (who it is for, who pays, how it rolls out). The [setup reference](docs/SETUP.md) covers Windows, WSL and a first deploy.
 
 ## Contents
 
@@ -33,6 +38,7 @@ Built for **UniHack 2026**, Sri Lanka's Cardano and Midnight hackathon.
 - [Tech stack](#tech-stack)
 - [Project status](#project-status)
 - [Set it up locally](#set-it-up-locally)
+- [Documentation](#documentation)
 - [Licence](#licence)
 
 ## The problem
@@ -227,7 +233,7 @@ As of 12 December 2026. "Done" means it is on the main branch and its tests pass
 | Security review | Done ([review](docs/SECURITY-REVIEW.md)) |
 | Final run on the test networks | Not run as one demo. The [demo transactions](#demo-on-the-test-networks) stay empty until that run |
 | Playwright smoke | Done for the portals and the three bank consoles (`pnpm e2e:smoke`). A full chain walk is still the manual demo, because one run spends test funds |
-| Demo video | [demo.mp4](https://github.com/JaninduRSD/BlockChainHack/blob/main/demo.mp4), with [technical-explaination.mp4](https://github.com/JaninduRSD/BlockChainHack/blob/main/technical-explaination.mp4) |
+| Demo video | [Demo](https://youtu.be/315cXKdQR7A) and [introduction](https://youtu.be/j_D0beyXQNU) on YouTube |
 
 ## Set it up locally
 
@@ -256,6 +262,19 @@ Never commit `.env`, `.env.bank-*`, `.keys/`, `.data/`, seed phrases or API keys
 | Worker | http://127.0.0.1:4100/readyz |
 | Bank A, B, C | http://bank-a.localhost:4101, http://bank-b.localhost:4102, http://bank-c.localhost:4103 |
 | Verify, no login | http://localhost:3000/verify |
+
+## Documentation
+
+| Document | What it covers |
+| --- | --- |
+| [Run it](docs/RUN.md) | The step-by-step guide that starts the whole system from an empty machine |
+| [Technical design](docs/DESIGN.md) | The contracts, the cross-chain protocol, the API and the threat model in full |
+| [Contracts reference](docs/CONTRACTS.md) | What is deployed, each validator's types and rules, the tests |
+| [API reference](docs/API.md) | The platform API |
+| [Adoption brief](docs/ADOPTION.md) | Who it is for, who pays, how it rolls out |
+| [Security review](docs/SECURITY-REVIEW.md) | Each threat in the design, checked against the code and its tests |
+| [Build plan](docs/BUILD-PLAN.md) | How it was delivered |
+| [Setup reference](docs/SETUP.md) | The tools in detail, Windows and WSL, deploying the contracts |
 
 ## Licence
 

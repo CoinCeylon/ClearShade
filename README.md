@@ -23,10 +23,6 @@ ClearShade turns a shipment's bill of lading into a digital title that a bank ca
 
 Built for **UniHack 2026**, Sri Lanka's Cardano and Midnight hackathon.
 
-> **Status:** runnable on the test networks, as of 13 December 2026. The contracts are deployed and frozen. The web app, API, worker and three bank nodes run locally against Cardano Preprod and Midnight Preview. The demo transaction table is still empty. The [demo video](https://youtu.be/315cXKdQR7A) is at the top of this page. See [Project status](#project-status).
->
-> **For reviewers:** this page explains the idea. [Run it](docs/RUN.md) is the step-by-step guide that starts the whole system from an empty machine. The [technical design](docs/DESIGN.md) gives the contracts, the cross-chain protocol, the API and the threat model in full, and the [build plan](docs/BUILD-PLAN.md) shows how it was delivered. Three reference documents go with them: the [contracts reference](docs/CONTRACTS.md) (what is deployed, each validator's types and rules, the tests), the [API reference](docs/API.md) and the [adoption brief](docs/ADOPTION.md) (who it is for, who pays, how it rolls out). The [setup reference](docs/SETUP.md) covers Windows, WSL and a first deploy.
-
 ## Contents
 
 - [The problem](#the-problem)
@@ -42,6 +38,7 @@ Built for **UniHack 2026**, Sri Lanka's Cardano and Midnight hackathon.
 - [Tech stack](#tech-stack)
 - [Project status](#project-status)
 - [Set it up locally](#set-it-up-locally)
+- [Documentation](#documentation)
 - [Licence](#licence)
 
 ## The problem
@@ -265,6 +262,19 @@ Never commit `.env`, `.env.bank-*`, `.keys/`, `.data/`, seed phrases or API keys
 | Worker | http://127.0.0.1:4100/readyz |
 | Bank A, B, C | http://bank-a.localhost:4101, http://bank-b.localhost:4102, http://bank-c.localhost:4103 |
 | Verify, no login | http://localhost:3000/verify |
+
+## Documentation
+
+| Document | What it covers |
+| --- | --- |
+| [Run it](docs/RUN.md) | The step-by-step guide that starts the whole system from an empty machine |
+| [Technical design](docs/DESIGN.md) | The contracts, the cross-chain protocol, the API and the threat model in full |
+| [Contracts reference](docs/CONTRACTS.md) | What is deployed, each validator's types and rules, the tests |
+| [API reference](docs/API.md) | The platform API |
+| [Adoption brief](docs/ADOPTION.md) | Who it is for, who pays, how it rolls out |
+| [Security review](docs/SECURITY-REVIEW.md) | Each threat in the design, checked against the code and its tests |
+| [Build plan](docs/BUILD-PLAN.md) | How it was delivered |
+| [Setup reference](docs/SETUP.md) | The tools in detail, Windows and WSL, deploying the contracts |
 
 ## Licence
 

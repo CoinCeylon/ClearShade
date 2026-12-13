@@ -151,8 +151,8 @@ If `docker version` shows no Server section, Docker Desktop is not running.
 ## Step 2. Get the code and install packages
 
 ```powershell
-git clone https://github.com/JaninduRSD/BlockChainHack.git
-cd BlockChainHack
+git clone https://github.com/CoinCeylon/ClearShade.git
+cd ClearShade
 corepack pnpm install
 ```
 
@@ -547,9 +547,9 @@ You need five `.prover` files (`addMember`, `registerClaim`, `releaseClaim`, `re
    compact compile --version      # must print 0.37.0
    ```
    If `curl` is missing: `sudo apt update && sudo apt install -y curl`. If `compact` is not found afterwards, close the terminal and open a new one.
-3. **Compile.** Go to the repository's `contracts/midnight` folder. On Windows, the D: drive is `/mnt/d` inside WSL, so for a clone in `D:\BlockChainHack`:
+3. **Compile.** Go to the repository's `contracts/midnight` folder. On Windows, the D: drive is `/mnt/d` inside WSL, so for a clone in `D:\ClearShade`:
    ```bash
-   cd /mnt/d/BlockChainHack/contracts/midnight
+   cd /mnt/d/ClearShade/contracts/midnight
    compact compile +0.37.0 financing_registry.compact managed/financing_registry
    ```
    It compiles 5 circuits in a minute or two. Then leave WSL with `exit`.
